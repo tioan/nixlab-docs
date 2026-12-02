@@ -21,7 +21,7 @@ The few services that run as Podman containers (on ursalia: Bambuddy, HealthLog,
 
 The weekly version check on zorlock lists every pin as a target of kind `container`, with the tag as the pinned version, and compares it with the newest stable GitHub release of `source`. A newer release appears there as `update`, with its release notes.
 
-Every pin with a GitHub `source` is also watched by [`modules/pinned-releases.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/pinned-releases.nix) as `container-<name>`: once a newer stable release has been out for a week, `PinnedPackageNewerRelease` fires ([#553](https://github.com/admin/nixlab/issues/553)). OpenInvento is built on the host from upstream's main and has no release to compare with.
+Every pin with a GitHub `source` is also watched by [`modules/pinned-releases.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/pinned-releases.nix) as `container-<name>`: once a newer stable release has been out for a week, `PinnedPackageNewerRelease` fires ([#553](https://github.com/admin/nixlab/issues/553)). Once a day the same module (writer `pinned-advisories`) also compares the tag with the published GitHub security advisories of `source`; an affected tag fires `PinnedPackageAdvisory` without a waiting period ([#649](https://github.com/admin/nixlab/issues/649)). OpenInvento is built on the host from upstream's main and has no release to compare with.
 
 ## Bump { #bump }
 

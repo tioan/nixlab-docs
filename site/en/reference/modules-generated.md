@@ -1078,12 +1078,35 @@ request):
 
 0 while the branch has no newer version than the running one.
 
+Security advisories (admin/nixlab#649): a second writer, pinned-advisories,
+asks GitHub for the published security advisories of every package on
+GitHub - `packages` (nixpkgs pins, container pins, OpenTofu providers) and
+`advisories` - once a day and compares their vulnerable ranges with the
+running version (modules/pinned-advisories.py):
+
+
+```
+<prefix>pinned_security_advisory{package,repo,ghsa,severity,pinned,match,acknowledged}
+```
+
+
+1 while the running version is affected. A package of `branches` has the
+repository of the branch as its repo (NixOS/nixpkgs), so it names the
+project's own in advisoriesRepo. `advisories` holds packages that are not
+pinned but public or behind the proxy, checked the same way without the
+release-age metric. Advisories that are known and accepted go into
+acknowledgedAdvisories, with the reason. Not covered: forges without an
+advisory API (Codeberg/Forgejo: readeck), projects that publish no GitHub
+advisories, and CVEs without a GHSA id.
+
 **Options** (`services.pinnedReleases`):
 
 | Option | Description |
 | --- | --- |
 | `packages` | Pinned packages whose newer upstream releases are watched, by name. |
 | `branches` | Packages that follow a stable nixpkgs branch on purpose: watched for a newer version on that branch, by name. |
+| `advisories` | Packages whose published GitHub security advisories are compared with the running version, by name. Filled from `packages` on GitHub and from `branches` with an advisoriesRepo; add the others here: services that are public or behind the proxy but not pinned (they move with the nightly update, but nixpkgs can be behind a fix). |
+| `acknowledgedAdvisories` | Advisories that are known and accepted, GHSA id to the reason. The series stays exported with acknowledged="1" and is left out of the alert PinnedPackageAdvisory, so an old advisory with a range that is wrong or not understood does not fire for good. Every entry needs a reason: it is the record of the decision. |
 | `fromContainerPins` | Watch this host's container pins (modules/container-pins.nix) with a GitHub source, by their tag. |
 | `tofuLockFiles` | OpenTofu lock files whose providers are watched (upstream: <owner>/terraform-provider-<name> on GitHub). |
 

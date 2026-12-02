@@ -7,7 +7,7 @@ One flake, `nixosConfigurations` for seven hosts plus `darwinConfigurations` for
 | `flake.nix` / `flake.lock` | Inputs, host definitions, packages, `lib.topology`, `lib.inventory`, `checks` |
 | `lib/hosts.nix` | `mkHost` and `mkDarwin`: profiles + own modules + `hosts/<host>/configuration.nix`, module arguments `inputs` and `inventory` |
 | `profiles/` | Module lists several hosts share: `common`, `pulled`, `public-vm`, `services`, `home-nuc`, `docs-site`, `darwin` |
-| `modules/` | 18 shared modules: base, nix, hotfixes, ssh, firewall, networking (resolved, DoT), host-network/networkd (systemd-networkd), acme, crowdsec, netbird, metrics/metrics-shipping, logging/log-shipping, qemu-guest, deploy, auto-upgrade-git, docs-site, maintenance |
+| `modules/` | The modules shared by the hosts, one file each; what each does and its options: [Modules](modules.md) |
 | `modules/darwin/` | For the Macs: `apps-lab.nix` (the lab's part of the input `darwin-apps`: Homebrew policy and apps file) and `sounds.nix` on both, plus `acme-caa.nix`, `restic-lab.nix` and `linux-builder-on-demand.nix` on zorlock |
 | `hosts/gusto/` | The workstation: `configuration.nix` (system, casks, macOS settings), `home.nix` and `ssh.nix` (home-manager), `ssh/*.pub` (public halves of the 1Password SSH keys) |
 | `.envrc` | direnv: loads the flake's devShell (sops, age, tofu, …) in the checkout |

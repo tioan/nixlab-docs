@@ -7,7 +7,7 @@ Ein Flake, `nixosConfigurations` für sieben Hosts plus `darwinConfigurations` f
 | `flake.nix` / `flake.lock` | Inputs, Host-Definitionen, Pakete, `lib.topology`, `lib.inventory`, `checks` |
 | `lib/hosts.nix` | `mkHost` und `mkDarwin`: Profile + eigene Module + `hosts/<host>/configuration.nix`, Modul-Argumente `inputs` und `inventory` |
 | `profiles/` | Modullisten, die mehrere Hosts teilen: `common`, `pulled`, `public-vm`, `services`, `home-nuc`, `docs-site`, `darwin` |
-| `modules/` | 18 geteilte Module: base, nix, hotfixes, ssh, firewall, networking (resolved, DoT), host-network/networkd (systemd-networkd), acme, crowdsec, netbird, metrics/metrics-shipping, logging/log-shipping, qemu-guest, deploy, auto-upgrade-git, docs-site, maintenance |
+| `modules/` | Die von den Hosts geteilten Module, je eine Datei; was jedes tut und welche Optionen es hat: [Module](modules.md) |
 | `modules/darwin/` | Für die Macs: `apps-lab.nix` (der Lab-Teil des Inputs `darwin-apps`: Homebrew-Richtlinie und Apps-Datei) und `sounds.nix` für beide, auf zorlock dazu `acme-caa.nix`, `restic-lab.nix` und `linux-builder-on-demand.nix` |
 | `hosts/gusto/` | Die Workstation: `configuration.nix` (System, Casks, macOS-Einstellungen), `home.nix` und `ssh.nix` (home-manager), `ssh/*.pub` (öffentliche Hälften der 1Password-SSH-Schlüssel) |
 | `.envrc` | direnv: lädt die devShell des Flakes (sops, age, tofu, …) im Checkout |

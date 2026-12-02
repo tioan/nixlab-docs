@@ -39,6 +39,23 @@
 #   <prefix>pinned_branch_newer_version_age_seconds{package,repo,ref,pinned,latest}
 #
 # 0 while the branch has no newer version than the running one.
+#
+# Security advisories (admin/nixlab#649): a second writer, pinned-advisories,
+# asks GitHub for the published security advisories of every package on
+# GitHub - `packages` (nixpkgs pins, container pins, OpenTofu providers) and
+# `advisories` - once a day and compares their vulnerable ranges with the
+# running version (modules/pinned-advisories.py):
+#
+#   <prefix>pinned_security_advisory{package,repo,ghsa,severity,pinned,match,acknowledged}
+#
+# 1 while the running version is affected. A package of `branches` has the
+# repository of the branch as its repo (NixOS/nixpkgs), so it names the
+# project's own in advisoriesRepo. `advisories` holds packages that are not
+# pinned but public or behind the proxy, checked the same way without the
+# release-age metric. Advisories that are known and accepted go into
+# acknowledgedAdvisories, with the reason. Not covered: forges without an
+# advisory API (Codeberg/Forgejo: readeck), projects that publish no GitHub
+# advisories, and CVEs without a GHSA id.
 {
   config,
   lib,
@@ -60,6 +77,14 @@ let
     )
   );
 
+  advisoriesFile = pkgs.writeText "pinned-advisories" (
+    lib.concatStrings (lib.mapAttrsToList (name: a: "${name} ${a.repo} ${a.version}\n") cfg.advisories)
+  );
+  acknowledgedFile = pkgs.writeText "pinned-advisories-acknowledged" (
+    lib.concatStrings (
+      lib.mapAttrsToList (ghsa: reason: "${ghsa} ${reason}\n") cfg.acknowledgedAdvisories
+    )
+  );
   # Container pins whose source is a GitHub repository.
   containerPins =
     if options.services ? containerPins then config.services.containerPins.images else { };
@@ -159,11 +184,57 @@ in
               example = "pkgs/by-name/po/pocket-id/package.nix";
               description = "The package file in that repository; its first `version = \"...\"` line counts.";
             };
+            advisoriesRepo = lib.mkOption {
+              type = lib.types.nullOr lib.types.str;
+              default = null;
+              example = "pocket-id/pocket-id";
+              description = "owner/name of the project's own repository on GitHub: its published security advisories are compared with the running version. null: none.";
+            };
           };
         }
       );
     };
 
+    advisories = lib.mkOption {
+      default = { };
+      description = ''
+        Packages whose published GitHub security advisories are compared with
+        the running version, by name. Filled from `packages` on GitHub and from
+        `branches` with an advisoriesRepo; add the others here: services that
+        are public or behind the proxy but not pinned (they move with the
+        nightly update, but nixpkgs can be behind a fix).
+      '';
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            repo = lib.mkOption {
+              type = lib.types.str;
+              example = "grafana/grafana";
+              description = "owner/name of the project's repository on GitHub.";
+            };
+            version = lib.mkOption {
+              type = lib.types.str;
+              example = lib.literalExpression "config.services.grafana.package.version";
+              description = "The running version, usually read from the package.";
+            };
+          };
+        }
+      );
+    };
+    acknowledgedAdvisories = lib.mkOption {
+      type = lib.types.attrsOf lib.types.str;
+      default = { };
+      example = {
+        "GHSA-xxxx-xxxx-xxxx" = "the range names another project's version; not ours";
+      };
+      description = ''
+        Advisories that are known and accepted, GHSA id to the reason. The
+        series stays exported with acknowledged="1" and is left out of the
+        alert PinnedPackageAdvisory, so an old advisory with a range that is
+        wrong or not understood does not fire for good. Every entry needs a
+        reason: it is the record of the decision.
+      '';
+    };
     fromContainerPins = lib.mkOption {
       type = lib.types.bool;
       default = true;
@@ -184,7 +255,72 @@ in
         (lib.mkIf cfg.fromContainerPins fromContainers)
         fromTofu
       ];
+      services.pinnedReleases.advisories = lib.mkMerge [
+        (lib.mapAttrs (_: p: { inherit (p) repo version; }) (
+          lib.filterAttrs (_: p: p.api == config.services.githubApi.url) cfg.packages
+        ))
+        (lib.mapAttrs (_: b: {
+          repo = b.advisoriesRepo;
+          inherit (b) version;
+        }) (lib.filterAttrs (_: b: b.advisoriesRepo != null) cfg.branches))
+      ];
     }
+    (lib.mkIf (cfg.advisories != { }) {
+      assertions = [
+        {
+          assertion = lib.all (n: builtins.match "[A-Za-z0-9_-]+" n != null) (lib.attrNames cfg.advisories);
+          message = "services.pinnedReleases.advisories: names must be [A-Za-z0-9_-]+ (they become metric labels).";
+        }
+        {
+          assertion = lib.all (
+            a:
+            builtins.match "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" a.repo != null
+            && builtins.match "[^ ]+" a.version != null
+          ) (lib.attrValues cfg.advisories);
+          message = "services.pinnedReleases.advisories: repo must be owner/name, version without spaces.";
+        }
+        {
+          assertion = lib.all (ghsa: builtins.match "GHSA(-[2-9cfghjmpqrvwx]{4}){3}" ghsa != null) (
+            lib.attrNames cfg.acknowledgedAdvisories
+          );
+          message = "services.pinnedReleases.acknowledgedAdvisories: the names must be GHSA ids.";
+        }
+        {
+          assertion = lib.all (r: builtins.match "[^\n]+" r != null) (
+            lib.attrValues cfg.acknowledgedAdvisories
+          );
+          message = "services.pinnedReleases.acknowledgedAdvisories: every entry needs a reason, on one line.";
+        }
+      ];
+      services.textfileMetrics.writers.pinned-advisories = lib.mkMerge [
+        config.services.githubApi.writer
+        {
+          description = "Published security advisories that affect pinned packages";
+          script = builtins.readFile ./pinned-advisories.sh;
+          path = [
+            pkgs.jq
+            pkgs.python3Minimal
+          ];
+          # Once a day, an hour after pinned-releases' slot of 06:00 and
+          # away from the other writers (03:00, 10:30): GitHub allows 60
+          # unauthenticated requests an hour per address, one request per
+          # package and run (more for a repository with over 100 advisories).
+          timer = {
+            OnCalendar = "*-*-* 07:30:00";
+            RandomizedDelaySec = "30min";
+            FixedRandomDelay = "true";
+            Persistent = "true";
+          };
+          interval = 24 * 3600;
+          unit.environment = {
+            ADVISORIES = "${advisoriesFile}";
+            ACKNOWLEDGED = "${acknowledgedFile}";
+            MATCHER = "${./pinned-advisories.py}";
+            PREFIX = config.services.textfileMetrics.metricPrefix;
+          };
+        }
+      ];
+    })
 
     (lib.mkIf (cfg.packages != { } || cfg.branches != { }) {
       assertions = [
