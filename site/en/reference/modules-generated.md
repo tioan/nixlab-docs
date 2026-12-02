@@ -1592,9 +1592,9 @@ The pieces:
   themselves): crowdsecurity/appsec-crs, the OWASP CRS. Its hits are
   events; crowdsecurity/crowdsec-appsec-outofband bans an IP when its
   bucket overflows: capacity 5, one token leaking every 30 s.
-- Large requests: one AppSec runner serves the whole host, and while it
-  is busy every other request times out and passes (fail open). Two
-  guards, see `crsMaxBodySize` and `alertMaxMatchedZones`.
+- Large requests: two guards bound the work per request, see
+  `crsMaxBodySize` (bounds what the out-of-band rules read) and
+  `alertMaxMatchedZones` (keeps alerts small).
 - Bans: every in-band match gets a 403; the IP is banned once two
   *different* in-band rules hit within 60 s (crowdsecurity/appsec-vpatch:
   capacity 1 with distinct rule_name). Enforced by whatever bouncers the

@@ -60,12 +60,7 @@ All per name, under `services.waf.hosts."<name>"`:
 
 ## Large requests
 
-One AppSec runner serves all names of a host, and it works through requests one by one. While it is busy, every other request times out and passes unchecked (fail open) – for all names, without any login, and in `detect` too, because the out-of-band pass and its alert come after the answer. Seen on aldrin on 2026-11-30: a 1.3 MB upload left the WAF timing out for about three minutes. Two things cost the time:
-
-- The CRS takes seconds per megabyte. It also splits a body it has no parser for at `&`, so file data turns into thousands of "arguments".
-- CrowdSec 1.7.8 shortens an alert's list of matched fields one entry at a time and re-encodes it after each (`TruncateContext`), so the cost grows with the square of the number of fields.
-
-Measured on the AppSec runner of 1.7.8 on an Apple M1 Pro with CRS 3.3.4 (hosts run the hub's 4.x; aldrin's two cores are slower): 1.36 MB of random data took 11 s in the rules and 21 s for the alert; 1 MB of cookies 8 s and 101 s.
+The module bounds the work AppSec does per request:
 
 | Guard (`modules/waf.nix`) | Effect |
 | --- | --- |
@@ -73,11 +68,9 @@ Measured on the AppSec runner of 1.7.8 on an Apple M1 Pro with CRS 3.3.4 (hosts 
 | `alertMaxMatchedZones` (500) | a request matching more fields than this raises no alert; it is still refused (in band) or counted towards a ban. The rule metrics (`cs_appsec_rule_hits`) still show it |
 | Traefik `maxHeaderBytes` 32 KiB (`hosts/grammi/traefik.nix`) | headers as large as nginx takes them by default, not Traefik's 1 MB |
 
-The in-band rules (virtual patching and generic rules) cost far less and grow only linearly, so they have no body limit below AppSec's own of 10 MiB: on the same machine with the hub's rules of 2026-11-30, 1.36 MB took at most 0.15 s and 10 MiB at most 1.7 s.
+The in-band rules (virtual patching and generic rules) have no body limit below AppSec's own of 10 MiB.
 
 A body over 10 MiB is judged by its first 10 MiB (`SetBodySizeExceededAction("partial")`). AppSec's default refuses it instead, which in `block` answered every larger upload through nginx with a 403 – photos and videos on `fotos`, imports on Readeck; measured in the VM test with 11, 40 and 150 MiB. Traefik's plugin cuts what it sends at 10 MiB itself, so nothing was refused there. The price: what sits behind 10 MiB of padding is not seen.
-
-What remains: a client sending many large requests still occupies the runner for a while each (10 MB: one to two seconds), and a client sending many requests just under the limits above does too.
 
 ## Home line
 

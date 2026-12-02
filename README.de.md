@@ -893,12 +893,7 @@ Alle pro Name, unter `services.waf.hosts."<name>"`:
 
 ### Große Requests
 
-Ein einziger AppSec-Runner bedient alle Namen eines Hosts und arbeitet die Requests nacheinander ab. Solange er beschäftigt ist, läuft jeder andere Request in den Timeout und geht ungeprüft durch (fail open) – bei allen Namen, ohne jede Anmeldung und auch in `detect`, weil der Out-of-Band-Durchlauf samt Alert erst nach der Antwort kommt. Auf aldrin am 2026-11-30 gesehen: Nach einem Upload von 1,3 MB lief die WAF etwa drei Minuten lang in Timeouts. Zwei Dinge kosten die Zeit:
-
-- Die CRS braucht Sekunden pro Megabyte. Einen Body ohne passenden Parser trennt sie außerdem an `&`, sodass aus Dateidaten Tausende „Argumente“ werden.
-- CrowdSec 1.7.8 kürzt die Liste der getroffenen Felder eines Alerts Eintrag für Eintrag und kodiert sie jedes Mal neu (`TruncateContext`); der Aufwand wächst mit dem Quadrat der Feldzahl.
-
-Gemessen am AppSec-Runner von 1.7.8 auf einem Apple M1 Pro mit CRS 3.3.4 (auf den Hosts läuft 4.x aus dem Hub; die zwei Kerne von aldrin sind langsamer): 1,36 MB Zufallsdaten kosteten 11 s in den Regeln und 21 s für den Alert, 1 MB Cookies 8 s und 101 s.
+Das Modul begrenzt die Arbeit, die AppSec pro Request leistet:
 
 | Schutz (`modules/waf.nix`) | Wirkung |
 | --- | --- |
@@ -906,11 +901,9 @@ Gemessen am AppSec-Runner von 1.7.8 auf einem Apple M1 Pro mit CRS 3.3.4 (auf de
 | `alertMaxMatchedZones` (500) | trifft ein Request mehr Felder, entsteht kein Alert; er wird trotzdem abgewiesen (In-Band) bzw. zählt für eine Sperre. In den Regel-Metriken (`cs_appsec_rule_hits`) bleibt er sichtbar |
 | Traefik `maxHeaderBytes` 32 KiB (`hosts/grammi/traefik.nix`) | Header so groß, wie nginx sie standardmäßig annimmt, statt Traefiks 1 MB |
 
-Die In-Band-Regeln (Virtual Patching und generische Regeln) kosten weit weniger und wachsen nur linear, deshalb haben sie keine Body-Grenze unterhalb von AppSecs eigener von 10 MiB: Auf demselben Rechner mit den Hub-Regeln vom 2026-11-30 brauchten 1,36 MB höchstens 0,15 s und 10 MiB höchstens 1,7 s.
+Die In-Band-Regeln (Virtual Patching und generische Regeln) haben keine Body-Grenze unterhalb von AppSecs eigener von 10 MiB.
 
 Ein Body über 10 MiB wird anhand seiner ersten 10 MiB beurteilt (`SetBodySizeExceededAction("partial")`). AppSec lehnt ihn standardmäßig ab, womit im Modus `block` jeder größere Upload über nginx eine 403 bekam – Fotos und Videos auf `fotos`, Importe in Readeck; im VM-Test mit 11, 40 und 150 MiB gemessen. Traefiks Plugin kürzt selbst auf 10 MiB, dort wurde nichts abgelehnt. Der Preis: Was hinter 10 MiB Füllbytes steht, wird nicht gesehen.
-
-Was bleibt: Wer viele große Requests schickt, belegt den Runner weiterhin jeweils eine Weile (10 MB: ein bis zwei Sekunden), ebenso wer viele Requests knapp unter den Grenzen oben schickt.
 
 ### Heimanschluss
 
