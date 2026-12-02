@@ -67,73 +67,156 @@ challenge and can issue for names that never resolve publicly.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/acme.nix)
 
-## auto-upgrade-git-pull.nix
+## adguardhome-notify.nix
 
-auto-upgrade-git-pull: fast-forward a checkout to its upstream, but only
-to a commit whose SSH signature checks out. Used by
-modules/auto-upgrade-git.nix (the nightly upgrade), by modules/
-nix-cache.nix (the prebuild) and by hand; tested by
-tests/auto-upgrade-git-pull.nix.
+AdGuard Home as a Type=notify unit: systemd reports the service started
+only once AdGuard Home has bound its DNS and plain HTTP listeners, and a
+start fails when one of them cannot be bound - instead of "started" right
+after exec and a crash later. Units ordered after it (the exporter, the
+NetBird proxy's listener) then start against a server that answers.
+
+Needs a package that sends READY=1 itself (passthru.sdNotify): stock AdGuard
+Home does not, and the start would time out. pkgs.nixlab.adguardhome-ecs
+carries the patch (0007 in pkgs/adguardhome-ecs, upstream request
+AdguardTeam/AdGuardHome#8759). Tested by tests/adguardhome-notify.nix.
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/adguardhome-notify.nix)
+
+## agent-read.nix
+
+Reusable module: a read-only SSH user for an AI agent's questions about
+metrics, alerts and logs. One user, one forced command, a fixed list of
+requests; nothing that writes and no shell.
+
+The key line is `restrict,command="<agent-read>"` (no pty, no forwarding),
+optionally with `from=`. Whatever the client asks for arrives in
+SSH_ORIGINAL_COMMAND, and agent-read decides:
 
 
 ```
-auto-upgrade-git-pull <dir>           fetch, verify @{upstream}, merge --ff-only
-auto-upgrade-git-pull --verify <rev>  only verify <rev> (in the current directory)
+query                         stdin: one PromQL/MetricsQL expression
+(at most queryMaxBytes); an instant query
+query_range <range> <step>    stdin as above; from now-<range> to now,
+<range>/<step> like 30m, 6h, 7d
+alerts                        the alerts of every vmalert in alerts.urls
+journal <host> <unit>         the newest lines of that unit's log and
+of systemd's messages about it (as
+journalctl -u), from VictoriaLogs; host
+and unit must be in
+logs.hosts / logs.units
 ```
 
 
-The rule, walked from the commit to be merged:
+Every request goes to a fixed path: /api/v1/query, /api/v1/query_range,
+/api/v1/alerts, /select/logsql/query. VictoriaMetrics serves admin
+endpoints (delete_series and others) on the same port, and nothing here
+can reach them. Every argument is a plain word; the expression on stdin is
+sent URL-encoded as a form value, never through a shell.
 
-- signed by a trusted signer: accepted, and everything before it with it.
-  The signer vouches for the whole history it signed on top of.
-- signed by a lock-only signer: accepted only if it has exactly one
-  parent and changes `lockFile` and nothing else; then its parent is
-  checked the same way. So a host that signs the nightly lock update
-  cannot launder anything else - not its own changes, and not an
-  unsigned commit someone slipped in underneath.
-- anything else (unsigned, unknown key, bad signature): refused.
+Logs: allowlist, not denylist. A journal can hold secrets (a tool that
+prints a key, a URL with a token), so only the units named in logs.units
+are readable - a new unit is readable only once someone has looked at
+what it logs and added it. Metrics have no such list: they hold names,
+addresses and numbers, no secrets.
 
-`%G?` and `%GS` rather than `git verify-commit`: the latter would refuse
-an unknown key as well (git 2.54: `%G?` = U, exit 1), but the signer's
-name from the allowed-signers file is what picks one of the two rules.
+Every request is logged to the journal (tag agent-read) with the user's
+command line; the expression on stdin is logged too.
 
-A merge made on github.com carries GitHub's PGP signature; git then tries
-gpg, which is deliberately not here ("cannot run gpg"), and `%G?` is N -
-refused like any other commit outside the list.
-
-Two layers: `core` reads its settings from the environment, so the test
-can run it against keys generated at build time; the package itself is a
-wrapper that fixes those settings to the signers given here.
-
-[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/auto-upgrade-git-pull.nix)
-
-## auto-upgrade-git.nix
-
-Reusable module: nightly `nixos-rebuild switch --flake <flakeDir>#<flakeAttr>`
-via system.autoUpgrade, optionally after fast-forwarding the checkout the
-flake lives in to a verified upstream commit. It never commits or pushes: a
-flake.lock changed by `updateInputs` is built and switched, then reset at
-the next start. Meant to be dropped into any host's `modules` list
-unchanged (see hosts/zummi for the reference usage).
-
-**Optionen** (`services.autoUpgradeGit`):
+**Optionen** (`services.agentRead`):
 
 | Option | Beschreibung |
 | --- | --- |
-| `enable` | Enable: nightly auto-upgrade of the flake checkout |
-| `flakeDir` | Directory containing the flake (and its git checkout) to upgrade from. |
-| `flakeAttr` | nixosConfigurations attribute name to build, i.e. the `#<attr>` part of the flake ref. |
-| `updateInputs` | Flake inputs to update before rebuilding. Empty list skips the update step entirely. |
-| `pull` | Fast-forward the checkout (`git pull --ff-only`) before updating and rebuilding. With `updateInputs = [ ]` this makes the host follow a flake.lock that is updated - and ideally prebuilt - elsewhere. |
-| `dates` | systemd calendar expression for when to run, passed through to system.autoUpgrade.dates. |
-| `allowReboot` | Whether to allow automatic reboots after a kernel/boot-relevant upgrade. |
-| `rebootWindow` | Restrict automatic reboots to this time window. Null means no restriction beyond `dates`. |
-| `deployKeySecret` | Name of the sops secret holding the SSH deploy key for the flake's git repo. Read-only is enough: this module never pushes. Declared automatically by this module (mode 0400, owner root) - just put the key under this name in the host's secrets.yaml. |
-| `holdFile` | Skip the whole run (no input update, no switch, no reboot) while this file exists - the host deliberately runs something other than the checkout. Checked by `holdCheck`, which must exit 0 to go ahead and 1 to skip (systemd's ExecCondition semantics); null disables both. |
-| `holdCheck` | Command deciding whether `holdFile` still applies. Null means the file's presence alone skips the run. |
-| `gitAuthorEmail` | Email used for the git author/committer identity of git operations run by the unit. |
+| `enable` | Enable: a read-only SSH user for an agent's questions about metrics, alerts and logs |
+| `user` | Name of the system user the key logs in as. |
+| `authorizedKeys` | Public keys allowed to log in. Each is written with `restrict,command="<agent-read>"` (and `from=`, see below) in front. |
+| `from` | Source address patterns for the key's `from=` option (CIDR or sshd patterns). Empty: no `from=`, the key works from anywhere sshd listens. |
+| `timeout` | Seconds each upstream request may take. |
+| `queryMaxBytes` | Longest expression accepted on stdin. |
+| `outputMaxBytes` | Each answer is cut after this many bytes. |
 
-[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/auto-upgrade-git.nix)
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/agent-read.nix)
+
+## agent-test.nix
+
+Reusable module: an SSH user on which an AI agent may run tests - NixOS VM
+tests as an untrusted Nix client, OCI images as rootless Podman smoke
+tests, and throwaway VMs of the lab's own hosts. One user, one forced
+command, a fixed list of requests; no shell, no sudo.
+
+The key line is `restrict,command="<agent-test>"` (no pty, no forwarding),
+optionally with `from=`. Whatever the client asks for arrives in
+SSH_ORIGINAL_COMMAND, and agent-test decides:
+
+
+```
+nix-daemon --stdio            the remote end of `nix ... --store
+ssh-ng://<this user>`: builds run in the
+host's nix-daemon as an UNTRUSTED client
+(no own substituters, no unsigned paths
+except content-addressed ones such as .drv
+files and sources)
+ctest <image>@sha256:<d> [port [segment ...]]
+pull the image by digest, run it rootless,
+wait for it, GET http://127.0.0.1:<port>/
+<segment>/... in the container, print the
+state, the HTTP status and the newest log
+lines, remove it again
+vm-start <id> <host> <path>   boot <path>/bin/run-<host>-vm (a store
+path, as built by lib.agentVms.<host>) in
+a user unit that stops after maxRuntime
+vm-stop <id>, vm-list
+vm <id> version|failed|active <unit>|container <name>|journal <unit>
+|http <port> [segment ...]|console
+questions to a running VM, through SSH on
+its loopback forward with the VM's own
+throwaway key
+status, clean, selftest
+```
+
+
+What keeps it in bounds, besides the word checks:
+
+- everything of the user runs in its user slice (user-<uid>.slice):
+  CPU and memory caps for the SSH sessions, the containers and the VMs;
+  the nix-daemon gets the same caps (builds run there, not as the user);
+- its home, the Podman storage and the VM disks live on a loop-mounted
+  ext4 image of scratchSize - the scratch cannot fill the host's disks;
+- outgoing traffic of the user (and so of pasta and QEMU's user network,
+  which carry the containers' and VMs' packets) reaches the internet
+  only: no private, CGNAT, link-local or multicast range, none of the
+  host's own addresses, no IPv6, and on loopback only DNS (the resolved
+  stub) and the forward ports below;
+- the same rules hold for the nix-daemon's build users (group nixbld):
+  a fixed-output derivation runs in the host's network, and its hash is
+  checked only after the build - by then a wrong-hash derivation sent
+  over ssh-ng would already have reached the LAN or the mesh. This also
+  covers the host's own fixed-output builds, which fetch from the
+  internet only;
+- hiddenPaths get an ACL entry for the user without any rights.
+  Whoever holds the key can run any code as this user (that is what running
+  an image or a VM means) and any sandboxed build.
+
+Every request is logged to the journal (tag agent-test).
+
+**Optionen** (`services.agentTest`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: an SSH user an agent runs VM tests, container smoke tests and throwaway VMs on |
+| `user` | Name of the system user the key logs in as. |
+| `uid` | Fixed uid: the user slice and the nftables rules name it. |
+| `authorizedKeys` | Public keys allowed to log in. Each is written with `restrict,command="<agent-test>"` (and `from=`) in front. |
+| `from` | Source address patterns for the key's `from=` option. Empty: no `from=`. |
+| `cpuQuota` | CPUQuota of the user slice and of the nix-daemon (100% = one thread). |
+| `memoryMax` | MemoryMax of the user slice and of the nix-daemon. |
+| `scratchSize` | Size of the sparse ext4 image mounted on /var/lib/<user>: home, Podman storage, VM disks. Read when the image is created; a new size needs `clean`, then removing the image by hand. |
+| `maxRuntime` | Seconds one Nix session (a VM test build) may take. |
+| `maxVms` | VMs running at the same time. |
+| `allowLoopbackPorts` | Further loopback TCP ports the user may reach (tests: a local registry). |
+| `hiddenPaths` | Directories the user gets no rights on (an ACL entry u:<user>:---). |
+| `outputMaxBytes` | Each answer is cut after this many bytes. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/agent-test.nix)
 
 ## base.nix
 
@@ -275,41 +358,15 @@ can be guessed, and aldrin exposes Garage's S3 API.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/crowdsec.nix)
 
-## deploy-hold.nix
-
-Deploy holds: a host runs a topic branch and nothing may switch it back to
-main until that branch is merged.
-
-`just try <host>` deploys the current worktree with deploy-push and then
-writes /etc/nixos-hold on the host (branch, commit, since, by). Everything
-that would otherwise switch the host back to main quietly honours it:
-
-- the nightly nixos-upgrade (modules/auto-upgrade-git.nix, holdFile)
-- `just rebuild` / `just deploy` / `ship` / `deploy-all` (justfile)
-- `just deploy-push` from another checkout (justfile)
-- ursalia's nightly push to cuckoosegg (hosts/ursalia/push-cuckoosegg.nix)
-
-The rule is the same everywhere: a hold blocks a deploy unless the held
-commit is contained in what is about to be deployed - then the branch has
-been merged, the hold has done its job and is removed. A rebase merge
-rewrites the commit, so that case needs `just release <host>`.
-
-Visibility: a node_exporter textfile metric (nixlab_deploy_hold_since_seconds,
-panel "Deploy holds" in Homelab / Hosts Overview, red after 48 h) and a
-warning in every interactive login shell on the host.
-
-[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/deploy-hold.nix)
-
 ## deploy.nix
 
 How this lab ships and updates itself: every host keeps /etc/nixos as a
 checkout of the private GitHub repo admin/nixlab, pulls from it on deploy,
 and upgrades itself nightly - committing the refreshed flake.lock back.
 
-Kept separate from modules/auto-upgrade-git.nix on purpose. That module
-documents itself as host-agnostic and reusable; hardcoding a git forge and a
-specific secret name into it would take that away. It stays the mechanism,
-this file is the lab's policy.
+Kept separate from git-deploy's modules/auto-upgrade.nix on purpose: that
+module is the public mechanism (#327 item 6), this file is the lab's
+policy - forge, deploy key, signers, reboot window.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/deploy.nix)
 
@@ -397,6 +454,46 @@ opened there too.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/firewall.nix)
 
+## flake-input-lag.nix
+
+Reusable module: how long a flake input locked to a branch has been left
+behind (admin/nixlab#553). Inputs on a branch that is not in the nightly
+update (disko, sops-nix, the Darwin inputs, Homebrew and its taps, the MCP
+sources, ...) only move with a `nix flake update <input>` by hand, and
+nothing else notices when their branch has moved on. Sibling of
+modules/flake-input-tags.nix (inputs pinned by tag) and
+modules/pinned-releases.nix (packages from hand-bumped nixpkgs pins).
+
+The pins come from the flake.lock this system was built from (lockFile):
+every direct input of type github whose ref is not a version tag
+(v1.2.3 / 1.2.3 - those are flake-input-tags' job) and that is not in
+`exclude`. A writer of modules/textfile-metrics.nix asks the GitHub API
+for the head of each one's branch (one request per input and run, the
+commit hash only; shared setup: modules/github-api.nix) and exports
+
+
+```
+<prefix>flake_input_behind_seconds{input,repo,ref,pinned}
+```
+
+
+0 while the locked revision is the head of its branch, else the age of the
+locked revision (lastModified in flake.lock): how long the lock has been
+standing still while the branch went on. Not the age of the first newer
+commit - committer dates of merged commits are not monotonic. The script
+is modules/flake-input-lag.sh.
+
+**Optionen** (`services.flakeInputLag`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: the age of flake inputs left behind by their branch, as metrics |
+| `lockFile` | flake.lock of the flake this system is built from. |
+| `exclude` | Inputs not to watch: the ones the nightly update moves anyway, and the ones watched another way (a nixpkgs pin whose package is in services.pinnedReleases). |
+| `inputs` | The watched inputs and their branches, as read from lockFile. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/flake-input-lag.nix)
+
 ## flake-input-tags.nix
 
 Reusable module: how long a newer tag of a tag-pinned flake input has been
@@ -406,8 +503,8 @@ hand (`just bump`), so nothing else notices a new release of them.
 The pins come from the flake.lock this system was built from (lockFile):
 every direct input of type github whose owner is in `owners` and whose ref
 is a version tag (v1.2.3 / 1.2.3). A writer of modules/textfile-metrics.nix
-asks the GitHub API for each one's newest version tag, a few unauthenticated
-requests per input and run, and exports
+asks the GitHub API for each one's newest version tag, a few requests per
+input and run (shared setup: modules/github-api.nix), and exports
 
 
 ```
@@ -431,43 +528,131 @@ is modules/flake-input-tags.sh.
 
 ## forwarding.nix
 
-IP forwarding with a default-drop filter, for hosts that route between
-their interfaces: VPN exit nodes, routing peers into a LAN, hosts with
-containers on a bridge.
+Filtered IP forwarding (networking.forwardFilter): the forward-filter
+module of the input netbird-extras (github.com/tioan/nixos-netbird-extras,
+admin/nixlab#763). Kept as a file of its own so that every importer -
+modules/netbird.nix, the exit node, ursalia, cuckoosegg, gw-remote - keeps its
+import; why the filter exists is in the module (admin/nixlab#311).
 
-Why a filter at all: overlay clients (NetBird, Tailscale) put their own
-chains on the forward hook, but those only judge traffic that comes *out*
-of the overlay. Traffic from any other interface into the overlay passes
-them untouched - and NetBird even masquerades it as the routing host
-(its 0x1bd22 mark), so an on-link neighbour that routes the overlay's
-range via this host reaches the overlay peers with the host's identity.
-Shown on four hosts with a network-namespace neighbour (admin/nixlab#311).
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/forwarding.nix)
 
-What this module does:
+## git-deploy-lab.nix
 
-- turns forwarding on (IPv4, optionally IPv6),
-- switches on the NixOS firewall's forward chain (policy drop; replies
-  and port forwards (ct status dnat) pass on their own) and accepts new
-  connections only for the `allow` pairs,
-- a guard chain of its own that drops new connections into an overlay
-  interface from anywhere else, unless an `allow` pair names that way.
-  Needed because the firewall's forward-allow chain accepts all ICMPv6
-  before any extraForwardRules run - without the guard, ping6 into the
-  overlay still passes.
+The lab's settings for the hold of the input git-deploy
+(github.com/tioan/nixos-git-deploy, #327 item 6): every NixOS host has the
+deploy hold, named after the lab's recipes (`just try`, `just release`,
+just/deploy.just). Metrics keep the prefix nixlab_ through
+modules/textfile-metrics-lab.nix, which the alert rules on grammi
+(hosts/grammi/alerting/units-updates.nix) and the Deploy holds panel read.
 
-A drop in any base chain is final, so the guard cannot let through what
-the firewall's chain drops, and the other way round.
+The three modules themselves are imported as the input's files, where
+nixlab's own copies were before the move - hold.nix and
+try-confirm-watchdog.nix in profiles/common.nix, auto-upgrade.nix in
+profiles/pulled.nix - not as its nixosModules: those import
+textfile-metrics in front of the module, and the import order decides the
+order of environment.systemPackages, and with it every host's system path
+(drvPath identical, #327 item 6). textfile-metrics comes in through
+modules/textfile-metrics-lab.nix below.
 
-**Optionen** (`networking.forwardFilter`):
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/git-deploy-lab.nix)
+
+## github-api.nix
+
+Reusable module: the shared part of the textfile writers that poll the
+GitHub API - modules/pinned-releases.nix, modules/flake-input-lag.nix and
+modules/flake-input-tags.nix. Each one merges `services.githubApi.writer`
+into its writer:
+
+
+```
+services.textfileMetrics.writers.<name> = lib.mkMerge [
+config.services.githubApi.writer
+{ script = ...; timer = ...; interval = ...; }
+];
+```
+
+
+and starts its script with `. "$GITHUB_API_HELPER"` (modules/github-api.sh),
+which brings `gh_get` and `gh_metrics`.
+
+What the shared part settles:
+
+- Started by the timer only (startOnActivation = false). A oneshot wanted
+  by multi-user.target runs again on every switch-to-configuration -
+  it starts all active targets, and a finished oneshot is inactive again -
+  so every deploy fired all three writers at once, used up the 60
+  unauthenticated requests an hour of the host's address, and the
+  failed writers made the switch exit 4. The writers' timers are
+  calendar timers for the same reason: a restarted monotonic timer
+  whose OnBootSec has long passed fires at once, a calendar timer waits
+  for its next slot.
+- A rate limit is not a failure: gh_get ends the run with 75, which the
+  unit counts as success (SuccessExitStatus). The previous metrics file
+  stays, so its age shows in "Textfile writer freshness" and
+  TextfileWriterStale fires if the limit outlasts three intervals.
+  Every other error still fails the unit.
+- On every successful run the writer exports what is left of the rate
+  limit after its last GitHub API request:
+
+
+```
+<prefix>github_api_ratelimit_remaining{writer}
+<prefix>github_api_ratelimit_limit{writer}
+```
+
+
+
+```
+(limit: 60 without a token, 5000 with one).
+```
+
+- tokenFile: an optional token, handed in with LoadCredential and sent
+  only to `url` - never to Forgejo or raw.githubusercontent.com. For
+  public repositories a fine-grained token without any permission is
+  enough.
+
+**Optionen** (`services.githubApi`):
 
 | Option | Beschreibung |
 | --- | --- |
-| `enable` | Enable: IP forwarding, filtered: new connections only along the allowed interface pairs |
-| `ipv6` | Also forward IPv6 (net.ipv6.conf.all.forwarding). The filter covers both families either way. |
-| `allow` | Interface pairs along which new connections are forwarded. Replies (established/related) and destination-NATed port forwards need no entry. Whatever filtering the overlay client does on top stays in force. |
-| `overlayInterfaces` | Overlay interfaces (VPN meshes). New connections into them from any other interface are dropped by a guard chain unless an `allow` pair names that way, ICMPv6 included. |
+| `url` | Base URL of the GitHub API; another one only for tests. |
+| `tokenFile` | File with a GitHub token for the API requests (5000 instead of 60 an hour), read with LoadCredential. A fine-grained token without any permission reads public repositories. null: unauthenticated. |
+| `writer` | The shared part of a GitHub-polling writer, to merge into services.textfileMetrics.writers.<name>. |
 
-[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/forwarding.nix)
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/github-api.nix)
+
+## host-network.nix
+
+The host's network, described once (admin/nixlab#664): a host that sets
+`nixlab.networking.interfaces` gets those links from systemd-networkd
+(modules/networkd.nix, the generic part). This module is the lab's glue:
+it collects the links other daemons own (`unmanaged`) from the modules that
+create them, so a host never lists them itself.
+
+LLDP (#662): a physical host announces itself on its wired links, so the
+switch lists it by name on its port. Derived from inventory.json - the
+host's `kind` is not "vm" and the interface's `medium` is "ethernet" -
+unless the host sets `emitLLDP` itself. Rented and Proxmox VMs have no
+switch of theirs to announce to.
+
+A host without interfaces leaves the network to its own configuration -
+remote-collector and cuckoosegg, on networkd with their own .network files
+(remote-collector shares its file with the initrd). The guard for other
+daemons' state (`unmanaged`, ManageForeign* = false) applies to them too.
+
+Until #664 this module also rendered the same description for ifstate (the
+rented VMs) and scripted DHCP with dhcpcd (the NUCs), picked per host by
+`nixlab.networking.backend`; every host moved to networkd in stage 4, and
+stage 5 removed the other renderers and the switch.
+
+**Optionen** (`nixlab.networking`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `interfaces` | The host's links, configured by systemd-networkd; empty leaves the network to the host's own configuration. |
+| `unmanaged` | Links other daemons own (globs), declared by the module that creates them; networkd leaves them alone. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/host-network.nix)
 
 ## hotfixes.nix
 
@@ -635,53 +820,19 @@ exporter, otherwise every series would arrive twice.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/loopback-v6-proxy.nix)
 
-## maintenance.nix
+## maintenance-lab.nix
 
-Maintenance mode for the lab's web services, the same for nginx and
-Traefik: a flag file switches a name to a 503 page, and the proxy shows
-the same page (with 502/504) when the service behind it does not answer.
-Decided 2026-10-22 (idea from a blog post on an nginx toggle script);
-docs: docs/site/*/how-to/maintenance.md.
+The lab side of maintenance mode, the input maintenance-mode
+(github.com/tioan/nixos-maintenance-mode, #327, item 5):
+German pages under the lab's name, one bypass cookie for every service
+under the lab's domain, the token from sops.
 
-The pieces:
+The token: hosts/<host>/maintenance.yaml, the same on every host, made
+with `just maintenance-token`; `just maintenance-key` copies it. Switching
+from the workstation: `just maintenance <name> on|off|status`. Docs:
+docs/site/*/how-to/maintenance.md.
 
-- Flags: /var/lib/maintenance/<fqdn> or /var/lib/maintenance/all, the
-  file's content is the reason shown on the page. Persistent on purpose:
-  a reboot in the middle of maintenance keeps the service closed.
-  Set with `maintenance on|off|status` on the host, or
-  `just maintenance <name> ...` from the workstation.
-- Responder (maintenance/responder.py): socket-activated, loopback only,
-  renders the page for both proxies - one place that decides between
-  maintenance and failure, instead of one nginx and one Traefik version.
-- nginx (option nginx.vhosts): checks the flag on every request -
-  `if (-f ...)` is evaluated per request (no open_file_cache here), so
-  switching needs no reload. Its own 502/504 go to the same page; the
-  service's own error responses pass untouched (proxy_intercept_errors
-  stays off - S3's XML errors, OIDC's JSON).
-- Traefik (option traefik.enable): has no file test, so a oneshot turns
-  the flags into routers in a watched directory (maintenance/
-  traefik-sync.py); Traefik picks them up without a restart.
-- Bypass: whoever holds the cookie (token from sops, hosts/<host>/
-  maintenance.yaml, the same on every host) sees the service anyway.
-  A convenience for testing in the browser, not a security boundary: the
-  service's own login, the proxy's SSO and allow/deny all still apply.
-
-Caveat for nginx vhosts with allow/deny: the check is a rewrite-phase
-`return`, which runs before allow/deny (modules/docs-site.nix has the
-details), so the page would also reach clients the vhost otherwise
-refuses. Only list vhosts whose port only allowed clients reach anyway.
-
-**Optionen** (`services.maintenance`):
-
-| Option | Beschreibung |
-| --- | --- |
-| `enable` | Enable: maintenance mode and error pages for the host's web front (nginx/Traefik) |
-| `port` | Loopback port of the responder that renders the maintenance and error pages. |
-| `retryAfter` | Retry-After (seconds) on the 503 maintenance page. |
-| `cookieDomain` | Domain of the bypass cookie: one cookie for every service below it. |
-| `cookieMaxAge` | Lifetime of the bypass cookie in seconds (default 12 h). |
-
-[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/maintenance.nix)
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/maintenance-lab.nix)
 
 ## metrics-shipping.nix
 
@@ -694,7 +845,7 @@ vmagent ships as part of the same `victoriametrics` package that provides
 victoria-metrics/victoria-logs (nixpkgs builds all of VictoriaMetrics' Go
 binaries from one derivation) - no separate NixOS module exists for it
 upstream, hence the hand-rolled systemd unit below, in the same spirit as
-modules/auto-upgrade-git.nix.
+git-deploy's modules/auto-upgrade.nix.
 
 **Optionen** (`services.metricsShipping`):
 
@@ -724,33 +875,23 @@ NetBird policies let through.
 
 ## netbird-exit-node.nix
 
-This host as a NetBird exit node (terraform/netbird/exit-nodes.tf: which
-hosts, who may use them, IPv4 and IPv6 routes). Imported by aldrin and
-zummi, each naming its public interface.
+The lab side of the NetBird exit node (modules/exit-node.nix of the input
+netbird-extras, github.com/tioan/nixos-netbird-extras, admin/nixlab#763).
+aldrin and zummi import this file and set services.netbirdExitNode.{enable,
+wanInterface}; which peers may use them and the IPv4/IPv6 routes are in
+terraform/netbird/exit-nodes.tf.
 
-Routing and NAT are NetBird's: with masquerade on the route, the client
-puts its own masquerade rules (v4 and v6) and the policy's forward ACL
-into its nftables tables. What this module adds:
+Both hosts set their v6 address and default route statically, which is
+what the module's accept_ra guard is for: seen on zummi under ifstate
+(before #664), ens6 at 2 and the kernel logging "ICMPv6: RA:
+ndisc_router_discovery failed to add default route" on every RA (216 a
+day). networkd writes its 0 only when it configures the link
+(modules/networkd.nix), so the guard stays for a client restart in
+between (#664 stage 5).
 
-- forwarding for both families through modules/forwarding.nix, set here
-  so it does not depend on the client switching it on and is visible in
-  the config: new connections only from nb-mesh out of the public
-  interface, nothing from the public side into the mesh
-  (admin/nixlab#311),
-- counters of the forwarded traffic per family and direction, for the
-  "Exit nodes" panels in hosts/grammi/dashboards/netbird.json.
-
-Reverse-path filtering stays at modules/firewall.nix' "strict": client
-packets arrive on nb-mesh from the overlay ranges (connected routes on
-nb-mesh), the internet's replies on the public interface, whose default
-routes cover them.
-
-**Optionen** (`services.netbirdExitNode`):
-
-| Option | Beschreibung |
-| --- | --- |
-| `enable` | Enable: this host as a NetBird exit node |
-| `wanInterface` | The public interface exit traffic leaves through. |
+The counters' first version counted the host's own WireGuard packets
+(#367); seen on aldrin on 2026-10-25 that counters on the forward hook stay
+at 0 behind NetBird's accept rules. Filtered forwarding: #311.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/netbird-exit-node.nix)
 
@@ -772,16 +913,50 @@ cuckoosegg, which only gets what terraform/netbird/subraum.tf grants.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/netbird.nix)
 
+## networkd.nix
+
+A host's network with systemd-networkd, described per interface: static
+addresses with gateways (including the shapes rented VMs get - a /32 with
+an on-link gateway outside every prefix, an IPv6 default route via
+fe80::1) or DHCP with a client id of the MAC. Generic on purpose: no
+addresses, names or lab values here, the host supplies them.
+
+networkd shares the host with daemons that bring their own links, routes
+and policy rules (VPN clients, container runtimes). It is told to leave
+what it did not create alone: ManageForeign* = false in networkd.conf, so a
+reload or restart does not flush other daemons' routes and rules, and the
+links named in `unmanaged` are not configured at all. The latter matters
+for container veths: systemd ships 80-container-ve.network (ve-*),
+80-container-vb.network (vb-*) and 80-container-vz.network (vz-*), which
+would put an address and a DHCP server on a veth that nspawn or NixOS
+containers set up themselves.
+
+That guard (`keepForeignState`) applies whenever networkd runs, also on a
+host that writes its own .network files and leaves `enable` off: a VPN
+client's rules are flushed there just the same.
+
+**Optionen** (`networking.networkdHost`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: the host's network with systemd-networkd, from networking.networkdHost.interfaces |
+| `interfaces` | The links networkd configures, by interface name. |
+| `keepForeignState` | Leave routes, routing policy rules and next hops networkd did not create alone (ManageForeign* = false), and do not configure the links in `unmanaged`. On by default wherever networkd runs, with or without `enable`. |
+| `kernelRouterAdvertisements` | Let the kernel act on router advertisements (accept_ra, autoconf) on links networkd does not manage. Off by default: networkd handles RAs itself on its links (IPv6AcceptRA, the kernel's accept_ra stays 0 there), and on the others an RA would add routes or addresses nobody declared. Applies wherever networkd runs. |
+| `unmanaged` | Interface names (globs) networkd must not touch - links other daemons create and configure. Applied with `keepForeignState`. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/networkd.nix)
+
 ## networking.nix
 
-Networking baseline every host in this lab shares. The host-specific part -
-which interface, which addresses, which routes - stays in each host's own
-configuration.nix under networking.ifstate.settings; only the shape of the
-setup lives here, so a new machine inherits it by importing this module.
+Networking baseline the rented VMs share (profiles/public-vm.nix): DNS
+over TLS. The host-specific part - which interface, which addresses, which
+gateways - is each host's nixlab.networking.interfaces, configured by
+systemd-networkd (modules/host-network.nix; ifstate until #664).
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/networking.nix)
 
-## nix-cache.nix
+## nix-cache-lab.nix
 
 The lab's own binary cache: bucket nix-cache in Garage on aldrin
 (terraform/garage/nix-cache.tf), filled every night by ursalia and read by
@@ -796,23 +971,19 @@ a row (2026-10-29 to -31). Now ursalia updates flake.lock, builds every
 host, uploads what it built and only then pushes the lock; the hosts pull
 it in their own nightly upgrade and substitute instead of building.
 
-Two halves, both here:
+The generic part - substituter, skip-when-unreachable and the upload
+tool - is the input s3-binary-cache (github.com/tioan/nixos-s3-binary-cache,
+#327, item 7). The lab's part, here:
 
-- every host: the substituter, its public key and the read-only S3 key
-  (secrets/nix-cache.yaml, one file for all hosts).
-- prebuild.enable (ursalia): the nightly update + build + upload, with
-  the read-write key and the signing key (hosts/ursalia/nix-cache.yaml).
+- every host: endpoint, bucket and public key of the lab cache, and the
+  read-only S3 key (secrets/nix-cache.yaml, one file for all hosts).
+- with services.gitDeploy.prebuild (ursalia; the generic nightly lock
+  update + build + push, admin/nixlab#739): its upload into this cache,
+  with the read-write key and the signing key
+  (hosts/ursalia/nix-cache.yaml), and the key it signs the lock with.
   Both files come from `just nix-cache-secrets`.
 
-**Optionen** (`services.nixCache.prebuild`):
-
-| Option | Beschreibung |
-| --- | --- |
-| `enable` | Enable: the nightly flake.lock update, build of every host and upload to the nix cache |
-| `updateInputs` | Flake inputs the nightly run updates. |
-| `dates` | When to run. Early enough to be done before the hosts' nixos-upgrade (04:00 plus up to 45 minutes); a host that starts before the new lock is pushed just pulls nothing new tonight. |
-
-[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/nix-cache.nix)
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/nix-cache-lab.nix)
 
 ## nix.nix
 
@@ -828,8 +999,8 @@ modules/base.nix for every host and by the gw-remote container
 own - the host's never reach it. Only net.* keys, so it works inside a
 container, where the rest of /proc/sys is read-only.
 
-Nothing here learns its routes from redirects: routing is static
-(ifstate, modules/networking.nix) or NetBird's. Accepting them only lets
+Nothing here learns its routes from redirects: routing is static or from
+DHCP/RA (systemd-networkd, modules/networkd.nix) or NetBird's. Accepting them only lets
 whoever shares a link rewrite a route; sending them tells the other side
 of a tunnel about this host's routing, and on the forwarding hosts
 (exit nodes, routing peers, gw-remote) every client sits behind a WireGuard
@@ -858,7 +1029,7 @@ been waiting. Packages taken from a nixpkgs pin that is bumped by hand
 update, and nothing else notices when upstream has moved on - the weekly
 version check (pkgs/version-check) only reports it. Sibling of
 modules/flake-input-tags.nix, which does the same for flake inputs pinned by
-tag.
+tag, and modules/flake-input-lag.nix, for inputs locked to a branch.
 
 
 ```
@@ -872,8 +1043,9 @@ repo = "readeck/readeck";
 
 The version comes from the evaluated package, so it follows the pin by
 itself. A writer of modules/textfile-metrics-lab.nix asks the forge's releases
-API (GitHub and Forgejo/Gitea answer alike, unauthenticated, one request
-per package and run) and exports
+API (GitHub and Forgejo/Gitea answer alike, one request per package and
+run; the GitHub side shared with its siblings in modules/github-api.nix)
+and exports
 
 
 ```
@@ -884,7 +1056,71 @@ per package and run) and exports
 0 while the pin is the newest stable release, else the age of the oldest
 release newer than the pin. The script is modules/pinned-releases.sh.
 
+Two more sources feed `packages` (admin/nixlab#553):
+
+- containers: every pin of modules/container-pins.nix on this host with a
+  GitHub `source`, its tag as the version (fromContainerPins);
+- OpenTofu providers: the versions in the given .terraform.lock.hcl files,
+  upstream at <owner>/terraform-provider-<name> (tofuLockFiles).
+
+For a package that follows a stable nixpkgs branch on purpose (Pocket ID),
+upstream is ahead most of a release cycle, so `packages` would fire all the
+time. `branches` asks the branch instead: the version line of the package
+file at the branch's head (raw.githubusercontent.com, one request) and,
+when it is newer, the date of the last commit to that file (one API
+request):
+
+
+```
+<prefix>pinned_branch_newer_version_age_seconds{package,repo,ref,pinned,latest}
+```
+
+
+0 while the branch has no newer version than the running one.
+
+**Optionen** (`services.pinnedReleases`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `packages` | Pinned packages whose newer upstream releases are watched, by name. |
+| `branches` | Packages that follow a stable nixpkgs branch on purpose: watched for a newer version on that branch, by name. |
+| `fromContainerPins` | Watch this host's container pins (modules/container-pins.nix) with a GitHub source, by their tag. |
+| `tofuLockFiles` | OpenTofu lock files whose providers are watched (upstream: <owner>/terraform-provider-<name> on GitHub). |
+
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/pinned-releases.nix)
+
+## planned-reboot-due.nix
+
+`planned-reboot-due`: exit 0 when a planned reboot should happen now, 1
+otherwise (modules/planned-reboot.nix). A script of its own so that
+tests/planned-reboot.nix can run it without a host.
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/planned-reboot-due.nix)
+
+## planned-reboot.nix
+
+Reusable module: a planned reboot on one weekday, and a metric that says
+whether a reboot is outstanding (admin/nixlab#708).
+
+A host that only ever switches proves its configuration at the next cold
+boot, with everything changed since the last one at once; routes and state
+of old generations survive switches (#664). So: reboot once the boot is
+older than `minAgeDays`, on `weekday`, within `window`. Reboots after a
+new kernel or initrd stay with whoever deploys.
+
+This module reboots nothing itself. `planned-reboot-due` answers whether
+now is the moment; the unit that has just switched the host asks it
+(git-deploy's modules/auto-upgrade.nix, modules/push-deploy.nix), so a failed or
+held upgrade never ends in a reboot.
+
+**Optionen** (`services.plannedReboot`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `weekday` | Day of the planned reboot; null for none. |
+| `minAgeDays` | Only reboot when the last boot is at least this old. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/planned-reboot.nix)
 
 ## public-probes-targets.nix
 
@@ -950,6 +1186,34 @@ healthchecks.io notifies on its own channels.
 | `enable` | Enable: probes of the public endpoints assigned to this host (modules/public-probes-targets.nix) |
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/public-probes.nix)
+
+## push-deploy.nix
+
+Nightly push deploys from this host to hosts that must not pull their own
+configuration: built here from this host's checkout of the repo and
+switched over SSH. For hosts on hardware or in places others control
+(cuckoosegg in the Subraum, remote-collector at Remote): no deploy key and no
+checkout of the repo on them, so no auto-upgrade of their own.
+
+Trust runs one way: this host holds a key for root on each target, never
+the other way round - a compromised target gains nothing from this. The
+mesh policy must let only this host reach the target's SSH for it.
+
+One unit and timer per target, push-<name>. Each target's key is a sops
+file of its own (keyFile, one secret <name>_push_key in it); until that
+file exists the target is skipped, so the host evaluates either way.
+Written as a reusable module (options, no lab values inside).
+
+**Optionen** (`services.pushDeploy`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `flake` | Checkout of the flake the targets are built from. |
+| `waitForUnit` | Unit whose run is waited out before building, so a target is built from what this host's own upgrade settled on and not from a half-updated flake.lock in the middle of it. null waits for nothing. |
+| `rebootDueCommand` | Command run on the target after a switch without a new kernel or initrd: exit 0 reboots it, anything else does not. |
+| `targets` | Hosts to build and switch, by their configuration name in the flake. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/push-deploy.nix)
 
 ## qemu-guest.nix
 
@@ -1277,9 +1541,9 @@ removing this module) deletes the table.
 
 ## waf-lab.nix
 
-The lab's glue for modules/waf.nix: where the bouncer key lives. The WAF
-module itself takes the key as a runtime path and knows nothing of sops or
-this repository's layout (admin/nixlab#327).
+The lab's glue for modules/waf.nix: its names and packages, and where the
+bouncer key lives. The WAF module itself takes the key as a runtime path
+and knows nothing of sops or this repository's layout (admin/nixlab#327).
 
 `just waf-key <host>` registers the bouncer with the host's LAPI and writes
 its key to hosts/<host>/waf.yaml (sops): crowdsec_nginx_bouncer_api_key on
@@ -1303,16 +1567,14 @@ WafAppsecProbeFailed in hosts/grammi/alerting/security.nix.
 
 Web application firewall: CrowdSec's AppSec component in front of public
 web vhosts, through nginx (OpenResty + CrowdSec's Lua bouncer) or Traefik
-(CrowdSec's Traefik plugin). Decided 2026-10-25 - until then CrowdSec only
-read the access logs after the fact (modules/crowdsec.nix), so it banned a
-scanner once it had shown itself, but the one request carrying an exploit
-still reached the service. AppSec judges each request before the proxy
-passes it on. Rolled out to every front door in admin/nixlab#4.
+(CrowdSec's Traefik plugin). CrowdSec on its own reads the access logs
+after the fact, so it bans a scanner once it has shown itself, but the
+one request carrying an exploit still reaches the service. AppSec judges
+each request before the proxy passes it on.
 
-Self-contained: no lab values in here. The host says which names go
+Self-contained: no site values in here. The host says which names go
 through AppSec, in which mode, with which exceptions, and where the
-bouncer's API key is at runtime (modules/waf-lab.nix does that from sops
-for this lab).
+bouncer's API key is at runtime (a file path, e.g. from sops-nix).
 
 Why AppSec and not ModSecurity: one engine for nginx and Traefik, and its
 matches become CrowdSec alerts and bans like everything else - no second
@@ -1324,11 +1586,15 @@ The pieces:
 - Rules, in band (decide before the request is let through):
   crowdsecurity/appsec-virtual-patching (~200 rules for known CVEs),
   crowdsecurity/appsec-generic-rules (.env, .git, SSTI, ...), and the
-  own ones below (homelab/*: script types and stacks nothing here runs).
+  own ones below (`<ruleNamespace>/*`, each switchable under
+  `ownRules`: script types and stacks the protected services do not run).
 - Rules, out of band (only evaluated, never block a request by
   themselves): crowdsecurity/appsec-crs, the OWASP CRS. Its hits are
   events; crowdsecurity/crowdsec-appsec-outofband bans an IP when its
   bucket overflows: capacity 5, one token leaking every 30 s.
+- Large requests: one AppSec runner serves the whole host, and while it
+  is busy every other request times out and passes (fail open). Two
+  guards, see `crsMaxBodySize` and `alertMaxMatchedZones`.
 - Bans: every in-band match gets a 403; the IP is banned once two
   *different* in-band rules hit within 60 s (crowdsecurity/appsec-vpatch:
   capacity 1 with distinct rule_name). Enforced by whatever bouncers the
@@ -1350,17 +1616,28 @@ through unchecked rather than the services going down with it. Neither the
 Lua bouncer nor the Traefik plugin can decide this per name, so it is one
 switch for the host; the metric `<prefix>waf_appsec_up` is what gets
 noticed. It comes from `probe.package`, which the host runs on a timer
-(modules/waf-lab.nix): with the bouncer key it sends one harmless request
-from `probe.address` and checks for a 200; the scraper drops the AppSec
-counters that request adds (`probe.metricRelabelConfigs`). Until
-admin/nixlab#452 the probe asked without key, and CrowdSec logged
-"missing API key" at error level once a minute. Single requests AppSec did
-not judge in time (`appsecTimeout`, mostly while CrowdSec loads its rules
-after a restart) count as `result="unchecked"` in
-`<prefix>waf_requests_total` on nginx, next to the latency histogram
-`<prefix>waf_appsec_duration_seconds` (admin/nixlab#413).
+(as a textfile collector, say): with the bouncer key it sends one harmless
+request from `probe.address` and checks for a 200; the scraper drops the
+AppSec counters that request adds (`probe.metricRelabelConfigs`). Asked
+without a key, CrowdSec would log "missing API key" at error level on
+every probe. Single requests AppSec did not judge in time (`appsecTimeout`,
+mostly while CrowdSec loads its rules after a restart) count as
+`result="unchecked"` in `<prefix>waf_requests_total` on nginx, next to the
+latency histogram `<prefix>waf_appsec_duration_seconds`.
 
-Docs: docs/site/*/explanation/waf.md.
+Credits:
+
+- The nginx glue (lua_shared_dict, init_by_lua, init_worker_by_lua) is
+  adapted from CrowdSec's cs-nginx-bouncer, nginx/crowdsec_nginx.conf, by
+  CrowdSec (MIT):
+  https://github.com/crowdsecurity/cs-nginx-bouncer/blob/067541cdfff4b650182d819e92c04a207aa2fbb5/nginx/crowdsec_nginx.conf
+- The Lua bouncer is CrowdSec's lua-cs-bouncer (MIT), used unmodified;
+  the AppSecCheck wrapper below calls into it:
+  https://github.com/crowdsecurity/lua-cs-bouncer/tree/ec94d512927cf70be865686e4eb928d128189633
+- The Traefik middleware is crowdsec-bouncer-traefik-plugin by Max
+  Lerebourg (Apache-2.0), loaded unmodified as a local plugin; the
+  settings below follow its pkg/configuration/configuration.go:
+  https://github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/blob/f9c85b1472d618e9188a025c9b2308d0b27e5321/pkg/configuration/configuration.go
 
 **Optionen** (`services.waf`):
 

@@ -10,9 +10,9 @@ gusto is the MacBook Pro everything in this repo is run from: deploys, secrets, 
 | System | macOS (English, region Germany), FileVault on |
 | Configuration | `darwinConfigurations.gusto` in `flake.nix`: nix-darwin + home-manager (user `admin`) |
 | Built and switched | on gusto itself, from the working copy `~/Projects/homelab/nixlab` – `just mac-switch` |
-| Apps | Homebrew casks, Homebrew and its taps pinned in `flake.lock` (`modules/darwin/homebrew.nix`); all software listed in `hosts/gusto/apps.json` |
+| Apps | Homebrew casks, Homebrew and its taps pinned in `flake.lock` (the darwin-apps input's Homebrew policy); all software listed in `hosts/gusto/apps.json` |
 | Repo tools | from the flake's devShell, loaded by direnv in the checkout |
-| SSH | client only, keys only in 1Password; no Remote Login (no sshd) |
+| SSH | a client, keys only in 1Password; Remote Login only for the agent's forced-command key ([Agent gate](#agent-gate)) |
 | Mesh | NetBird peer `gusto` (cask `netbird-ui`), group `admin-workstations` |
 | Secrets | only `hosts/gusto/mcp.yaml` (the [Claude app's MCP servers](#the-claude-apps-mcp-servers)), encrypted for the workstation age key from 1Password; gusto has no host key of its own |
 | Monitoring | none; not in the topology, nothing in the lab depends on it (`criticality: lab`) |
@@ -31,11 +31,11 @@ gusto is the MacBook Pro everything in this repo is run from: deploys, secrets, 
 | `pkgs/sketchybar-event-providers.nix` | `cpu_load` and `network_load`, which push the CPU load and an interface's rates to SketchyBar every two seconds ([by Felix Kratz](https://github.com/FelixKratz/dotfiles/tree/b098d399f45f4d6209fdfaa4324919560d4f555e/.config/sketchybar/helpers/event_providers), GPL-3.0) |
 | `hosts/gusto/dracula.nix` | the Dracula palette for `home.nix`, SketchyBar and HyprMac's focus border |
 | `hosts/gusto/ssh/*.pub` | Public halves of the SSH keys (one per target), linked to `~/.ssh/pub/` |
+| `hosts/gusto/agent-gate.nix`, `agent-gate.pub` | Remote Login and the `agent-gate` command for the AI agent's one forced-command key; that key's public half |
 | `hosts/gusto/apps.json` | All software: casks, formulae, Mac App Store, nixpkgs (system, user, font), each with a note – `apps-list` |
-| `modules/darwin/apps.nix`, `apps.schema.json` | Turns `apps.json` into the options and checks it; editor schema |
-| `pkgs/nixlab-apps/` | The tool behind `apps` (`install`, `uninstall`, `list`, `search`), `apps-list`, `apps-rm` |
-| `modules/darwin/homebrew.nix` | Homebrew policy shared with zorlock |
-| `modules/darwin/rebuild.sh` | The engine of the `mac-*` recipes |
+| `modules/darwin/apps-lab.nix`, `.darwin-apps.json` | The lab's part of [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps): policy on, taps; the `apps` tool's settings |
+| `darwin-apps` (input) | Module and schema for `apps.json`, the Homebrew policy, the tool behind `apps` (`install`, `uninstall`, `list`, `search`), `apps-list`, `apps-rm` |
+| `darwin-rebuild-guard` (input) | The engine of the `mac-*` recipes |
 | `.envrc` | `use flake` – direnv loads the devShell in the checkout |
 | `docs/install-gusto.md` | Setting gusto up from scratch (private docs only) |
 
@@ -99,7 +99,7 @@ Before removing a cask that registers its own background services or a driver ex
 | --- | --- | --- |
 | `PATH` | Nix profiles, then `/opt/homebrew/bin:sbin`, then macOS' directories; `~/.local/bin` in front for admin | Nix wins over Homebrew, Homebrew over Apple's stubs; no `brew shellenv` anywhere |
 | `SSH_AUTH_SOCK` | `~/.1password/agent.sock` | every SSH client talks to 1Password – in shells (home-manager) and GUI apps (`launchd.user.envVariables`) |
-| `SOPS_AGE_KEY_CMD` | `op read "op://<vault>/<item>/password"` | sops gets the workstation key from 1Password when it needs it; never on disk |
+| `SOPS_AGE_KEY_CMD` | `sops-age-key` (`hosts/gusto/sops-yubikey.nix`) | sops gets the YubiKey identity while the YubiKey is plugged in (one touch, cached for 15 s), else the workstation key from 1Password; `NIXLAB_SOPS_1PASSWORD=1` forces 1Password; never on disk |
 | `EDITOR`, `VISUAL` | `nvim` | |
 | `GOPATH` / `GOBIN` | `~/.local/share/go` / `~/.local/bin` | XDG; binaries into the one personal PATH directory |
 | `CARGO_HOME` / `CARGO_INSTALL_ROOT` | `~/.local/share/cargo` / `~/.local` | same; `cargo install` writes to `<root>/bin` |
@@ -158,12 +158,12 @@ Experimental features `nix-command flakes`; `admin` is a trusted user; no channe
 
 - **FileVault** on (macOS setup).
 - **sudo with Touch ID** (`/etc/pam.d/sudo_local`, which macOS updates leave alone), working inside tmux too (`pam_reattach`).
-- **No Remote Login**: gusto runs no sshd and accepts no SSH connections. Nothing in the inventory or in `.sops.yaml` has a key for it, so no secret is ever encrypted to it.
+- **Remote Login only for the agent gate**: sshd accepts keys only, no root, only admin, and only the one key declared in `hosts/gusto/agent-gate.nix` (`AuthorizedKeysFile none`) – see [Agent gate](#agent-gate). Nothing in the inventory or in `.sops.yaml` has a key for gusto, so no secret is ever encrypted to it.
 - **Keys only in 1Password**: SSH keys (agent), the sops age key (`op read`), the Arq credentials. Nothing private under `~/.ssh`. The MCP servers' credentials are in sops (`hosts/gusto/mcp.yaml`), readable only with that age key.
 
 ## SSH
 
-`~/.ssh/config` is generated (`hosts/gusto/ssh.nix`). At the very top, before any `Host` block: `IdentityAgent ~/.1password/agent.sock`, `IdentitiesOnly yes`, `Compression yes`, `SendEnv LANG LC_*` – first value wins in ssh_config, so nothing below can change them. Every `IdentityFile` names a **public** key in `~/.ssh/pub/`; that is how the agent knows which single key to offer.
+`~/.ssh/config` is generated (`hosts/gusto/ssh.nix`). At the very top, before any `Host` block: `IdentitiesOnly yes`, `Compression yes`, `SendEnv LANG LC_*` – first value wins in ssh_config, so nothing below can change them. Then one YubiKey `Match` block per lab host and GitHub (`IdentityAgent none`, the key handle from `~/.ssh/yubikey/`), applied only while the YubiKey is plugged in and nixpkgs' ssh is asking; `IdentityAgent ~/.1password/agent.sock` comes last, in `Host *`. Every `IdentityFile` names a **public** key in `~/.ssh/pub/`; that is how the agent knows which single key to offer.
 
 Host keys: lab hosts from `inventory.json` (`/etc/ssh/ssh_known_hosts`), GitHub pinned; the rest goes to `~/.ssh/known_hosts` on first use.
 
@@ -172,7 +172,8 @@ Host keys: lab hosts from `inventory.json` (`/etc/ssh/ssh_known_hosts`), GitHub 
 | `aldrin`, `grammi`, `zummi`, `ursalia`, `cuckoosegg` (also `<host>.peer.homelab.example`) | `<host>.peer.homelab.example` (NetBird) | root | `<host>.homelab.example.pub` | generated from the inventory: every managed host except gusto |
 | `zorlock` | `zorlock.peer.homelab.example` | admin | `zorlock.homelab.example.pub` | no root on macOS |
 | `aldrin.homelab.example`, `grammi.homelab.example`, `zummi.homelab.example` | public address | admin | as above | fallback when the mesh is down – a direct root login is refused on public addresses (`modules/ssh.nix`); jump host of the root break-glass to the host's own mesh address |
-| `zorlock-lan` | 198.51.100.86 | admin | `zorlock.homelab.example.pub` | FileVault unlock after a reboot, from the home LAN |
+| `zorlock-lan` | 198.51.100.86 (en0, Ethernet) | admin | `zorlock.homelab.example.pub` | FileVault unlock after a reboot, from the home LAN; address from the inventory |
+| `zorlock-wlan` | 198.51.100.112 (en1, Wi-Fi `homelab`) | admin | `zorlock.homelab.example.pub` | the same over Wi-Fi |
 | `gruffi` | 198.51.100.1 | root | `gruffi.homelab.example.pub` | home router (Flint 4, GL.iNet firmware, Dropbear) |
 | `arkkvm`, `arkkvm01` | `arkkvm01` (DHCP name) | root | `arkkvm.pub` | |
 | `subraum-router` | jump.hackspace.example | admin | `hackspace.example.pub` | jump host; forwards 8006 → Proxmox, 8080/8081 → Home Assistant |
@@ -182,8 +183,23 @@ Host keys: lab hosts from `inventory.json` (`/etc/ssh/ssh_known_hosts`), GitHub 
 | `switch-*`, `172.31.64.*`, `172.31.65.*` | | bernd (switches) | – | old switches: *adds* SHA-1 KEX, `ssh-rsa`, CBC ciphers |
 | `github.com` | | git | `github.com.pub` | ControlMaster, 60 s |
 | `github-443` | ssh.github.com:443 | git | `github.com.pub` | for networks that block port 22 |
+| `agent-read` | `grammi.peer.homelab.example` | agent-read | `agent-read.pub` | the agent gate's metrics, alerts and logs (`hosts/grammi/agent-read.nix`) |
+| `github-agent-gate` | github.com | git | `github-agent-gate.pub` | the agent gate's `fetch`: deploy key, read-only, admin/nixlab only (`terraform/github`); block in `hosts/gusto/agent-gate.nix` |
+| `agent-test` | `tummi.peer.homelab.example` | agent-test | `agent-test.pub` | the agent gate's tests on tummi: VM tests (`ssh-ng://agent-test`), containers, VMs (`hosts/tummi/agent-test.nix`) |
 
 The public names carry `HostKeyAlias <host>.peer.homelab.example`, so all of them are checked against the one host key in the inventory. A new managed host appears here by itself after `just mac-switch` – only its public key file has to be added to `hosts/gusto/ssh/`.
+
+## Agent gate
+
+An AI coding agent works from a checkout on the work Mac and has no Nix and no access to the lab. For evaluation, builds, `nix fmt` and read-only questions to the hosts it uses gusto through one SSH key whose line in `authorized_keys` is `restrict,command="…/agent-gate" <key>`: whatever the client asks for, `agent-gate` runs a command from a fixed list (`hosts/gusto/agent-gate.nix`) or refuses.
+
+- **Key**: a Secure Enclave key on the work Mac (`sc_auth create-ctk-identity -k p-256-ne -t none`, type `sk-ecdsa-sha2-nistp256@openssh.com`), not exportable, but usable by any process of that user without Touch ID or Apple Watch. `-t bio` does not work: the signatures Apple's provider makes for it fail verification (tested 2026-11-24 on macOS 27.2, with sshd and `ssh-keygen -Y verify`). Public half: `hosts/gusto/agent-gate.pub`.
+- **Commands**: `selftest`, `sync <name>` (stdin: tar.gz of the tree, plain files only, unpacked to `~/agent-scratch/<name>`; the sender, on a Mac: `git ls-files -z | COPYFILE_DISABLE=1 tar -czf - --no-mac-metadata --no-xattrs --null -T - | ssh gusto-agent sync <name>`, otherwise macOS adds `._*` files, which the gate drops), `fetch <name> <branch>` (gusto fetches any branch whose name is a plain word from GitHub itself with a read-only deploy key and unpacks it like `sync`; prints the commit – no upload from the work Mac, which the agent's own safety layer refuses, see admin/nixlab#617), `check <name>` (`nix flake check`), `fmt <name>` (`nix fmt`, prints the diff), `vmtest <name> [check …]` (`just test-vm`, builds on ursalia; `vmtest <name> tummi [check …]` builds on tummi instead), `ctest <name> <host> <container> [port [segment …]]` (the image pinned in the tree's `hosts/<host>/container-images.json`, by digest, as a smoke test on tummi: state, HTTP status of `/<segment>/…`, newest log lines), `vm start <name> <id> <host>`, `vm stop <id>`, `vm list`, `vm <id> version|failed|active <unit>|container <name>|journal <unit>|http <port> [segment …]|console` (a throwaway VM of a NixOS host on tummi, see below), `tummi status|clean`, `host <host> version|failed|active <unit>|container <name>` (read-only questions to the NixOS hosts; `container gw-remote` asks for `container@gw-remote.service`), `query` and `query_range <range> <step>` (stdin: a PromQL/MetricsQL expression for VictoriaMetrics, range and step like `30m`, `6h`, `7d`), `alerts` (vmalert's current alerts), `journal <host> <unit>` (newest 200 lines of the last 7 days from VictoriaLogs, only for units on the allowlist in `hosts/grammi/agent-read.nix`). Every argument is a plain word.
+- **Log**: `~/agent-scratch/gate.log`, one line per call.
+- **Limit**: whoever can use the key can have gusto build a tree of their choosing – code execution as admin within Nix's sandbox, and builds on ursalia. The key's protection is the boundary – it cannot be copied, but nothing asks before it signs; the command list limits mistakes, not a holder of the key. Not set yet: `from=` with the work Mac's mesh address – until then the key is the only gate on every network the laptop is in.
+- **Host questions** use the 1Password agent through `~/.ssh/config`; 1Password may ask for an approval on gusto.
+- **Tests on tummi** (`vmtest … tummi`, `ctest`, `vm`, `tummi`) go on to the user `agent-test` there (`ssh agent-test`, key `agent-test (tummi)` from 1Password, public half `hosts/gusto/ssh/agent-test.pub`; key line `restrict,from="<mesh ranges>",command="…/agent-test"`). agent-test (`modules/agent-test.nix`) checks every word again and logs each request (`journalctl -t agent-test` on tummi). VM tests build in tummi's nix-daemon as an *untrusted* client. Containers and VMs run as the user, rootless; its traffic reaches the internet only (no private or CGNAT range, no mesh, no LAN, none of tummi's own addresses, no IPv6), `/data` is closed to it by an ACL. Limits: 8 of 16 threads and 24 GB for everything of the user and for the nix-daemon, a 100 GB scratch image for home, Podman storage and VM disks, one container test at a time (and none while a VM test builds), at most two VMs, each stopped after 2 h. The VMs (`lib.agentVms.<host>`, `tests/agent-vm.nix`) are the host's own configuration without secrets: a fresh host key, so sops-nix decrypts nothing and units that need a secret fail – expected; no Secure Boot, LUKS, watchdog, NetBird or nightly pull. `tummi clean` stops all VMs and empties the scratch. The same rules hold for the nix-daemon's build users (group nixbld): a fixed-output build runs in tummi's network and its hash is checked only afterwards. Still open: containers and VMs leave through the home line's address – a test against the lab's public vhosts can get the home line banned by CrowdSec (only the noise scenarios are exempt); DNS through resolved also resolves internal names.
+- **Metrics, alerts, logs** go on to the user `agent-read` on grammi (`ssh agent-read`, key `agent-read (grammi)` from 1Password, public half `hosts/gusto/ssh/agent-read.pub`). Its key line is `restrict,from="<mesh ranges>",command="…/agent-read"`; agent-read (`modules/agent-read.nix`) checks every word again, sends requests only to the read paths (`/api/v1/query`, `/api/v1/query_range`, `/api/v1/alerts`, `/select/logsql/query`, never VictoriaMetrics' admin endpoints on the same port) and logs each request with its expression to grammi's journal (`journalctl -t agent-read`). Journal units: allowlist, not denylist – a unit is added only after checking that its log holds no secrets; containers, nginx/Traefik, NetBird, Pocket ID, paperless and restic stay out.
 
 ## git
 
@@ -191,7 +207,7 @@ The public names carry `HostKeyAlias <host>.peer.homelab.example`, so all of the
 
 ## NetBird
 
-The official app from NetBird's tap (cask `netbird-ui`, formula `netbird` for the daemon), pinned as the input `netbirdio-tap`. Sign-in by SSO (Pocket ID) in the app, peer name `gusto`, group `admin-workstations` (Subraum devices, docs site). Rosenpass is **off** on the workstation (since 2026-10-21; mesh-wide since 2026-10-24, until 2026-10-31). The version follows the tap, not `nixpkgs-netbird`; `just mac-upgrade` prints both. Details and the comparison with zorlock: [macOS hosts](../explanation/macos-hosts.md#netbird-on-the-two-macs).
+The official app from NetBird's tap (cask `netbird-ui`, formula `netbird` for the daemon), pinned as the input `netbirdio-tap`. Sign-in by SSO (Pocket ID) in the app, peer name `gusto`, group `admin-workstations` (Subraum devices, docs site). Rosenpass is **off** on the workstation (since 2026-10-21) and mesh-wide for good (since 2026-10-24; deprecated upstream). The version follows the tap, not `nixpkgs-netbird`; `just mac-upgrade` prints both. Details and the comparison with zorlock: [macOS hosts](../explanation/macos-hosts.md#netbird-on-the-two-macs).
 
 ## The Claude app's MCP servers
 
@@ -240,15 +256,17 @@ All `mac-*` recipes take the host as an optional parameter (default `gusto`; `zo
 | Symptom | Check |
 | --- | --- |
 | `ssh-add -L`: "The agent has no identities" / "Could not open a connection" | 1Password running and unlocked, Settings → Developer → *Use the SSH agent*; `ls -l ~/.1password/agent.sock`; `echo $SSH_AUTH_SOCK` |
-| ssh offers the wrong key / "Too many authentication failures" | `ssh -G <host> \| grep -E 'identityfile\|identityagent'` – exactly one `.pub` from `~/.ssh/pub/` |
+| ssh offers the wrong key / "Too many authentication failures" | `ssh -G <host> \| grep -E 'identityfile\|identityagent'` – YubiKey plugged in: `identityagent none` and the key handle first; else exactly one `.pub` from `~/.ssh/pub/` |
+| YubiKey plugged in, but 1Password asks anyway | `which ssh` must be `/run/current-system/sw/bin/ssh`; `~/.ssh/yubikey/id_ed25519_sk_rk_<name>` must exist (`ssh-keygen -K`) |
+| YubiKey plugged in, login hangs or fails | touch it while it blinks; to use 1Password for once: `ssh -o IdentityAgent=~/.1password/agent.sock <host>` |
 | Host key mismatch for a lab host | host reinstalled or key rotated: inventory updated? Then `just mac-switch` (known hosts are part of the system) |
 | `sops`, `tofu` not found | not in the checkout, or `direnv allow` missing |
-| sops: "failed to get the data key" | `op read "op://<vault>/<item>/password" \| age-keygen -y` must print the workstation's `age1…` |
+| sops: "failed to get the data key" | YubiKey plugged in: touched in time? `age-plugin-yubikey --list` must print the `age1yubikey1…` from `.sops.yaml`. Without it: `op read "op://<vault>/<item>/password" \| age-keygen -y` must print the workstation's `age1…` |
 | `brew` installs nothing / tap missing | taps come only from `flake.lock` (`mutableTaps = false`); `brew tap` and `brew update` are not the way – add an input, `just mac-switch` |
 | A setting did not apply | log out and in once (input sources, some Dock/Finder keys) |
 | `.before-hm` files in the home directory | left by the first switch; compare and delete |
 | An MCP server does not connect | run `mcp-run <server>` in a terminal: does it hang at Touch ID or sops, is a value missing in `mcp.yaml`, is the checkout missing? The desktop app logs to `~/Library/Logs/Claude/mcp-server-<name>.log` |
-| `homeassistant` hangs | the URL's port must be 9583, the policy silently drops any other (timeout after 30 s): `sops decrypt --extract '["homeassistant"]["url"]' hosts/gusto/mcp.yaml \| cut -d/ -f3` shows only host and port; `nc -z homeassistant.peer.homelab.example 9583`; if `netbird status -d` shows HA as "Connected" but without a WireGuard handshake, Rosenpass in the NetBird app on HA is strict – turn on `rosenpass_permissive` there (until 2026-10-31 Rosenpass belongs off there entirely) |
+| `homeassistant` hangs | the URL's port must be 9583, the policy silently drops any other (timeout after 30 s): `sops decrypt --extract '["homeassistant"]["url"]' hosts/gusto/mcp.yaml \| cut -d/ -f3` shows only host and port; `nc -z homeassistant.peer.homelab.example 9583`; if `netbird status -d` shows HA as "Connected" but without a WireGuard handshake, Rosenpass in the NetBird app on HA is on (strict) – turn it off there (Rosenpass is off for good in the whole mesh) |
 | SketchyBar shows "Accessibility?" instead of menus | SketchyBar needs Accessibility (System Settings > Privacy & Security > Accessibility); macOS asks on the first click on the Apple item. Its grant is tied to the binary, so after a SketchyBar update it is asked again |
 | SketchyBar shows no CPU graph or rates | `pgrep -lx cpu_load network_load`; the network item restarts `network_load` when the default route's interface changes, `sketchybar --reload` restarts both |
 | SketchyBar shows no workspaces or does not follow | `ls ~/Library/Application\ Support/HyprMac/state.json` (missing: HyprMac quit or tiling paused); `launchctl print gui/$(id -u)/org.nix-community.home.sketchybar`; `~/Library/Logs/sketchybar/`; `sketchybar --trigger hyprmac_change` |

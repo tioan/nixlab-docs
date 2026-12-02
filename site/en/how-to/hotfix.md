@@ -71,7 +71,7 @@ in
 
 ## Overrides that are meant to stay { #permanent }
 
-Not every override is a hotfix. A local patch upstream will not take, a build variant, tests switched off – these stay plain overrides (`overrideAttrs`, `override`), and their comment says they are permanent rather than "drop once …". Current examples: paperless without its test suites (`hosts/ursalia/paperless-v3.nix`), mactop bound to localhost (`hosts/zorlock/monitoring.nix`), the Proxmark5 build (`pkgs/proxmark3-pm5.nix`), the Crockford patch in `pkgs/chhoto-url.nix`.
+Not every override is a hotfix. A local patch upstream will not take, a build variant, tests switched off – these stay plain overrides (`overrideAttrs`, `override`), and their comment says they are permanent rather than "drop once …". Current examples: paperless without its test suites (`hosts/ursalia/paperless-v3.nix`), mactop bound to localhost (`hosts/zorlock/monitoring.nix`), the Proxmark5 build (`pkgs/proxmark3-pm5.nix` in admin/nix-proxmark5), the Crockford patch in `pkgs/chhoto-url.nix`.
 
 The Macs do not load `modules/hotfixes.nix`; a hotfix there would need the module added to their configuration first.
 

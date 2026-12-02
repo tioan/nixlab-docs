@@ -1,6 +1,13 @@
 # Inputs and their pins
 
-Only `nixpkgs` and `nixpkgs-unstable` move with the nightly auto-upgrade (`services.nixCache.prebuild.updateInputs` in `modules/deploy.nix`, updated by ursalia for every host). Anything that would lock the whole lab out on a broken release is pinned separately and bumped by hand.
+Only `nixpkgs` and `nixpkgs-unstable` move with the nightly auto-upgrade (`services.gitDeploy.prebuild.updateInputs` in `modules/deploy.nix`, updated by ursalia for every host). Anything that would lock the whole lab out on a broken release is pinned separately and bumped by hand.
+
+Every pin bumped by hand has an alert that says when it is due ([#553](https://github.com/admin/nixlab/issues/553)), see [monitoring](../explanation/monitoring.md):
+
+- `PinnedPackageNewerRelease`, a week after a newer upstream release: the packages of the single-service nixpkgs pins (except Pocket ID), the container pins and the OpenTofu providers (`modules/pinned-releases.nix`).
+- `PinnedPackageBranchNewer`, a week after the pinned branch got a newer version: Pocket ID, which follows the stable branch on purpose, so upstream is ahead of it most of a release cycle.
+- `FlakeInputNewerTag`, a week after a newer tag: the inputs pinned by tag (`modules/flake-input-tags.nix`).
+- `FlakeInputBehind`, after 14 days: the inputs locked to a branch, while the branch has moved on (`modules/flake-input-lag.nix`).
 
 | Input | Branch / tag | Used by | Nightly? | Expiry |
 | --- | --- | --- | --- | --- |
@@ -8,18 +15,16 @@ Only `nixpkgs` and `nixpkgs-unstable` move with the nightly auto-upgrade (`servi
 | `nixpkgs-unstable` | nixos-unstable | grammi (Grist), ursalia (Paperless 3.x, claude-code), aldrin (Immich Public Proxy), zorlock (mactop), docs-site (Zensical) | yes | per package, with the release bump that ships it (expected: 26.11) |
 | `sops-nix` | main | all | no – by hand, diff read (runs as root with every secret) | – |
 | `nixpkgs-netbird` | nixos-unstable | NetBird server and the clients of the NixOS hosts and zorlock (gusto: `netbirdio-tap`) | no – server first, then clients | once stable ships `netbird-server` and the dashboard, each at least at the running version (check at 26.11); then server and these clients together |
-| `nixpkgs-pocketid` | nixos-26.05 | zummi (pocket-id package) | no | none – the IdP stays off the nightly update on purpose |
+| `nixpkgs-pocketid` | nixos-26.05 | zummi (pocket-id package) | no | none – the IdP stays off the nightly update on purpose; the pin follows `nixpkgs` to each new release branch, and the zummi build fails while it is on another release |
 | `nixpkgs-opencloud` | nixos-unstable | aldrin (OpenCloud package) | no – OpenCloud cannot be downgraded | once stable reaches the running version (the aldrin build warns) |
-| `nixpkgs-mealie` | nixos-unstable | grammi (Mealie package) | no – migrations only go forward, read the release notes | once stable ships at least the running version (expected: 26.11) |
 | `nixpkgs-immich` | nixos-unstable | ursalia (Immich module and package) | no – migrations only go forward, read the release notes | once stable ships Immich 3.x at least at the running version (expected: 26.11) |
 | `nixpkgs-karakeep` | nixos-unstable | ursalia (Karakeep package) | no – SQLite migrations only go forward, read the release notes | once stable ships at least the running version (expected: 26.11) |
-| `nixpkgs-readeck` | nixos-unstable | ursalia (Readeck package; alert `PinnedPackageNewerRelease` a week after a newer upstream release) | no – SQLite migrations only go forward, read the changelog | once stable ships at least the running version (expected: 26.11) |
+| `nixpkgs-readeck` | nixos-unstable | ursalia (Readeck package) | no – SQLite migrations only go forward, read the changelog | once stable ships at least the running version (expected: 26.11) |
 | `disko` | main | ursalia, tummi (all mounts) | no | – |
 | `lanzaboote` | v1.2.0 | ursalia, tummi (Secure Boot) | no | – |
 | `nixpkgs-darwin`, `nix-darwin` | 26.05-darwin | zorlock, gusto | no (no auto-upgrade) | – |
 | `home-manager` | release-26.05 | gusto (dotfiles) | no – together with `nix-darwin` | – |
 | `nix-homebrew` | main | Macs with Homebrew (gusto): the module that installs Homebrew | no – `just mac-upgrade` | – |
-| `brew-src` | tag `7.0.11` (`flake = false`) | Macs with Homebrew: Homebrew itself, instead of nix-homebrew's own pin | no – edit the tag in `flake.nix` | – |
 | `homebrew-core`, `homebrew-cask` | main (`flake = false`) | Macs with Homebrew: the pinned taps | no – `just mac-upgrade` | – |
 | `netbirdio-tap` | main (`flake = false`) | gusto: NetBird app (cask `netbird-ui`) | no – `just mac-upgrade` | – |
 | `stablyai-orca-tap` | main (`flake = false`) | gusto: Orca (cask `orca`), pinned by `apps` | no – `just mac-upgrade` | – |

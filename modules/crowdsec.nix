@@ -226,6 +226,12 @@ in
       # The addresses are listed for the whole lab rather than per host, so each
       # machine also refuses to ban the other. The mesh ranges cover anything
       # arriving over NetBird, which is trusted at the firewall anyway.
+      #
+      # Loopback too (#4): the firewall bouncer's input chain drops by source
+      # address with no exception for lo, so a ban on 127.0.0.1 would cut
+      # everything this host's services say to each other. grammi's own
+      # clients reach its Traefik over loopback, so their requests are
+      # judged by AppSec under that address.
       localConfig.parsers.s02Enrich = [
         {
           name = "homelab/lab-hosts";
@@ -239,8 +245,10 @@ in
               "2001:db8:11::2" # aldrin v6
               "203.0.113.12" # grammi v4
               "2001:db8:12::2" # grammi v6
+              "::1" # loopback v6
             ];
-            cidr = config.lab.mesh.networks; # the NetBird mesh, both ranges
+            # The NetBird mesh (both ranges) and loopback.
+            cidr = config.lab.mesh.networks ++ [ "127.0.0.0/8" ];
           };
         }
       ]

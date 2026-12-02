@@ -28,7 +28,7 @@ to upgrade. Signing it vouches for everything below it: look first.
 
 Pull the latest config on a remote host, no rebuild. A modified flake.lock
 there is always the leftover of a nightly upgrade that never finished
-(modules/auto-upgrade-git.nix) - never built, never activated - and would
+(git-deploy's modules/auto-upgrade.nix) - never built, never activated - and would
 make `git pull` refuse; discard it first. The pull is the same signature-
 checked one as the nightly upgrade (auto-upgrade-git-pull, #304): an
 unsigned tip on main is refused here too - sign it with `just seal`.
@@ -37,7 +37,7 @@ unsigned tip on main is refused here too - sign it with `just seal`.
 
 Refuses while `just try` holds the host on a branch that /etc/nixos does
 not contain yet; once it does (merged and pulled), the hold is lifted and
-the rebuild runs. Every pull-deployed host has modules/deploy-hold.nix.
+the rebuild runs. Every NixOS host has nixos-hold (modules/git-deploy-lab.nix).
 Rebuild a remote host from its current /etc/nixos checkout
 
 ## `just check host`
@@ -63,7 +63,7 @@ Commit, push, then deploy to every host
 ## `just try host`
 
 Builds and switches it like deploy-push, then holds the host there
-(modules/deploy-hold.nix) - the nightly upgrade, `just deploy` from main
+(services.gitDeploy.hold) - the nightly upgrade, `just deploy` from main
 and ursalia's push to cuckoosegg leave it alone until the branch is
 merged. Run it from the topic's worktree. Requires a committed tree (the
 hold names a commit) based on the current origin/main, since anything
@@ -154,6 +154,35 @@ Pull + switch zorlock, with the summary
 
 Commit, push, then deploy to zorlock
 
+## `just builder-up`
+
+Start the builder VM ahead of a build: connect through the on-demand proxy
+on 31022, which starts the VM, counts as activity for the idle stop, and
+answers only once the guest's sshd does.
+
+## `just builder-down`
+
+Stop the builder VM now instead of after the idle time; launchd ends QEMU
+with the job. The next build starts it again.
+
+## `just builder-status`
+
+Whether the builder VM runs: the job's own launchd state and pid (only
+the top-level keys, one tab deep - nested entries have states of their
+own) and whether a QEMU process is left.
+
+## `just reboot-zorlock`
+
+Restart zorlock with an authenticated restart, now: the same script as the
+weekly job (hosts/zorlock/reboot.nix), with the password from its sops
+secret - nothing to type. From the home LAN, for the way back.
+
+## `just zorlock-authrestart-password`
+
+Write hosts/zorlock/authrestart.yaml: the password of zorlock's user, for
+the authenticated restart (hosts/zorlock/reboot.nix). Asked for here
+without echo, twice, never an argument. Commit it and deploy zorlock.
+
 ## `just claude-token-zorlock`
 
 Write hosts/zorlock/claude.yaml from a token of `claude setup-token`
@@ -183,14 +212,15 @@ Fails with the list of all errors if inventory.json is invalid.
 
 ## `just inventory-test`
 
-Check inventory.json, run the validator's tests (tests/inventory.nix) and
+Check inventory.json, run the validator's tests
+(the homelab-inventory input's, tests/inventory-lab.nix) and
 compare the host keys with .sops.yaml - the inventory part of
 `nix flake check`, without evaluating any host.
 
 ## `just services *args`
 
 What the inventory's services run, read from the host configurations
-(software.nix): per service name, version, license and language, as a
+(mkSoftware of the homelab-inventory input): per service name, version, license and language, as a
 table; `just services --json` gives everything, the direct dependencies
 included. Evaluates every host with a service that has a package path,
 so it takes a while; fails if one of those paths leads nowhere.
@@ -211,16 +241,16 @@ Nix fetches them in one piece.
 ## `just inventory-schema`
 
 Regenerate inventory.schema.json (editor completion/hover for
-inventory.json) from the spec in inventory.nix. Run after changing a field
-there; `nix flake check` fails until you do. Via a temp file, like topology.
+inventory.json) from the spec (the homelab-inventory input plus the lab's
+fields in lib/inventory-lab.nix). Run after changing a field there; `nix flake check` fails until you do. Via a temp file, like topology.
 
 ## `just inventory-diagram`
 
 Render the inventory's format as a diagram - every section with its
 fields, an arrow per reference - into
 docs/site/common/diagrams/inventory-schema.svg, for the docs page
-reference/inventory-schema.md. The Graphviz source comes from the spec in
-inventory.nix; its hash is stamped into the SVG, and
+reference/inventory-schema.md. The Graphviz source comes from the spec
+(lib.inventory.diagramDot); its hash is stamped into the SVG, and
 checks.inventory-diagram fails until you rerun this after a format change.
 
 ## `just inventory-collect *args`
@@ -229,7 +259,8 @@ Collect what the devices can tell about themselves into inventory.json:
 SSH host keys, interfaces (name, MAC, wifi/ethernet, link-local) and, for
 hardware that is not virtual, vendor, model, product id and serial.
 Managed hosts over the mesh (root, zorlock as admin); unmanaged devices
-only their host keys, at their first fixed IPv4 address.
+their host keys, at their first fixed IPv4 address, and for those with a
+Linux shell the OS family from a login (/etc/os-release).
 
 ```
 just inventory-collect                  all devices, fill in what is missing
@@ -397,7 +428,7 @@ Mint the home line's dyndns token (desec_token.ddns_home: may write only
 the A and AAAA of uplinks.home.dyndnsName, admin/nixlab#444) and set it as
 desec_ddns_token in openwrt/gruffi/secrets.yaml - from `tofu output` into
 `sops set`, never printed, never on disk in plaintext. Replaces an existing
-token (the old one stops working at once - run gruffi-ddns-install right
+token (the old one stops working at once - run gruffi-ddns-token right
 after). A plain apply, as with desec-key: the policies must never lag.
 
 ## `just desec-verify`
@@ -406,16 +437,18 @@ Verify each host's token actually enforces its scope - see
 terraform/desec-tokens/verify-scope.sh. Needs no bootstrap token, only
 the state; talks to deSEC from each host over the mesh.
 
-## `just gruffi-ddns-install`
+## `just gruffi-ddns-token`
 
-Put the home line's dyndns updater on the running gruffi without a new
-image (decision 11a in admin/nixlab#444): the script, its hotplug script
-and exporter collector, the node exporter's init script (it mounts the
-state directory), the uci settings from uci.nix, the token from sops
-(straight into a 0600 file over SSH, never printed) and the cron entry.
-The next image carries all of it (gen-files.sh, 90-gruffi), so this is
-for the time until then; running it again is harmless. Needs the LAN or
-the mesh: run it from gusto in a terminal, not from Claude's pane.
+Put the home line's dyndns token on the running gruffi: after a rotation
+(`just desec-ddns-key`), which makes the old token stop working at once.
+The token comes from sops, straight into a 0600 file over SSH, never
+printed. The updater itself (ddns-home.sh, its helper ddns-home-request,
+hotplug script, collector, uci settings, cron entry) comes with the image
+(gen-files.sh, 90-gruffi) and was copied by hand until then (nixlab#451,
+docs/site/*/reference/gruffi.md); this recipe no longer installs it.
+The recipe then drops the updater's state so one request goes out with the
+new token, and says whether the name is in sync. Needs the LAN or the mesh:
+run it from gusto in a terminal, not from Claude's pane.
 
 ## `just pocketid-plan`
 
@@ -741,16 +774,16 @@ Without this the edit only ever exists on the machine, the repo drifts, and
 `just sync` later refuses to pull over the local modification. That is
 exactly how garage_ui_oidc_client_secret ended up uncommitted on aldrin.
 
-## `just cuckoosegg-push-key`
+## `just push-key host`
 
-Key for ursalia's nightly push deploy of cuckoosegg (hosts/ursalia/
-push-cuckoosegg.nix): private half encrypted into
-hosts/ursalia/push-cuckoosegg.yaml (ursalia + admin, see .sops.yaml),
-public half into hosts/cuckoosegg/push-key.pub. ssh-keygen needs a file,
-so the private key exists in plaintext only in a private temp dir for
-the seconds this runs. Rotating = run it again, then deploy cuckoosegg
-(new public key) before ursalia (new private key) - or the next night's
-push fails.
+Key for ursalia's nightly push deploy of a push host (cuckoosegg,
+remote-collector; hosts/ursalia/push-deploy.nix): private half encrypted into
+hosts/ursalia/push-<host>.yaml (ursalia + admin, see .sops.yaml), public
+half into hosts/<host>/push-key.pub. ssh-keygen needs a file, so the
+private key exists in plaintext only in a private temp dir for the
+seconds this runs. Rotating = run it again, then deploy the host (new
+public key) before ursalia (new private key) - or the next night's push
+fails.
 
 ## `just root-password host`
 
@@ -907,14 +940,6 @@ the older ones stay valid until deleted in Grafana (Administration ->
 Users and access -> Service accounts -> public-shares) after the deploy.
 Commit, then deploy grammi.
 
-## `just floccus-password`
-
-Password for floccus' account on tabs.homelab.example (hosts/aldrin/
-floccus.nix): random, onto the Mac's clipboard for floccus, its bcrypt hash
-into hosts/aldrin/floccus.yaml. The old password stops working with the
-next deploy of aldrin. Needs no 1Password - encrypting only takes the
-public keys.
-
 ## `just healthlog-secrets`
 
 HealthLog's own secrets on ursalia (hosts/ursalia/healthlog.nix): random
@@ -1056,7 +1081,7 @@ host's file first.
 
 ## `just nix-cache-secrets`
 
-The nix cache's secrets (modules/nix-cache.nix): both S3 keys from
+The nix cache's secrets (modules/nix-cache-lab.nix): both S3 keys from
 terraform/garage (nix-cache.tf, output nix_cache_keys) and a new signing key
 
 - from `tofu output` and `nix key generate-secret` straight into sops, never
@@ -1064,11 +1089,11 @@ terraform/garage (nix-cache.tf, output nix_cache_keys) and a new signing key
   substituting host), push key and signing key to hosts/ursalia/nix-cache.yaml.
   Once only: a new signing key invalidates everything already in the cache,
   so it refuses while either file exists. Prints the public key, which goes
-  into modules/nix-cache.nix.
+  into modules/nix-cache-lab.nix.
 
 ## `just prebuild-signing-key`
 
-Key with which ursalia's nix-cache-prebuild signs its nightly flake.lock
+Key with which ursalia's git-deploy-prebuild signs its nightly flake.lock
 commit (admin/nixlab#304, git-signers.nix: lock-only). Generated in a
 temp dir, removed on exit: the private half goes sops-encrypted to
 hosts/ursalia/git-signing.yaml, the public half to

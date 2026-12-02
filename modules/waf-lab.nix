@@ -1,6 +1,6 @@
-# The lab's glue for modules/waf.nix: where the bouncer key lives. The WAF
-# module itself takes the key as a runtime path and knows nothing of sops or
-# this repository's layout (admin/nixlab#327).
+# The lab's glue for modules/waf.nix: its names and packages, and where the
+# bouncer key lives. The WAF module itself takes the key as a runtime path
+# and knows nothing of sops or this repository's layout (admin/nixlab#327).
 #
 # `just waf-key <host>` registers the bouncer with the host's LAPI and writes
 # its key to hosts/<host>/waf.yaml (sops): crowdsec_nginx_bouncer_api_key on
@@ -20,6 +20,7 @@
 {
   config,
   lib,
+  pkgs,
   ...
 }:
 let
@@ -36,6 +37,18 @@ in
   config = lib.mkIf cfg.enable (
     lib.mkMerge [
       {
+        # The lab's names, kept from before the module had options for
+        # them: rule names in alerts, exclusions in the host files
+        # ("homelab/no-server-side-scripts"), metric names in the alerts and
+        # dashboards on grammi (nixlab_waf_*). The packages come through the
+        # flake's overlay, so a `hotfix` (modules/hotfixes.nix) reaches them.
+        services.waf = {
+          ruleNamespace = "homelab";
+          metricPrefix = "nixlab_";
+          luaBouncerPackage = pkgs.nixlab.crowdsec-lua-bouncer;
+          traefikPluginPackage = pkgs.nixlab.crowdsec-traefik-plugin;
+        };
+
         services.textfileMetrics.writers.waf-appsec-up = {
           description = "Whether the AppSec WAF answers and accepts the bouncer key";
           hardening.network = "loopback";

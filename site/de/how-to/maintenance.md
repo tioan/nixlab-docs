@@ -1,6 +1,6 @@
 # Wartungsmodus
 
-Ein Dienst lässt sich für eine Wartung abschalten, ohne ihn anzuhalten: Wer ihn aufruft, bekommt eine Seite mit Status 503, dem Grund und `Retry-After`; der Dienst selbst läuft weiter und ist für Tests erreichbar. Dieselbe Seite erscheint mit 502 oder 504, wenn der Dienst gerade nicht antwortet – etwa während eines `switch`. Modul: `modules/maintenance.nix`.
+Ein Dienst lässt sich für eine Wartung abschalten, ohne ihn anzuhalten: Wer ihn aufruft, bekommt eine Seite mit Status 503, dem Grund und `Retry-After`; der Dienst selbst läuft weiter und ist für Tests erreichbar. Dieselbe Seite erscheint mit 502 oder 504, wenn der Dienst gerade nicht antwortet – etwa während eines `switch`. Modul: der Flake-Input [nixos-maintenance-mode](https://github.com/tioan/nixos-maintenance-mode) (die Mechanik), die Lab-Einstellungen in `modules/maintenance-lab.nix`.
 
 ## Wie es funktioniert { #how-it-works }
 
@@ -104,7 +104,7 @@ Welche Namen einen Wartungsschalter haben:
 | ursalia | `dokumente` (443 und der Proxy-Listener 8092) | nginx |
 | grammi | alle Namen aus `hosts/grammi/proxy-services.json` | Traefik `:8090` |
 
-Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Backups aller Hosts scheitern; `auth` in Wartung heißt, dass sich niemand neu per Pocket ID anmelden kann. `s3-admin` (garage-ui) hat nur die Fehlerseiten: Sein 443 ist öffentlich offen, und die Wartungsprüfung liefe vor dessen Mesh-Sperre (`allow`/`deny`).
+Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Backups aller Hosts scheitern; `auth` in Wartung heißt, dass sich niemand neu per Pocket ID anmelden kann. `garage-ui` hat nur die Fehlerseiten: Sein 443 ist öffentlich offen, und die Wartungsprüfung liefe vor dessen Mesh-Sperre (`allow`/`deny`).
 
 ## Dienst trotzdem sehen { #bypass }
 
@@ -164,6 +164,6 @@ Traefik ersetzt mit der `errors`-Middleware auch Antworten des Dienstes, deshalb
 
 ## Neuen Dienst aufnehmen { #new-service }
 
-- **nginx**: Ein vHost in `lab.vhosts` ist automatisch dabei (`maintenance = "errorPages"` oder `"none"` ändert das, [Web-Grundlage](../explanation/web-baseline.md)). Jeden anderen (Attributname) in `services.maintenance.nginx.vhosts` des Hosts eintragen, oder in `nginx.errorPagesOnly` für nur die Fehlerseiten. Nicht für vHosts mit `allow`/`deny`, deren Port auch Abgewiesene erreichen – die Wartungsprüfung läuft vor `allow`/`deny`.
+- **nginx**: Ein vHost in `lab.vhosts` ist automatisch dabei (`maintenance = "errorPages"` oder `"none"` ändert das, [Web-Grundlage](../explanation/web-baseline.md)). Jeden anderen (Attributname) in `services.maintenanceMode.nginx.vhosts` des Hosts eintragen, oder in `nginx.errorPagesOnly` für nur die Fehlerseiten. Nicht für vHosts mit `allow`/`deny`, deren Port auch Abgewiesene erreichen – die Wartungsprüfung läuft vor `allow`/`deny`.
 - **grammi**: jeder Eintrag in `hosts/grammi/proxy-services.json` ist automatisch dabei.
-- **Neuer Host**: `./modules/maintenance.nix` in `flake.nix` importieren, `services.maintenance.enable = true`, den Host in `.sops.yaml` (`maintenance`) und in `just maintenance-token` aufnehmen und das Token neu erzeugen.
+- **Neuer Host**: ihm das Profil `services` geben (`profiles/services.nix`, importiert `modules/maintenance-lab.nix`), `services.maintenanceMode.enable = true`, den Host in `.sops.yaml` (`maintenance`) und in `just maintenance-token` aufnehmen und das Token neu erzeugen.

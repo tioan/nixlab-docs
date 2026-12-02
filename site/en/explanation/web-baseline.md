@@ -41,7 +41,7 @@ Devices outside NixOS (LuCI on the OpenWrt devices, cameras, the modem, ESP-clas
 `lab.vhosts.<name>` for the shape that kept repeating: a DNS-01 certificate, `forceSSL`, a proxy to a loopback port, websockets, mesh-only `allow`/`deny`, maintenance and WAF registration.
 
 ```nix
-lab.vhosts."health.homelab.example" = {
+lab.vhosts."healthlog.homelab.example" = {
   port = 8000;          # location / -> http://127.0.0.1:8000
   websockets = true;
   meshOnly = true;      # allow lab.mesh (+ allow), deny all; wildcard listen

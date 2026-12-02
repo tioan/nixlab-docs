@@ -1,6 +1,6 @@
 # Branch vor dem Merge auf einem Host testen
 
-Ein Thema wird aus seinem Worktree auf einen Host deployt und erst nach erfolgreichem Test in main gemergt. Ohne Vorkehrung hielte das nur bis 04:00: Das nächtliche Upgrade baut `/etc/nixos` – also main – und schaltet den Host still zurück. Dasselbe passiert bei einem `just deploy` aus einem anderen Thema. `just try` setzt deshalb einen **Halt** auf dem Host, den alle Wege zurück zu main beachten ([`modules/deploy-hold.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/deploy-hold.nix)).
+Ein Thema wird aus seinem Worktree auf einen Host deployt und erst nach erfolgreichem Test in main gemergt. Ohne Vorkehrung hielte das nur bis 04:00: Das nächtliche Upgrade baut `/etc/nixos` – also main – und schaltet den Host still zurück. Dasselbe passiert bei einem `just deploy` aus einem anderen Thema. `just try` setzt deshalb einen **Halt** auf dem Host, den alle Wege zurück zu main beachten ([`hold.nix`](https://github.com/tioan/nixos-git-deploy/blob/v0.1.0/modules/hold.nix) aus dem Input [git-deploy](https://github.com/tioan/nixos-git-deploy)).
 
 ## Ablauf { #flow }
 
@@ -53,12 +53,76 @@ just try-confirm ursalia 10     # 10 Minuten
 Meldet sich der Host danach unter einem anderen Namen (Umbenennung), nennt `via` die Adresse, an die deployt wird; die Bestätigung geht immer an `<host>.peer.homelab.example`. So war es beim Cut-over von ursalia (2026-10-29), als sich die NUC noch als ursalia-next meldete:
 
 ```bash
-just try-confirm ursalia 10 root@ursalia-next.peer.homelab.example
+just try-confirm ursalia 10 root@ursalia-next.peer.homelab.example   # oder via=root@…
 ```
 
-Die Antwort ist der Beweis, dass ein Mensch den Host nach der Änderung erreicht hat; deshalb startet `try-confirm` ohne Terminal an stdin gar nicht erst – ein durchgereichtes `y` würde blind bestätigen. Vor der Aktivierung und noch einmal vor dem Bestätigen prüft es, ob der Rollback-Timer scharf ist; läuft die neue Generation ohne ihn, bricht es laut ab und nennt den Befehl für den Weg zurück von Hand ([#368](https://github.com/admin/nixlab/issues/368)). Die Host-Seite ist in einer VM getestet: `just test-vm try-confirm`.
+### Zurück per Neustart: `rollback=reboot` { #confirm-reboot }
+
+Nach einem Wechsel des Netz-Stacks kann das Zurückschalten Reste beider Generationen hinterlassen – Adressen, Routen, Links, die der neue Verwalter angelegt hat. Dafür gibt es einen zweiten Rückweg ([#664](https://github.com/admin/nixlab/issues/664)):
+
+```bash
+just try-confirm tummi 10 rollback=reboot
+```
+
+Läuft die Frist ab (oder lautet die Antwort `n`), startet der Host neu, statt zurückzuschalten. Wie beim Zurückschalten wartet der Neustart, bis eine noch laufende Aktivierung fertig ist. Er landet nur deshalb in der alten Generation, weil die Aktivierung mit `switch-to-configuration test` den Boot-Standard nicht anfasst. Deshalb prüft der Host vor dem Scharfstellen, wohin ein Neustart führen würde, und lehnt ab, wenn es nicht die laufende Generation ist:
+
+- `/nix/var/nix/profiles/system` muss die laufende Generation sein (sonst gab es seitdem ein `boot` oder `switch`).
+- systemd-boot und lanzaboote (aldrin, grammi, tummi, ursalia): Der Standard-Eintrag laut `bootctl list` – einschließlich One-shot-Eintrag und `bootctl set-default` – muss `init=<laufende Generation>/init` haben.
+- GRUB (zummi): `grub.cfg` bootet Eintrag 0, in `grubenv` steht kein `next_entry` (`grub-reboot`), und der erste Eintrag hat `init=<laufende Generation>/init`.
+- Ein anderer Bootloader: Ablehnung.
+
+Dass der Neustart ohne Mensch durchläuft, prüft das nicht: Die NUCs entsperren per TPM, die VMs haben kein LUKS. Nach `y` gilt dasselbe wie im Standardmodus – Timer aus, Systemprofil und Boot-Eintrag gesetzt, Halt geschrieben. Bestätigt wird nicht mehr, wenn der Host schon herunterfährt.
+
+Für einen Wechsel des Netz-Stacks `rollback=reboot` nehmen, der Standardmodus reicht nicht. Auf tummi geübt (dhcpcd → networkd, [#664](https://github.com/admin/nixlab/issues/664), 2026-11-27): Zweimal hat das Zurückschalten networkd-Reste hinterlassen, zweimal startete der Neustart sauber.
+
+- Einmal startete systemd `systemd-networkd` direkt nach dem Stoppen durch das Umschalten wieder über seinen Socket, aus einer Unit, die es nicht mehr gab. Dieser networkd läuft ohne `.network`-Datei und mit dem Standard-`networkd.conf`, das auch NetBirds Routen und Regeln verwalten würde.
+- Beide Male blieb der Port ohne Kabel mit einer Link-local-Adresse oben, bis zum nächsten Boot.
+
+Endete so ein Versuch versehentlich im Standardmodus, räumt ein normaler Neustart auf.
+
+Die Antwort ist der Beweis, dass ein Mensch den Host nach der Änderung erreicht hat; deshalb startet `try-confirm` ohne Terminal an stdin gar nicht erst – ein durchgereichtes `y` würde blind bestätigen. Vor der Aktivierung und noch einmal vor dem Bestätigen prüft es, ob der Rollback-Timer scharf ist; läuft die neue Generation ohne ihn, bricht es laut ab und nennt den Befehl für den Weg zurück von Hand ([#368](https://github.com/admin/nixlab/issues/368)). Die Host-Seite ist in VMs getestet, der Neustart-Modus mit echtem Bootloader (systemd-boot und GRUB): `just test-vm try-confirm`.
 
 Das Muster – einspielen, von außen prüfen, nur bei Bestätigung innerhalb einer Frist behalten, sonst zurück – stammt von snowball (BBBSnowball): [`firewall-update.sh`](https://github.com/BBBSnowball/nixcfg/blob/35264a74189686e8ce0231b4752f85225d0c9e00/hosts/sonline0/firewall-update.sh) macht das für iptables-Regeln, `try-confirm` für eine ganze NixOS-Generation.
+
+### Zweites Netz: der Watchdog { #confirm-watchdog }
+
+Der Timer greift erst zur Frist. Schneidet ein Versuch den Host ganz ab, nimmt ein zweites Netz denselben Weg zurück früher ([#664](https://github.com/admin/nixlab/issues/664), [`try-confirm-watchdog.nix`](https://github.com/tioan/nixos-git-deploy/blob/v0.1.0/modules/try-confirm-watchdog.nix)). Es steckt in jedem NixOS-Host und läuft nur, solange ein Versuch offen ist:
+
+- **Was er beobachtet:** zwei Server im Mesh (grammi, ursalia, aldrin – nie den Host selbst) und die Next Hops der IPv4- und IPv6-Default-Routen (auf den VMs das On-Link-Gateway und `fe80::1`). Beim Scharfstellen werden die Mesh-Namen aufgelöst und jedes Ziel einmal angepingt. Was dann nicht antwortet, fällt weg (auf cuckoosegg und remote-collector, die im Mesh keinen Server erreichen, bleibt das Gateway); antwortet keins, gibt es keinen Watchdog. Danach pingt er nur noch die Adressen, ein kaputtes DNS allein zählt also nicht als abgeschnitten.
+- **Wann er auslöst:** wenn 3 Minuten lang **keins** der Ziele geantwortet hat (alle 10 s eine Runde, 2 s pro Ping). Ein einzelner ausgefallener Peer oder ein kurzer Aussetzer ändert nichts. Ein Versuch mit weniger als 5 Minuten (Schwelle + 2 min) bekommt keinen Watchdog.
+- **Was er tut:** eine Zeile im Journal (`journalctl -u nixos-confirm-watchdog`, nach dem Neustart mit `-b -1`) und dann dasselbe wie die Antwort `n`: Er startet `nixos-confirm-rollback.service` und stoppt den Timer. Mit `rollback=reboot` startet der Host in die alte Generation neu, sonst schaltet er zurück – beides erst, wenn eine noch laufende Aktivierung fertig ist.
+- **Scharf und entschärft mit dem Timer:** Das Arm-Skript startet den Watchdog der **laufenden** (alten) Generation als transiente Unit `nixos-confirm-watchdog.service`, an den Timer gebunden (`BindsTo=`). Sie endet, wenn der Timer auslöst, bei `n` und bei `y` – das Keep-Skript stoppt sie vor dem Timer ausdrücklich und bestätigt nicht, wenn sie noch läuft. Ein Switch fasst sie nicht an, ein Neustart beendet sie.
+- **Nur aus der laufenden Generation:** Ein Host hat ihn erst, wenn dort eine Generation mit dem Modul läuft (nach seinem Deploy); der Versuch eines Branches, der ihn erst mitbringt, läuft ohne.
+
+`just try-confirm` zeigt ihn in seiner ersten Zeile, z. B. `armed (reboot): back to … at 14:02:10 unless confirmed - watchdog on <peer address> … after 180s`; ohne Watchdog sagt es, warum (`no watchdog: …`). Der VM-Test deckt einen offenen, abgeschnittenen Versuch ab (Neustart in die alte Generation vor dem Timer), einen bestätigten (kein Watchdog mehr) und einen Aussetzer unter der Schwelle (nichts passiert).
+
+### Snapshot vorher und nachher: `just net-snapshot` { #net-snapshot }
+
+Bei einem Wechsel des Netz-Stacks ([#664](https://github.com/admin/nixlab/issues/664)) den Netzzustand des Hosts vorher festhalten und mit dem Zustand danach vergleichen:
+
+```bash
+just net-snapshot tummi before        # vor try-confirm
+just try-confirm tummi 10 rollback=reboot
+just net-snapshot tummi after         # im zweiten Terminal, vor dem y
+just net-diff tummi before after
+```
+
+Ein Snapshot enthält `ip -j addr`, die IPv4- und IPv6-Routen aller Tabellen, beide Regellisten, `resolvectl status` und den NetBird-Status. Er landet unter `.net-snapshots/<host>/<UTC-Zeit>[-label].json` im Haupt-Checkout, auch wenn das Rezept aus einem Worktree läuft. Das Verzeichnis ist per gitignore ausgeschlossen: Die Snapshots enthalten öffentliche Adressen und das IPv6-Präfix des Heimanschlusses.
+
+Von NetBird verlässt nur eine Allowlist den Host: eigene Adresse, Name, Netze und DNS-Server, ob Management und Signal verbunden sind, und pro Peer Name, Adresse, Netze, Zustand und Verbindungsart. Keys, ICE-Endpunkte, Relay-Adressen, Handshake-Zeiten, Zähler, Events und Profilname fallen schon auf dem Host weg (`scripts/net-snapshot.sh`). Was ein neueres NetBird ergänzt, fällt ebenfalls weg.
+
+`just net-diff` vergleicht die beiden Snapshots normalisiert (`scripts/net-snapshot-normalize.jq`). Ist nichts verschieden, gibt es `same state` aus und endet mit 0. Jedes Argument ist eine Datei, ein Dateiname im Verzeichnis des Hosts oder ein Label (der neueste Snapshot damit); ohne Argumente vergleicht es die beiden neuesten. Vor dem Diff steht für jeden Snapshot, wie viele NetBird-Peers verbunden sind. Ausgeblendet, weil es sich ändert, ohne dass sich der Zustand ändert:
+
+- Zeit und Generation des Snapshots, Interface-Indizes (auch in resolvectls `Link N`)
+- Lebensdauer und `protocol` der Adressen (`kernel_ll` erscheint, sobald networkd einen Link angefasst hat)
+- temporäre IPv6-Adressen und ihre Routen in der Tabelle `local`
+- `protocol` der Routen (static, dhcp, ra, kernel – laut #664 darf sich nur das ändern) und ihr `expires`
+- das Gateway von Routen aus Router Advertisements (`ra`) außer der Default-Route: Kündigen mehrere Router dasselbe Präfix an (die Border-Router eines Thread-Netzes), ist es der, der zuletzt gesendet hat. Die Route selbst wird weiter verglichen; kurz nach dem Boot kann sie fehlen – dann etwas später noch einen Snapshot ziehen
+- `Current DNS Server` von resolved, der zwischen den DoT-Servern wechselt
+- Zustand und Verbindungsart der NetBird-Peers (Lazy Connections gehen in Idle)
+- die Reihenfolge von Listen
+
+Erwartete Unterschiede, die bleiben: Auf den Hosts, die von dhcpcd kommen (tummi, ursalia), kann sich die SLAAC-Adresse ändern, weil dhcpcd und der Kernel die stabile Adresse unterschiedlich erzeugen. Außerdem setzt dhcpcd `noprefixroute` auf seine Adressen, networkd nicht. Der Check `nix build .#checks.<system>.net-snapshot` lässt das Host-Skript gegen Attrappen laufen (kein NetBird-Feld außerhalb der Allowlist) und die Normalisierung gegen Beispiel-Snapshots.
 
 ## Wer den Halt beachtet { #honoured }
 
@@ -86,5 +150,5 @@ Die Regel ist überall dieselbe: Ein Halt blockiert, solange das, was deployt we
 - **Tofu** (`netbird-apply`, `desec-apply`, `pocketid-apply`) hat einen State und wird nur aus main angewandt. Ein Thema, das Tofu ändert, lässt sich damit nicht vorab testen.
 - **Macs** (gusto, zorlock) sind nicht abgedeckt – sie haben kein nächtliches Upgrade, das zurückdrehen würde.
 - **Zwei Themen auf einem Host** gleichzeitig gehen nicht: Das zweite `just try` bricht ab, bis das erste gemergt oder freigegeben ist.
-- Ein Host vor `modules/deploy-hold.nix` kennt keinen Halt; der erste `just try` darauf bringt das Modul mit.
-- **`try-confirm` und das nächtliche Upgrade:** Bis zur Bestätigung gibt es keinen Halt. Fällt die Frist über 04:00, baut `nixos-upgrade` main. Ändert der Branch den Hostnamen, baut es sogar main für den *neuen* Namen – beim Cut-over von ursalia (2026-10-27) bootete die NUC so die Konfiguration der M720q. Vorher `nixos-hold set` setzen oder nicht in die Nacht hinein testen.
+- Ein Host vor dem Halt-Modul kennt keinen Halt; der erste `just try` darauf bringt das Modul mit.
+- **`try-confirm` und das nächtliche Upgrade:** Bis zur Bestätigung gibt es keinen Halt. Fällt die Frist über 04:00, baut `nixos-upgrade` main. Ändert der Branch den Hostnamen, baut es sogar main für den *neuen* Namen – beim Cut-over von ursalia (2026-10-27) bootete die NUC so die Konfiguration der M720q. Vorher `nixos-hold set` setzen oder nicht in die Nacht hinein testen. Mit `rollback=reboot` setzt ein solches Upgrade außerdem den Boot-Standard neu; der Neustart landet dann in dem, was es gebaut hat.

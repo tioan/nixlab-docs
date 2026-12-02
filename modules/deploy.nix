@@ -2,23 +2,27 @@
 # checkout of the private GitHub repo admin/nixlab, pulls from it on deploy,
 # and upgrades itself nightly - committing the refreshed flake.lock back.
 #
-# Kept separate from modules/auto-upgrade-git.nix on purpose. That module
-# documents itself as host-agnostic and reusable; hardcoding a git forge and a
-# specific secret name into it would take that away. It stays the mechanism,
-# this file is the lab's policy.
+# Kept separate from git-deploy's modules/auto-upgrade.nix on purpose: that
+# module is the public mechanism (#327 item 6), this file is the lab's
+# policy - forge, deploy key, signers, reboot window.
 { config, ... }:
 let
   signers = import ../git-signers.nix;
 in
 {
+  # The planned reboot keeps to the same window as the one after a new kernel.
+  services.plannedReboot.window = config.services.gitDeploy.autoUpgrade.rebootWindow;
+
   # Deploy key for the repo, used by a manual `git pull` on the host and by
   # the nightly upgrade. Read-only everywhere except ursalia, whose
-  # nix-cache-prebuild pushes flake.lock (terraform/github/main.tf).
+  # git-deploy-prebuild pushes flake.lock (terraform/github/main.tf).
   # Generated on the workstation by `just github-key <host>`: the private
   # half sops-encrypted for this host in hosts/<host>/github.yaml, the public
   # half registered on GitHub by terraform/github.
   sops.secrets."github_deploy_key" = {
     sopsFile = ../hosts + "/${config.networking.hostName}/github.yaml";
+    mode = "0400";
+    owner = "root";
   };
 
   programs.ssh.extraConfig = ''
@@ -44,7 +48,7 @@ in
   # everything else.
   #
   # Since 2026-10-31 one host updates them for the whole lab: ursalia's
-  # nix-cache-prebuild (modules/nix-cache.nix) updates flake.lock, builds
+  # git-deploy-prebuild (modules/nix-cache-lab.nix) updates flake.lock, builds
   # every host, fills the nix cache and pushes the lock. The hosts' own
   # upgrade only pulls it and substitutes, instead of each one updating -
   # and possibly building from source - on its own.
@@ -52,12 +56,12 @@ in
   # sops-nix is not in the list: its activation code runs as root with every
   # secret of the host, so it is bumped by hand, with the diff read first
   # (`nix flake update sops-nix`, #313).
-  services.nixCache.prebuild.updateInputs = [
+  services.gitDeploy.prebuild.updateInputs = [
     "nixpkgs"
     "nixpkgs-unstable"
   ];
 
-  services.autoUpgradeGit = {
+  services.gitDeploy.autoUpgrade = {
     enable = true;
     updateInputs = [ ];
     pull = true;
@@ -67,15 +71,20 @@ in
     #
     # Note what that means in practice: a configuration error that only shows
     # up on a cold boot takes the machine down at 04:00 with nobody watching.
-    # That is not hypothetical; the ifstate routes in both hosts had exactly
-    # that defect until it surfaced on 2026-08-11.
+    # That is not hypothetical; the ifstate routes in both hosts (before
+    # #664 moved them to networkd) had exactly that defect until it surfaced
+    # on 2026-08-11.
     allowReboot = true;
     rebootWindow = {
       lower = "04:00";
       upper = "06:00";
     };
 
-    deployKeySecret = "github_deploy_key";
+    # A reboot a week even without a new kernel, on the host's own day
+    # (profiles/planned-reboot.nix, #708).
+    rebootDueCommand = "/run/current-system/sw/bin/planned-reboot-due";
+
+    deployKeyFile = config.sops.secrets."github_deploy_key".path;
 
     # Pull only to commits signed per git-signers.nix (#304): a push to main
     # from a stolen GitHub session or a compromised host's key is not
@@ -87,9 +96,8 @@ in
       lockOnlySigners = signers.lockOnly;
     };
 
-    # `just try` holds (modules/deploy-hold.nix). The check also lifts a hold
-    # whose branch has been merged and pulled into /etc/nixos meanwhile.
-    holdFile = "/etc/nixos-hold";
-    holdCheck = "/run/current-system/sw/bin/nixos-hold merged /etc/nixos";
+    # `just try` holds (services.gitDeploy.hold, modules/git-deploy-lab.nix)
+    # skip the run; one whose branch has been merged and pulled into
+    # /etc/nixos meanwhile is lifted and the run goes ahead.
   };
 }

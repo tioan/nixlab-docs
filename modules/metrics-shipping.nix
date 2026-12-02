@@ -7,7 +7,7 @@
 # victoria-metrics/victoria-logs (nixpkgs builds all of VictoriaMetrics' Go
 # binaries from one derivation) - no separate NixOS module exists for it
 # upstream, hence the hand-rolled systemd unit below, in the same spirit as
-# modules/auto-upgrade-git.nix.
+# git-deploy's modules/auto-upgrade.nix.
 {
   config,
   options,

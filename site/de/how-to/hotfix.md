@@ -71,7 +71,7 @@ in
 
 ## Überschreibungen, die bleiben sollen { #permanent }
 
-Nicht jede Überschreibung ist ein Hotfix. Ein lokaler Patch, den Upstream nicht nimmt, eine Build-Variante, abgeschaltete Tests – das bleiben normale Überschreibungen (`overrideAttrs`, `override`), und ihr Kommentar sagt, dass sie dauerhaft sind, statt „entfernen, sobald …“. Aktuelle Beispiele: paperless ohne Testsuiten (`hosts/ursalia/paperless-v3.nix`), mactop nur auf localhost (`hosts/zorlock/monitoring.nix`), der Proxmark5-Build (`pkgs/proxmark3-pm5.nix`), der Crockford-Patch in `pkgs/chhoto-url.nix`.
+Nicht jede Überschreibung ist ein Hotfix. Ein lokaler Patch, den Upstream nicht nimmt, eine Build-Variante, abgeschaltete Tests – das bleiben normale Überschreibungen (`overrideAttrs`, `override`), und ihr Kommentar sagt, dass sie dauerhaft sind, statt „entfernen, sobald …“. Aktuelle Beispiele: paperless ohne Testsuiten (`hosts/ursalia/paperless-v3.nix`), mactop nur auf localhost (`hosts/zorlock/monitoring.nix`), der Proxmark5-Build (`pkgs/proxmark3-pm5.nix` in admin/nix-proxmark5), der Crockford-Patch in `pkgs/chhoto-url.nix`.
 
 Die Macs laden `modules/hotfixes.nix` nicht; für einen Hotfix dort müsste das Modul erst in ihre Konfiguration.
 

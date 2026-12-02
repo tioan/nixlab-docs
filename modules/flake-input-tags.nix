@@ -5,8 +5,8 @@
 # The pins come from the flake.lock this system was built from (lockFile):
 # every direct input of type github whose owner is in `owners` and whose ref
 # is a version tag (v1.2.3 / 1.2.3). A writer of modules/textfile-metrics.nix
-# asks the GitHub API for each one's newest version tag, a few unauthenticated
-# requests per input and run, and exports
+# asks the GitHub API for each one's newest version tag, a few requests per
+# input and run (shared setup: modules/github-api.nix), and exports
 #
 #   <prefix>flake_input_newer_tag_age_seconds{input,repo,pinned,latest}
 #
@@ -45,7 +45,10 @@ let
   );
 in
 {
-  imports = [ ./textfile-metrics-lab.nix ];
+  imports = [
+    ./textfile-metrics-lab.nix
+    ./github-api.nix
+  ];
 
   options.services.flakeInputTags = {
     enable = lib.mkEnableOption "the age of newer tags of tag-pinned flake inputs as metrics";
@@ -78,27 +81,26 @@ in
       }
     ];
 
-    services.textfileMetrics.writers.flake-input-tags = {
-      description = "Age of newer tags of tag-pinned flake inputs";
-      script = builtins.readFile ./flake-input-tags.sh;
-      path = [
-        pkgs.curl
-        pkgs.jq
-        pkgs.gnugrep
-      ];
-      hardening.network = "any";
-      timer = {
-        OnBootSec = "10min";
-        OnUnitActiveSec = "6h";
-      };
-      unit = {
-        after = [ "network-online.target" ];
-        wants = [ "network-online.target" ];
-        environment = {
+    services.textfileMetrics.writers.flake-input-tags = lib.mkMerge [
+      config.services.githubApi.writer
+      {
+        description = "Age of newer tags of tag-pinned flake inputs";
+        script = builtins.readFile ./flake-input-tags.sh;
+        path = [ pkgs.jq ];
+        # Every 6 h, 3 h apart from pinned-releases (GitHub's 60 requests an
+        # hour per address); a calendar timer, see modules/github-api.nix.
+        timer = {
+          OnCalendar = "03/6:00";
+          RandomizedDelaySec = "30min";
+          FixedRandomDelay = "true";
+          Persistent = "true";
+        };
+        interval = 6 * 3600;
+        unit.environment = {
           INPUTS = "${inputsFile}";
           PREFIX = config.services.textfileMetrics.metricPrefix;
         };
-      };
-    };
+      }
+    ];
   };
 }

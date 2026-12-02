@@ -4,7 +4,7 @@
 # update, and nothing else notices when upstream has moved on - the weekly
 # version check (pkgs/version-check) only reports it. Sibling of
 # modules/flake-input-tags.nix, which does the same for flake inputs pinned by
-# tag.
+# tag, and modules/flake-input-lag.nix, for inputs locked to a branch.
 #
 #   services.pinnedReleases.packages.readeck = {
 #     version = config.services.readeck.package.version;
@@ -14,96 +14,231 @@
 #
 # The version comes from the evaluated package, so it follows the pin by
 # itself. A writer of modules/textfile-metrics-lab.nix asks the forge's releases
-# API (GitHub and Forgejo/Gitea answer alike, unauthenticated, one request
-# per package and run) and exports
+# API (GitHub and Forgejo/Gitea answer alike, one request per package and
+# run; the GitHub side shared with its siblings in modules/github-api.nix)
+# and exports
 #
 #   <prefix>pinned_newer_release_age_seconds{package,repo,pinned,latest}
 #
 # 0 while the pin is the newest stable release, else the age of the oldest
 # release newer than the pin. The script is modules/pinned-releases.sh.
+#
+# Two more sources feed `packages` (admin/nixlab#553):
+#  - containers: every pin of modules/container-pins.nix on this host with a
+#    GitHub `source`, its tag as the version (fromContainerPins);
+#  - OpenTofu providers: the versions in the given .terraform.lock.hcl files,
+#    upstream at <owner>/terraform-provider-<name> (tofuLockFiles).
+#
+# For a package that follows a stable nixpkgs branch on purpose (Pocket ID),
+# upstream is ahead most of a release cycle, so `packages` would fire all the
+# time. `branches` asks the branch instead: the version line of the package
+# file at the branch's head (raw.githubusercontent.com, one request) and,
+# when it is newer, the date of the last commit to that file (one API
+# request):
+#
+#   <prefix>pinned_branch_newer_version_age_seconds{package,repo,ref,pinned,latest}
+#
+# 0 while the branch has no newer version than the running one.
 {
   config,
   lib,
+  options,
   pkgs,
   ...
 }:
 let
   cfg = config.services.pinnedReleases;
+
   packagesFile = pkgs.writeText "pinned-releases" (
     lib.concatStrings (
       lib.mapAttrsToList (name: p: "${name} ${p.api} ${p.repo} ${p.version}\n") cfg.packages
     )
   );
+  branchesFile = pkgs.writeText "pinned-branches" (
+    lib.concatStrings (
+      lib.mapAttrsToList (name: b: "${name} ${b.repo} ${b.ref} ${b.file} ${b.version}\n") cfg.branches
+    )
+  );
+
+  # Container pins whose source is a GitHub repository.
+  containerPins =
+    if options.services ? containerPins then config.services.containerPins.images else { };
+  githubRepo = url: builtins.match "https://github[.]com/([^/]+/[^/]+)/?" url;
+  onGithub = _: p: p.source != null && githubRepo p.source != null;
+  fromContainers = lib.mapAttrs' (name: p: {
+    name = "container-${name}";
+    value = {
+      version = p.tag;
+      repo = builtins.head (githubRepo p.source);
+    };
+  }) (lib.filterAttrs onGithub containerPins);
+
+  # provider "registry.opentofu.org/<owner>/<name>" { version = "x.y.z" ...
+  # One entry per owner and name; two lock files with the same provider
+  # carry the same version (one `tofu init -upgrade` each) or the later file
+  # wins.
+  tofuProviderRe = ''provider "[^"/]+/([^"/]+)/([^"/]+)" [{][^}]*version += "([^"]+)"'';
+  tofuProvider = m: {
+    owner = builtins.elemAt m 0;
+    type = builtins.elemAt m 1;
+    version = builtins.elemAt m 2;
+  };
+  tofuProviders =
+    file:
+    map tofuProvider (
+      builtins.filter builtins.isList (builtins.split tofuProviderRe (builtins.readFile file))
+    );
+  fromTofu = builtins.listToAttrs (
+    map (p: {
+      name = "tofu-${lib.toLower p.owner}-${p.type}";
+      value = {
+        inherit (p) version;
+        repo = "${p.owner}/terraform-provider-${p.type}";
+      };
+    }) (lib.concatMap tofuProviders cfg.tofuLockFiles)
+  );
 in
 {
-  imports = [ ./textfile-metrics-lab.nix ];
+  imports = [
+    ./textfile-metrics-lab.nix
+    ./github-api.nix
+  ];
 
-  options.services.pinnedReleases.packages = lib.mkOption {
-    default = { };
-    description = "Pinned packages whose newer upstream releases are watched, by name.";
-    type = lib.types.attrsOf (
-      lib.types.submodule {
-        options = {
-          version = lib.mkOption {
-            type = lib.types.str;
-            example = lib.literalExpression "config.services.readeck.package.version";
-            description = "The running version, usually read from the package.";
+  options.services.pinnedReleases = {
+    packages = lib.mkOption {
+      default = { };
+      description = "Pinned packages whose newer upstream releases are watched, by name.";
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            version = lib.mkOption {
+              type = lib.types.str;
+              example = lib.literalExpression "config.services.readeck.package.version";
+              description = "The running version, usually read from the package.";
+            };
+            api = lib.mkOption {
+              type = lib.types.str;
+              default = config.services.githubApi.url;
+              defaultText = lib.literalExpression "config.services.githubApi.url";
+              example = "https://codeberg.org/api/v1";
+              description = "API base of the forge: GitHub's, or a Forgejo/Gitea instance's /api/v1.";
+            };
+            repo = lib.mkOption {
+              type = lib.types.str;
+              example = "readeck/readeck";
+              description = "owner/name of the upstream repository on that forge.";
+            };
           };
-          api = lib.mkOption {
-            type = lib.types.str;
-            default = "https://api.github.com";
-            example = "https://codeberg.org/api/v1";
-            description = "API base of the forge: GitHub's, or a Forgejo/Gitea instance's /api/v1.";
-          };
-          repo = lib.mkOption {
-            type = lib.types.str;
-            example = "readeck/readeck";
-            description = "owner/name of the upstream repository on that forge.";
-          };
-        };
-      }
-    );
-  };
+        }
+      );
+    };
 
-  config = lib.mkIf (cfg.packages != { }) {
-    assertions = [
-      {
-        assertion = lib.all (n: builtins.match "[A-Za-z0-9_-]+" n != null) (lib.attrNames cfg.packages);
-        message = "services.pinnedReleases: package names must be [A-Za-z0-9_-]+ (they become metric labels).";
-      }
-      {
-        assertion = lib.all (
-          p:
-          builtins.match "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" p.repo != null
-          && builtins.match "[^ ]+" p.api != null
-          && builtins.match "[^ ]+" p.version != null
-        ) (lib.attrValues cfg.packages);
-        message = "services.pinnedReleases: repo must be owner/name, api and version without spaces.";
-      }
-    ];
+    branches = lib.mkOption {
+      default = { };
+      description = "Packages that follow a stable nixpkgs branch on purpose: watched for a newer version on that branch, by name.";
+      type = lib.types.attrsOf (
+        lib.types.submodule {
+          options = {
+            version = lib.mkOption {
+              type = lib.types.str;
+              example = lib.literalExpression "config.services.pocket-id.package.version";
+              description = "The running version, usually read from the package.";
+            };
+            repo = lib.mkOption {
+              type = lib.types.str;
+              default = "NixOS/nixpkgs";
+              description = "owner/name of the GitHub repository with the branch.";
+            };
+            ref = lib.mkOption {
+              type = lib.types.str;
+              example = "nixos-26.05";
+              description = "The branch the pin follows; read it from flake.lock so it moves with the pin.";
+            };
+            file = lib.mkOption {
+              type = lib.types.str;
+              example = "pkgs/by-name/po/pocket-id/package.nix";
+              description = "The package file in that repository; its first `version = \"...\"` line counts.";
+            };
+          };
+        }
+      );
+    };
 
-    services.textfileMetrics.writers.pinned-releases = {
-      description = "Age of newer upstream releases of pinned packages";
-      script = builtins.readFile ./pinned-releases.sh;
-      path = [
-        pkgs.curl
-        pkgs.jq
-        pkgs.gnugrep
-        pkgs.gnused
-      ];
-      hardening.network = "any";
-      timer = {
-        OnBootSec = "10min";
-        OnUnitActiveSec = "6h";
-      };
-      unit = {
-        after = [ "network-online.target" ];
-        wants = [ "network-online.target" ];
-        environment = {
-          PACKAGES = "${packagesFile}";
-          PREFIX = config.services.textfileMetrics.metricPrefix;
-        };
-      };
+    fromContainerPins = lib.mkOption {
+      type = lib.types.bool;
+      default = true;
+      description = "Watch this host's container pins (modules/container-pins.nix) with a GitHub source, by their tag.";
+    };
+
+    tofuLockFiles = lib.mkOption {
+      type = lib.types.listOf lib.types.path;
+      default = [ ];
+      example = lib.literalExpression "[ ../terraform/netbird/.terraform.lock.hcl ]";
+      description = "OpenTofu lock files whose providers are watched (upstream: <owner>/terraform-provider-<name> on GitHub).";
     };
   };
+
+  config = lib.mkMerge [
+    {
+      services.pinnedReleases.packages = lib.mkMerge [
+        (lib.mkIf cfg.fromContainerPins fromContainers)
+        fromTofu
+      ];
+    }
+
+    (lib.mkIf (cfg.packages != { } || cfg.branches != { }) {
+      assertions = [
+        {
+          assertion = lib.all (n: builtins.match "[A-Za-z0-9_-]+" n != null) (
+            lib.attrNames cfg.packages ++ lib.attrNames cfg.branches
+          );
+          message = "services.pinnedReleases: package names must be [A-Za-z0-9_-]+ (they become metric labels).";
+        }
+        {
+          assertion = lib.all (
+            p:
+            builtins.match "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" p.repo != null
+            && builtins.match "[^ ]+" p.api != null
+            && builtins.match "[^ ]+" p.version != null
+          ) (lib.attrValues cfg.packages);
+          message = "services.pinnedReleases: repo must be owner/name, api and version without spaces.";
+        }
+        {
+          assertion = lib.all (
+            b:
+            builtins.match "[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+" b.repo != null
+            && builtins.match "[A-Za-z0-9_./-]+" b.ref != null
+            && builtins.match "[A-Za-z0-9_./-]+" b.file != null
+            && builtins.match "[^ ]+" b.version != null
+          ) (lib.attrValues cfg.branches);
+          message = "services.pinnedReleases.branches: repo must be owner/name, ref, file and version without spaces.";
+        }
+      ];
+
+      services.textfileMetrics.writers.pinned-releases = lib.mkMerge [
+        config.services.githubApi.writer
+        {
+          description = "Age of newer upstream releases of pinned packages";
+          script = builtins.readFile ./pinned-releases.sh;
+          path = [ pkgs.jq ];
+          # Every 6 h, 3 h apart from flake-input-tags: GitHub allows 60
+          # unauthenticated requests an hour per address, and the writers
+          # share ursalia's. A calendar timer, not OnBootSec/OnUnitActiveSec:
+          # see modules/github-api.nix.
+          timer = {
+            OnCalendar = "00/6:00";
+            RandomizedDelaySec = "30min";
+            FixedRandomDelay = "true";
+            Persistent = "true";
+          };
+          interval = 6 * 3600;
+          unit.environment = {
+            PACKAGES = "${packagesFile}";
+            BRANCHES = "${branchesFile}";
+            PREFIX = config.services.textfileMetrics.metricPrefix;
+          };
+        }
+      ];
+    })
+  ];
 }

@@ -104,7 +104,7 @@ By source, with the date it came in and the note.
 
 ## By hand
 
-`apps.json` can be edited directly (the editor completes fields through `modules/darwin/apps.schema.json`), then `just mac-diff` and `just mac-switch`. Mistakes show up on evaluation with the complete list of problems; `nix build .#checks.aarch64-darwin.darwin-apps` checks the file alone.
+`apps.json` can be edited directly (the editor completes fields through the schema the file references), then `just mac-diff` and `just mac-switch`. Mistakes show up on evaluation with the complete list of problems; `nix build .#checks.aarch64-darwin.darwin-apps` checks the file alone.
 
 Not in `apps.json`:
 
@@ -113,6 +113,6 @@ Not in `apps.json`:
 
 ## Which checkout, which Mac
 
-The commands change the nixlab checkout (or worktree) the current directory is in; anywhere else the one in `NIXLAB_REPO` (`~/Projects/homelab/nixlab`, set in `home.nix`), or `--repo <path>`. They are the package `nixlab-apps` from this flake, installed through `home.nix` – a change to the tool itself arrives with the next `just mac-switch`; `just apps*` always runs the working copy's version.
+The commands change the nixlab checkout (or worktree) the current directory is in; anywhere else the one in `DARWIN_APPS_REPO` (`~/Projects/homelab/nixlab`, set in `home.nix`), or `--repo <path>`; a checkout counts if it has `.darwin-apps.json` at its root. They are the package `darwin-apps` from [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps), installed through `home.nix` – a change to the tool itself arrives with the next `just mac-switch`; `just apps*` always runs the working copy's version.
 
-The host defaults to gusto; `--host zorlock` works provided the host has `nixlab.apps.file` set – zorlock does not today. For a Mac other than the one you are on, the round commits without switching; then `just push` and `just mac-switch <host>`.
+The host defaults to gusto; `--host zorlock` works provided the host has `darwinApps.file` set – zorlock does not today. For a Mac other than the one you are on, the round commits without switching; then `just push` and `just mac-switch <host>`.

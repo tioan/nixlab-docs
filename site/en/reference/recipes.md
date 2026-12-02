@@ -4,7 +4,9 @@
 | --- | --- |
 | `just try <host>` | Deploy the current topic branch to a host and hold it there until the branch is merged ([Test a branch before merging](../how-to/try-branch.md)) |
 | `just try-confirm <host> [minutes] [via]` | Like `try`, but rolls itself back unless the host is reached and confirmed within the deadline ([with automatic rollback](../how-to/try-branch.md#confirm)) |
+| `just net-snapshot <host> [label]` / `net-diff <host> [before] [after]` | Snapshot of a host's network state (addresses, routes, rules, DNS, NetBird allowlist) under `.net-snapshots/`, and its normalised diff ([snapshot before and after](../how-to/try-branch.md#net-snapshot)) |
 | `just release <host>` / `holds` | Drop a hold without merging / list every hold |
+| `just reboot-zorlock` / `zorlock-authrestart-password` | Restart zorlock now with an authenticated restart (from the home LAN) / store the password for it in sops |
 | `just test-vm [name …]` | The NixOS VM tests (`checks.x86_64-linux`, one per `tests/*.nix` with a test driver), built on ursalia: all of them, or only the ones named; the rows below are the ones with a page of their own |
 | `just test-vm restic-verified` | Forced backup failures in a throwaway VM on ursalia ([When a backup counts as successful](../explanation/monitoring.md#backup-verified)) |
 | `just test-vm gw-remote-private-users` | gw-remote in a user namespace in a throwaway VM on ursalia: OpenVPN, nftables, WireGuard inside, then the switch back without one |
@@ -40,7 +42,7 @@
 | `just garage-admin-token` | Copy Garage's admin token from aldrin into `terraform/secrets.yaml` over SSH – once per workstation key, and again after rotating it |
 | `just desec-key <host>` / `desec-verify` | Rotate a deSEC token, or check the scopes from every host |
 | `just desec-ddns-key` | Mint the home line's dyndns token (only its A and AAAA) into `openwrt/gruffi/secrets.yaml` |
-| `just gruffi-ddns-install` | Put the dyndns updater on the running gruffi until the next image (from gusto, LAN or mesh) |
+| `just gruffi-ddns-token` | Put the dyndns token on the running gruffi after a rotation with `just desec-ddns-key` (from gusto, LAN or mesh) |
 | `just desec-names` | Rewrite `terraform/desec-tokens/acme-names.json` from the flake (the names each token may write); then `desec-apply` |
 | `just nanokvm-mcp-key` | Store the NanoKVM Go+ MCP API key encrypted for ursalia (then commit, deploy ursalia) |
 | `just nanokvm-cert` | Fetch the NanoKVM Go+'s self-signed certificate as ursalia sees it and pin it after comparing (then commit, deploy ursalia) |
@@ -48,6 +50,8 @@
 | `just mac-diff [host]` / `mac-switch [host]` | Macs (default gusto, or zorlock over SSH): show what a switch would change (nvd, Homebrew removals/installs), or switch with a summary – see [macOS hosts](../explanation/macos-hosts.md) |
 | `just apps [term] [--host h]` / `just apps install\|uninstall <name>…` / `apps-list [host]` / `apps-rm <name> [host]` | Software of a Mac (`hosts/<host>/apps.json`): a round of searching nixpkgs, Homebrew and the App Store, adding (after a pin check) and removing, then one switch and one commit; install or uninstall exact names like brew; list; remove one entry – on gusto also as `apps`, `apps-list`, `apps-rm` from any directory, see [Software on the Macs](../how-to/software.md) |
 | `just mac-upgrade` | On gusto: update the Homebrew pins, switch, `brew upgrade`, NetBird version next to the mesh pin; commit `flake.lock` |
+| `just builder-status` / `builder-up` / `builder-down` | zorlock's aarch64-linux builder VM: show its state, start it ahead of builds, stop it now – optional, builds start it and it stops after 15 idle minutes; see [Build for aarch64-linux](../how-to/aarch64-builds.md) |
+| `just upgrade-macos [host]` | Install a Mac's pending macOS updates and restart (default gusto, or zorlock over SSH); asks for the owner's password and `[y/N]` first. For zorlock only when its LAN address answers from here, then waits until zorlock is back in the mesh – see [macOS hosts](../explanation/macos-hosts.md) |
 | `just container-bump <host> <name> [tag]` | Pin a container image to the newest release tag's digest (or the given tag's) in `hosts/<host>/container-images.json`; then commit and deploy ([Update a container image](../how-to/container-images.md)) |
 | `just gc <host>` | Run the nightly garbage collection now (keeps the last 10 generations) |
 | `just docs` | Build this documentation: private PDFs (de/en, local only, gitignored) and the anonymised public version (README, PDFs, site sources, modules) in `public-docs/` (gitignored clone of `nixlab-docs`), committed and pushed there; GitHub builds the site from it |

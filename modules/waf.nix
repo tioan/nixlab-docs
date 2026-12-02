@@ -1,15 +1,13 @@
 # Web application firewall: CrowdSec's AppSec component in front of public
 # web vhosts, through nginx (OpenResty + CrowdSec's Lua bouncer) or Traefik
-# (CrowdSec's Traefik plugin). Decided 2026-10-25 - until then CrowdSec only
-# read the access logs after the fact (modules/crowdsec.nix), so it banned a
-# scanner once it had shown itself, but the one request carrying an exploit
-# still reached the service. AppSec judges each request before the proxy
-# passes it on. Rolled out to every front door in admin/nixlab#4.
+# (CrowdSec's Traefik plugin). CrowdSec on its own reads the access logs
+# after the fact, so it bans a scanner once it has shown itself, but the
+# one request carrying an exploit still reaches the service. AppSec judges
+# each request before the proxy passes it on.
 #
-# Self-contained: no lab values in here. The host says which names go
+# Self-contained: no site values in here. The host says which names go
 # through AppSec, in which mode, with which exceptions, and where the
-# bouncer's API key is at runtime (modules/waf-lab.nix does that from sops
-# for this lab).
+# bouncer's API key is at runtime (a file path, e.g. from sops-nix).
 #
 # Why AppSec and not ModSecurity: one engine for nginx and Traefik, and its
 # matches become CrowdSec alerts and bans like everything else - no second
@@ -20,11 +18,15 @@
 #  - Rules, in band (decide before the request is let through):
 #    crowdsecurity/appsec-virtual-patching (~200 rules for known CVEs),
 #    crowdsecurity/appsec-generic-rules (.env, .git, SSTI, ...), and the
-#    own ones below (homelab/*: script types and stacks nothing here runs).
+#    own ones below (`<ruleNamespace>/*`, each switchable under
+#    `ownRules`: script types and stacks the protected services do not run).
 #  - Rules, out of band (only evaluated, never block a request by
 #    themselves): crowdsecurity/appsec-crs, the OWASP CRS. Its hits are
 #    events; crowdsecurity/crowdsec-appsec-outofband bans an IP when its
 #    bucket overflows: capacity 5, one token leaking every 30 s.
+#  - Large requests: one AppSec runner serves the whole host, and while it
+#    is busy every other request times out and passes (fail open). Two
+#    guards, see `crsMaxBodySize` and `alertMaxMatchedZones`.
 #  - Bans: every in-band match gets a 403; the IP is banned once two
 #    *different* in-band rules hit within 60 s (crowdsecurity/appsec-vpatch:
 #    capacity 1 with distinct rule_name). Enforced by whatever bouncers the
@@ -45,17 +47,27 @@
 # Lua bouncer nor the Traefik plugin can decide this per name, so it is one
 # switch for the host; the metric `<prefix>waf_appsec_up` is what gets
 # noticed. It comes from `probe.package`, which the host runs on a timer
-# (modules/waf-lab.nix): with the bouncer key it sends one harmless request
-# from `probe.address` and checks for a 200; the scraper drops the AppSec
-# counters that request adds (`probe.metricRelabelConfigs`). Until
-# admin/nixlab#452 the probe asked without key, and CrowdSec logged
-# "missing API key" at error level once a minute. Single requests AppSec did
-# not judge in time (`appsecTimeout`, mostly while CrowdSec loads its rules
-# after a restart) count as `result="unchecked"` in
-# `<prefix>waf_requests_total` on nginx, next to the latency histogram
-# `<prefix>waf_appsec_duration_seconds` (admin/nixlab#413).
+# (as a textfile collector, say): with the bouncer key it sends one harmless
+# request from `probe.address` and checks for a 200; the scraper drops the
+# AppSec counters that request adds (`probe.metricRelabelConfigs`). Asked
+# without a key, CrowdSec would log "missing API key" at error level on
+# every probe. Single requests AppSec did not judge in time (`appsecTimeout`,
+# mostly while CrowdSec loads its rules after a restart) count as
+# `result="unchecked"` in `<prefix>waf_requests_total` on nginx, next to the
+# latency histogram `<prefix>waf_appsec_duration_seconds`.
 #
-# Docs: docs/site/*/explanation/waf.md.
+# Credits:
+#  - The nginx glue (lua_shared_dict, init_by_lua, init_worker_by_lua) is
+#    adapted from CrowdSec's cs-nginx-bouncer, nginx/crowdsec_nginx.conf, by
+#    CrowdSec (MIT):
+#    https://github.com/crowdsecurity/cs-nginx-bouncer/blob/067541cdfff4b650182d819e92c04a207aa2fbb5/nginx/crowdsec_nginx.conf
+#  - The Lua bouncer is CrowdSec's lua-cs-bouncer (MIT), used unmodified;
+#    the AppSecCheck wrapper below calls into it:
+#    https://github.com/crowdsecurity/lua-cs-bouncer/tree/ec94d512927cf70be865686e4eb928d128189633
+#  - The Traefik middleware is crowdsec-bouncer-traefik-plugin by Max
+#    Lerebourg (Apache-2.0), loaded unmodified as a local plugin; the
+#    settings below follow its pkg/configuration/configuration.go:
+#    https://github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/blob/f9c85b1472d618e9188a025c9b2308d0b27e5321/pkg/configuration/configuration.go
 {
   config,
   lib,
@@ -82,8 +94,9 @@ let
   # --- Names and their effective settings ----------------------------------
   modeOf = h: if h.mode == null then cfg.mode else h.mode;
   namesIn = mode: lib.attrNames (lib.filterAttrs (_: h: modeOf h == mode) cfg.hosts);
-  # A client may send the port along ("auth.example.org:443"); AppSec sees
-  # the Host header as it came.
+  # A client may send the port along ("auth.example.org:443"). nginx sends
+  # AppSec the server block's name (appsecWrapLua); the Traefik plugin sends
+  # the Host header as it came, but a router only matches its own names.
   hostVariants =
     names:
     lib.concatMap (n: [
@@ -111,16 +124,20 @@ let
     );
 
   # --- The own in-band rules -----------------------------------------------
-  # Nothing behind these vhosts runs PHP, ASP, JSP or CGI, so a request for
-  # one is a scan or an exploit by definition; every such request gets a
-  # 403, a second, different rule the ban. This is the broad net under the
-  # hub's per-CVE rules: a PHP webshell or the next PHP-CGI injection does
-  # not need its own rule to be stopped. A service that keeps such paths
-  # (OpenCloud: /remote.php, /status.php, /ocs/v*.php) gets an exclusion
-  # for them.
-  ownRules = [
+  # Each is switched by `ownRules.<key>.enable`; the list keeps the rule
+  # order (rule files, restart triggers).
+  ns = cfg.ruleNamespace;
+  ownRuleSet = [
+    # Nothing behind these vhosts runs PHP, ASP, JSP or CGI, so a request
+    # for one is a scan or an exploit by definition; every such request gets
+    # a 403, a second, different rule the ban. This is the broad net under
+    # the hub's per-CVE rules: a PHP webshell or the next PHP-CGI injection
+    # does not need its own rule to be stopped. A service that keeps such
+    # paths (OpenCloud: /remote.php, /status.php, /ocs/v*.php) gets an
+    # exclusion for them.
     {
-      name = "homelab/no-server-side-scripts";
+      key = "noServerSideScripts";
+      name = "${ns}/no-server-side-scripts";
       description = "Request for a script type no service here runs (PHP, ASP, JSP, CGI)";
       rules = [
         {
@@ -169,7 +186,8 @@ let
     # hub rules). .well-known is untouched - ACME and OIDC discovery live
     # there.
     {
-      name = "homelab/foreign-stack-probing";
+      key = "foreignStackProbing";
+      name = "${ns}/foreign-stack-probing";
       description = "Probe for an admin panel, framework or credential file of a stack not run here";
       rules = [
         {
@@ -212,21 +230,30 @@ let
       };
     }
   ];
+  ownRules = map (r: removeAttrs r [ "key" ]) (
+    lib.filter (r: cfg.ownRules.${r.key}.enable) ownRuleSet
+  );
 
   ownConfig = {
-    name = "homelab/appsec";
+    name = "${ns}/appsec";
     default_remediation = "ban";
-    inband_rules = [ "homelab/*" ];
+    inband_rules = lib.optional (ownRules != [ ]) "${ns}/*";
     # CRS 980099 and 980170 only report the anomaly scores. Under AppSec
     # the score variables are not expanded: 980099 logs a strconv.Atoi
     # error, 980170 raises an alert "Anomaly Scores: ... blocking=tx...."
-    # next to every real match (both seen 2026-10-25). They detect nothing,
-    # so dropping them loses nothing.
+    # next to every real match. They detect nothing, so dropping them loses
+    # nothing.
+    # A body over AppSec's maximum (10 MiB) is judged by its first 10 MiB.
+    # The default is to refuse it, which in block mode answered every larger
+    # upload with a 403 on nginx; Traefik's plugin already cuts what it sends
+    # at that size. What an attacker puts behind 10 MiB of
+    # padding is not seen.
     on_load = [
       {
         apply = [
           "RemoveOutBandRuleByID(980099)"
           "RemoveOutBandRuleByID(980170)"
+          "SetBodySizeExceededAction(${json "partial"})"
         ];
       }
     ];
@@ -236,7 +263,16 @@ let
     #    the matching requests only.
     #  - allowedMethods: anything else is dropped in band, which counts like
     #    a rule match - alert, and in block mode a 403.
-    pre_eval = lib.concatLists (
+    pre_eval = [
+      # See the option crsMaxBodySize. ContentLength is that of the
+      # bouncer's own request to AppSec, which carries the client's body;
+      # -1 would be a body of unknown size.
+      {
+        filter = "IsOutBand && (req.ContentLength > ${toString cfg.crsMaxBodySize} || req.ContentLength < 0)";
+        apply = [ "DisableBodyInspection()" ];
+      }
+    ]
+    ++ lib.concatLists (
       lib.mapAttrsToList (
         name: h:
         lib.concatMap (
@@ -260,7 +296,16 @@ let
     # alert stays (SendAlert is untouched), the event that would feed the
     # ban scenarios goes. Out of band only events exist, so a detect name's
     # CRS matches show up in the rule metrics only.
-    on_match = lib.optionals anyDetect [
+    on_match = [
+      # See the option alertMaxMatchedZones. These hooks run after the hub
+      # configs', so this wins over the CRS config's SendAlert(). Only the
+      # alert goes: the remediation and the event for the ban scenarios stay.
+      {
+        filter = "sum(map(evt.Appsec.MatchedRules, len(#.matched_zones ?? []))) > ${toString cfg.alertMaxMatchedZones}";
+        apply = [ "CancelAlert()" ];
+      }
+    ]
+    ++ lib.optionals anyDetect [
       {
         filter = "IsInBand && ${detectFilter}";
         apply = [
@@ -340,7 +385,7 @@ let
   durationBuckets = "0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2.5";
 
   # Wraps the bouncer's AppSec call (lua-cs-bouncer 1.0.19, crowdsec.lua
-  # AppSecCheck), admin/nixlab#413. On a transport error - timeout, connection
+  # AppSecCheck). On a transport error - timeout, connection
   # refused, AppSec closing the connection on an oversized body - it returns
   # the failure action (passthrough: allow; deny: FALLBACK_REMEDIATION) plus
   # the error, and Allow() only logs "AppSec check: <err>". The fifth return
@@ -352,16 +397,60 @@ let
   # Allow() calls csmod.AppSecCheck through the module table, so replacing
   # the field takes effect. If an update renames it, nginx logs the error
   # below and tests/waf.nix fails.
+  #
+  # The wrapper also hands AppSec the name of the server block instead of
+  # the Host header as the client spelled it. The bouncer sends
+  # $http_host, and `hosts` (mode, exclusions, allowed methods) compares
+  # that exactly; nginx picks the server ignoring case, a trailing dot and
+  # the port, and keeps the TLS server name's block for a Host it does not
+  # know (an IP, a made-up name). So "DETECT.example.org" or a bare IP sent
+  # with a detect name's SNI was judged in the default mode - block on a
+  # mixed host - and its 403 counted under the detect name. The original
+  # header is put back before the request goes on, so `$host` and the
+  # headers passed upstream are the client's. Only `$http_host` keeps the
+  # server's name for such a request: nginx caches the variable when the
+  # bouncer reads it.
   appsecWrapLua = ''
     local check = cs.AppSecCheck
     if type(check) ~= "function" then
       ngx.log(ngx.ERR, "[waf] crowdsec.AppSecCheck not found: unchecked requests and AppSec latency are not counted")
     else
       local buckets = { ${durationBuckets} }
+      local function check_as_server(ip)
+        -- Not ngx.var.http_host: nginx caches that variable on first read,
+        -- and the bouncer would then see the old value. 0: all headers,
+        -- not the first 100 - a Host behind them would be lost on restore.
+        local sent = ngx.req.get_headers(0)["host"]
+        if type(sent) == "table" then
+          sent = sent[1]
+        end
+        local name = ngx.var.server_name
+        -- A wildcard or regex server_name ("*.example.org", "~^...", "_")
+        -- names no host; AppSec gets the client's header then, as before.
+        if sent == name or name == nil or name == "" or name == "_" or name:find("[*~]") then
+          return check(ip)
+        end
+        ngx.req.set_header("Host", name)
+        local res = { pcall(check, ip) }
+        local put_back, perr = pcall(function()
+          if sent then
+            ngx.req.set_header("Host", sent)
+          else
+            ngx.req.clear_header("Host")
+          end
+        end)
+        if not put_back then
+          ngx.log(ngx.ERR, "[waf] could not restore the Host header: ", perr)
+        end
+        if not res[1] then
+          error(res[2], 0)
+        end
+        return unpack(res, 2, 6)
+      end
       cs.AppSecCheck = function(ip)
         ngx.update_time()
         local t0 = ngx.now()
-        local ok, remediation, status, resp, err = check(ip)
+        local ok, remediation, status, resp, err = check_as_server(ip)
         ngx.update_time()
         local took = ngx.now() - t0
         local m = ngx.shared.crowdsec_waf_metrics
@@ -478,15 +567,56 @@ in
   options.services.waf = {
     enable = lib.mkEnableOption "the CrowdSec AppSec WAF for this host's public web vhosts";
 
-    # Packaged in this repo (pkgs/crowdsec-lua-bouncer.nix,
-    # pkgs/crowdsec-traefik-plugin.nix), reached through the flake's
-    # overlay; without it, set these.
-    luaBouncerPackage = lib.mkPackageOption pkgs [ "nixlab" "crowdsec-lua-bouncer" ] {
-      extraDescription = "CrowdSec's Lua bouncer for OpenResty (lua-cs-bouncer).";
+    # Neither is in nixpkgs, so there is no default: the module does not
+    # know where the packages come from.
+    luaBouncerPackage = mkOption {
+      type = types.package;
+      example = lib.literalExpression "pkgs.nixlab.crowdsec-lua-bouncer";
+      description = "CrowdSec's Lua bouncer for OpenResty (lua-cs-bouncer).";
     };
 
-    traefikPluginPackage = lib.mkPackageOption pkgs [ "nixlab" "crowdsec-traefik-plugin" ] {
-      extraDescription = "CrowdSec's bouncer plugin for Traefik, as a local plugin source tree.";
+    traefikPluginPackage = mkOption {
+      type = types.package;
+      example = lib.literalExpression "pkgs.nixlab.crowdsec-traefik-plugin";
+      description = "CrowdSec's bouncer plugin for Traefik, as a local plugin source tree.";
+    };
+
+    ruleNamespace = mkOption {
+      type = types.strMatching "[a-z0-9][a-z0-9_-]*";
+      default = "local";
+      example = "example";
+      description = ''
+        Namespace of the module's own AppSec rules and config: they are
+        named `<ruleNamespace>/no-server-side-scripts`,
+        `<ruleNamespace>/foreign-stack-probing` and `<ruleNamespace>/appsec`,
+        and alerts, scenarios in `cscli` and the `rules` of an exclusion use
+        those names. Must not be a namespace the hub or another local rule
+        uses: every rule in it runs in band.
+      '';
+    };
+
+    ownRules = {
+      noServerSideScripts.enable = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          In-band rule `<ruleNamespace>/no-server-side-scripts`: a request
+          for a PHP, ASP, JSP, CGI or ColdFusion path (or `/cgi-bin/`) is a
+          match. For hosts whose services run none of these; a service that
+          does gets an exclusion for its paths.
+        '';
+      };
+      foreignStackProbing.enable = mkOption {
+        type = types.bool;
+        default = true;
+        description = ''
+          In-band rule `<ruleNamespace>/foreign-stack-probing`: admin panels
+          and frameworks (WordPress, phpMyAdmin, Spring Boot actuator, Solr,
+          Exchange/OWA, router firmware) and credential dot-directories
+          (`.aws`, `.ssh`, `.svn`, `.htpasswd`, ...). For hosts that run
+          none of them.
+        '';
+      };
     };
 
     mode = mkOption {
@@ -570,6 +700,31 @@ in
       '';
     };
 
+    crsMaxBodySize = mkOption {
+      type = types.ints.positive;
+      default = 32768;
+      description = ''
+        Largest request body, in bytes, the out-of-band rules (CRS) look
+        at; above it they judge only the request line and headers. In-band
+        rules still see the body. CRS takes seconds per megabyte, and
+        AppSec handles one request at a time, so everyone else's requests
+        wait, time out and pass unchecked (`failOpen`).
+      '';
+    };
+
+    alertMaxMatchedZones = mkOption {
+      type = types.ints.positive;
+      default = 500;
+      description = ''
+        A request whose rule matches name more fields than this (all matches
+        added up) raises no alert; it is still refused or counted towards a
+        ban. CrowdSec shortens an alert's list of matched fields one entry
+        at a time, re-encoding it after each (1.7.8, TruncateContext):
+        thousands of form arguments or cookies keep AppSec busy for minutes.
+        Normal matches name a handful.
+      '';
+    };
+
     hubCollections = mkOption {
       type = types.listOf types.str;
       default = [
@@ -595,8 +750,12 @@ in
 
     metricPrefix = mkOption {
       type = types.str;
-      default = "nixlab_";
-      description = "Prefix of the module's own metric names.";
+      default = "";
+      example = "site_";
+      description = ''
+        Prefix of the module's own metric names
+        (`<prefix>waf_requests_total`, `<prefix>waf_appsec_up`, ...).
+      '';
     };
 
     hosts = mkOption {
@@ -610,7 +769,7 @@ in
           "cloud.example.org" = {
             mode = "detect";
             exclusions = [
-              { rules = [ "homelab/no-server-side-scripts" ]; pathPrefixes = [ "/remote.php" ]; }
+              { rules = [ "local/no-server-side-scripts" ]; pathPrefixes = [ "/remote.php" ]; }
               { crsIds = [ 911100 ]; methods = [ "PROPFIND" "MOVE" ]; }
             ];
             skipInspection = [ { methods = [ "PUT" ]; pathPrefixes = [ "/remote.php/dav/" ]; } ];
@@ -746,7 +905,7 @@ in
       metricsPort = mkOption {
         type = types.port;
         # Not in 9100-9300: OpenCloud's services and the usual Prometheus
-        # exporters crowd that range (9146 clashed with OpenCloud on aldrin).
+        # exporters crowd that range (OpenCloud listens on 9146).
         default = 9932;
         description = "Loopback port of the per-vhost counters (/metrics).";
       };
@@ -819,6 +978,12 @@ in
               message = "services.waf.probe.address must differ from the bouncers' source (127.0.0.1, ::1), e.g. 127.0.0.2";
             }
             {
+              # The in-band glob <ruleNamespace>/* would pull every hub rule
+              # in band, the CRS included.
+              assertion = cfg.ruleNamespace != "crowdsecurity";
+              message = "services.waf.ruleNamespace must not be the hub's namespace (crowdsecurity)";
+            }
+            {
               assertion = !traefikOn || cfg.traefik.apiKeyFile != null;
               message = "services.waf.traefik.enable needs services.waf.traefik.apiKeyFile";
             }
@@ -881,7 +1046,7 @@ in
         # MIT), with Nix paths and without the unix-socket map. The cache
         # holds stream-mode decisions, about 79,000 with the community lists
         # (2026-11-08). 10m was too small: it evicted entries with "cache is
-        # full" tens of thousands of times a day (admin/nixlab#236). 32m
+        # full" tens of thousands of times a day. 32m
         # instead of upstream's 50m on small VMs - shared memory that only
         # grows with the ban list.
         #
@@ -996,8 +1161,8 @@ in
           # bouncer.go), the plugin's default, stated so the test can read
           # it. A real user waits this long while AppSec hangs; it is not
           # lower because the same client does the full decision pull: with
-          # 2 s that pull failed every minute on grammi (about 79,000
-          # decisions, 2026-11-19, admin/nixlab#413) and the plugin had no
+          # 2 s that pull failed every minute against about 79,000
+          # decisions (CrowdSec's community lists) and the plugin had no
           # bans. A crowdsec restart answers "connection refused" at once,
           # so the wait only matters for a hanging AppSec.
           httpTimeoutSeconds = 10;

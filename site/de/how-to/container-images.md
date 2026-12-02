@@ -21,6 +21,8 @@ Die wenigen Dienste, die als Podman-Container laufen (auf ursalia: Bambuddy, Hea
 
 Der wöchentliche Version-Check auf zorlock führt jeden Pin als Ziel der Art `container`, mit dem Tag als gepinnter Version, und vergleicht ihn mit dem neuesten stabilen GitHub-Release von `source`. Ein neueres Release erscheint dort als `update`, mit Release Notes.
 
+Jeder Pin mit einer GitHub-`source` wird außerdem von [`modules/pinned-releases.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/pinned-releases.nix) als `container-<name>` beobachtet: Ist ein neueres stabiles Release seit einer Woche draußen, schlägt `PinnedPackageNewerRelease` an ([#553](https://github.com/admin/nixlab/issues/553)). OpenInvento wird auf dem Host aus dem main-Zweig von Upstream gebaut und hat kein Release zum Vergleichen.
+
 ## Bump { #bump }
 
 ```bash

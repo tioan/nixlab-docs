@@ -54,13 +54,6 @@ let
         ];
       }
     ];
-    floccus-dav = [
-      {
-        path = "/";
-        status = 401;
-        body = _: [ ];
-      }
-    ];
     # /healthz covers Chhoto's database on its health port, / its main port.
     # systemd cannot see either failure: Chhoto hung with its unit active and
     # nginx answered 502 to everything (nixlab#237).

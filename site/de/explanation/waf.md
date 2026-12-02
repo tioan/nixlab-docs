@@ -11,7 +11,7 @@ CrowdSec liest auf jedem Host die Access-Logs von nginx und Traefik und sperrt A
 | Traefik: CrowdSec-Plugin (`pkgs/crowdsec-traefik-plugin.nix`) | grammi: Middleware `waf` an den Routern, die sie nennen, als lokales Plugin geladen |
 | Firewall-Bouncer | setzt Bans wie bisher in nftables um, auf allen Ports |
 
-`modules/waf.nix` enthält keine Lab-Werte; der Host sagt, welche Namen hindurchgehen und wie. `modules/waf-lab.nix` ergänzt den Lab-Teil: den Bouncer-Schlüssel aus `hosts/<host>/waf.yaml` (sops) und die Metrik „AppSec antwortet“.
+`modules/waf.nix` enthält keine Lab-Werte; der Host sagt, welche Namen hindurchgehen und wie. Seine neutralen Standards: die eigenen Regeln im Namensraum `local` (`ruleNamespace`), einzeln abschaltbar (`ownRules.noServerSideScripts.enable`, `ownRules.foreignStackProbing.enable`), Metriknamen ohne Präfix (`metricPrefix`) und die beiden Pakete, gebaut aus `pkgs/` daneben. `modules/waf-lab.nix` ergänzt den Lab-Teil: Namensraum `homelab` und Präfix `nixlab_` (Regelnamen, Ausnahmen, Alarme und Dashboards bleiben damit, wie sie waren), die Pakete über das Overlay des Flakes (per `hotfix` erreichbar), den Bouncer-Schlüssel aus `hosts/<host>/waf.yaml` (sops) und die Metrik „AppSec antwortet“. Für einen öffentlichen Flake vorbereitet in #327 (Punkt 9).
 
 ## Regeln
 
@@ -35,6 +35,10 @@ Die IP wird gesperrt, sobald zwei *verschiedene* In-Band-Regeln innerhalb von 60
 
 Die log-basierten HTTP-Szenarien aus `modules/crowdsec.nix` hängen nicht vom Modus ab.
 
+Als welcher Name ein Request zählt: auf nginx der Server-Block, der ihn bedient (sein `server_name`) – für Modus, Ausnahmen und Zähler gleichermaßen. nginx wählt diesen Block ohne Rücksicht auf Groß- und Kleinschreibung, einen Punkt am Ende und den Port, und bleibt bei einem unbekannten Host (eine IP, ein erfundener Name) beim Block aus dem TLS-Servernamen; das Modul gibt AppSec den Namen dieses Blocks statt des Host-Headers, wie er kam. Bis #788 verglich AppSec den rohen Header, solche Requests an einen Namen in `detect` wurden also im Standardmodus des Hosts beurteilt – auf aldrin `block` – und ihre 403 unter dem Detect-Namen gezählt (#4). Bei Traefik passt ein Router nur auf seine eigenen Namen, die Frage stellt sich dort nicht.
+
+Weder WAF-Treffer noch Log-Szenarien sperren die eigenen Adressen des Labs, die Mesh-Netze oder Loopback (Parser-Whitelist `homelab/lab-hosts` in `modules/crowdsec.nix`). Loopback zählt, weil der Firewall-Bouncer auch auf `lo` nach Quelladresse verwirft: Eine Sperre von `127.0.0.1` würde die Dienste des Hosts voneinander trennen.
+
 ## Ausnahmen
 
 Alle pro Name, unter `services.waf.hosts."<name>"`:
@@ -48,11 +52,32 @@ Alle pro Name, unter `services.waf.hosts."<name>"`:
 | `auth.homelab.example` (Pocket ID) | Block; CRS 931100 aus auf `/authorize` und `/api/oidc/token`; Methoden-Allowlist | native OIDC-Clients melden sich mit `redirect_uri=http://127.0.0.1:<port>` an; drei Wochen ohne Treffer auf einen echten Client |
 | `mesh.homelab.example` Dashboard und `/oauth2/` (NetBird) | ab 2026-11-16 eine Woche Detect, dann Block | eine falsche Sperre trennt alle hinter dieser Adresse vom Mesh |
 | NetBird API, gRPC, Relay | nie hinter der WAF | authentifizierter Maschinenverkehr |
-| `s3.aldrin.homelab.example` (S3, `/nix-cache/`), `s3-admin`, `doku` | nicht hinter der WAF | signierte oder binäre Bodies bzw. nur im Mesh; Bucket-Whitelist aus #307 |
-| `cloud.homelab.example` (OpenCloud) | eine Woche Detect, dann Block; `no-server-side-scripts` aus auf `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 aus für WebDAV-Methoden; PUT/PATCH-Bodies auf `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` ungeprüft | die Sync-Clients nutzen ownClouds Pfade und WebDAV; Uploads mit `proxy_request_buffering off` |
-| `tabs.homelab.example` (floccus) | eine Woche Detect, dann Block; CRS 911100 aus für WebDAV-Methoden | WebDAV-Client |
+| `s3.aldrin.homelab.example` (S3, `/nix-cache/`), `garage-ui`, `doku` | nicht hinter der WAF | signierte oder binäre Bodies bzw. nur im Mesh; Bucket-Whitelist aus #307 |
+| `cloud.homelab.example` (OpenCloud) | Block; `no-server-side-scripts` aus auf `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 aus für WebDAV-Methoden, PUT, PATCH und DELETE, CRS 942290 aus auf `/graph/`; POST/PUT/PATCH-Bodies auf `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` ungeprüft | die Sync-Clients nutzen ownClouds Pfade und WebDAV; Uploads mit `proxy_request_buffering off` |
+| `karakeep.homelab.example` (Proxy-Listener von Karakeep) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/v1/` | die REST-API (floccus, Apps) nutzt sie; sechs in einem Sync sperrten die Heimleitung (#544) |
 | `short.homelab.example`, `fotos.homelab.example`, `metrics.homelab.example` (nur die Pfade öffentlicher Dashboards) | Block | öffentlich, ohne Login, in den Detect-Daten nur Scanner |
 | ACME, MQTT 8883, Home-Assistant-App | nichts zu tun | DNS-01 / tls-alpn, reines TCP, und HA läuft über den NetBird-Proxy, nicht über diese Front Doors |
+
+## Große Requests
+
+Ein einziger AppSec-Runner bedient alle Namen eines Hosts und arbeitet die Requests nacheinander ab. Solange er beschäftigt ist, läuft jeder andere Request in den Timeout und geht ungeprüft durch (fail open) – bei allen Namen, ohne jede Anmeldung und auch in `detect`, weil der Out-of-Band-Durchlauf samt Alert erst nach der Antwort kommt. Auf aldrin am 2026-11-30 gesehen: Nach einem Upload von 1,3 MB lief die WAF etwa drei Minuten lang in Timeouts. Zwei Dinge kosten die Zeit:
+
+- Die CRS braucht Sekunden pro Megabyte. Einen Body ohne passenden Parser trennt sie außerdem an `&`, sodass aus Dateidaten Tausende „Argumente“ werden.
+- CrowdSec 1.7.8 kürzt die Liste der getroffenen Felder eines Alerts Eintrag für Eintrag und kodiert sie jedes Mal neu (`TruncateContext`); der Aufwand wächst mit dem Quadrat der Feldzahl.
+
+Gemessen am AppSec-Runner von 1.7.8 auf einem Apple M1 Pro mit CRS 3.3.4 (auf den Hosts läuft 4.x aus dem Hub; die zwei Kerne von aldrin sind langsamer): 1,36 MB Zufallsdaten kosteten 11 s in den Regeln und 21 s für den Alert, 1 MB Cookies 8 s und 101 s.
+
+| Schutz (`modules/waf.nix`) | Wirkung |
+| --- | --- |
+| `crsMaxBodySize` (32 KiB) | die Out-of-Band-Regeln lesen größere Bodies nicht; Request-Zeile und Header werden weiter bewertet, und die In-Band-Regeln sehen den Body weiterhin |
+| `alertMaxMatchedZones` (500) | trifft ein Request mehr Felder, entsteht kein Alert; er wird trotzdem abgewiesen (In-Band) bzw. zählt für eine Sperre. In den Regel-Metriken (`cs_appsec_rule_hits`) bleibt er sichtbar |
+| Traefik `maxHeaderBytes` 32 KiB (`hosts/grammi/traefik.nix`) | Header so groß, wie nginx sie standardmäßig annimmt, statt Traefiks 1 MB |
+
+Die In-Band-Regeln (Virtual Patching und generische Regeln) kosten weit weniger und wachsen nur linear, deshalb haben sie keine Body-Grenze unterhalb von AppSecs eigener von 10 MiB: Auf demselben Rechner mit den Hub-Regeln vom 2026-11-30 brauchten 1,36 MB höchstens 0,15 s und 10 MiB höchstens 1,7 s.
+
+Ein Body über 10 MiB wird anhand seiner ersten 10 MiB beurteilt (`SetBodySizeExceededAction("partial")`). AppSec lehnt ihn standardmäßig ab, womit im Modus `block` jeder größere Upload über nginx eine 403 bekam – Fotos und Videos auf `fotos`, Importe in Readeck; im VM-Test mit 11, 40 und 150 MiB gemessen. Traefiks Plugin kürzt selbst auf 10 MiB, dort wurde nichts abgelehnt. Der Preis: Was hinter 10 MiB Füllbytes steht, wird nicht gesehen.
+
+Was bleibt: Wer viele große Requests schickt, belegt den Runner weiterhin jeweils eine Weile (10 MB: ein bis zwei Sekunden), ebenso wer viele Requests knapp unter den Grenzen oben schickt.
 
 ## Heimanschluss
 
@@ -77,7 +102,7 @@ Wie lange „rechtzeitig“ ist: `services.waf.appsecTimeout` (500 ms, das `APPS
 | --- | --- |
 | `nixlab_waf_requests_total{vhost, result="refused"\|"unchecked"\|"passed"}` | nginx, pro vhost, in der Log-Phase gezählt (`127.0.0.1:9932/metrics`, von vmagent abgeholt) |
 | `nixlab_waf_appsec_duration_seconds` (Histogramm) | nginx, pro Host: wie lange der Bouncer auf AppSec wartete, Request-Body eingeschlossen; eine Zeitüberschreitung zählt mit ihrer vollen Wartezeit |
-| `traefik_router_requests_total{code="403"}` auf `dash`, `mesh-oauth2`, `mesh-dashboard` | Traefik auf grammi |
+| `traefik_router_requests_total{code="403"}` auf `metrics-public`, `mesh-oauth2`, `mesh-dashboard` | Traefik auf grammi |
 | `nixlab_waf_appsec_up` | Textfile-Writer `waf-appsec-up`, einmal pro Minute: AppSec antwortet auf seinem Port |
 | `nixlab_waf_appsec_probe_ok` | derselbe Writer: eine harmlose Anfrage mit dem Bouncer-Key bekam eine 200 |
 | `cs_appsec_reqs_total`, `cs_appsec_block_total`, `cs_appsec_rule_hits` | CrowdSec selbst |
@@ -93,7 +118,7 @@ Alarme (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (5 Minuten keine 
 | zummi | `auth.homelab.example` | Block (seit 2026-11-08) |
 | aldrin | `short.homelab.example`, `fotos.homelab.example` | Block (#4) |
 | ursalia | `inv.homelab.example` (Proxy-Listener von OpenInvento, vor den öffentlichen Fundseiten-Pfaden) | Block (#503) |
-| aldrin | `cloud.homelab.example`, `tabs.homelab.example` | Detect, dann Block |
+| aldrin | `cloud.homelab.example` | Block (seit 2026-11-30, #4) |
 | grammi | `metrics.homelab.example` (nur die Pfade öffentlicher Dashboards) | Block (#4) |
 | grammi | `mesh.homelab.example` (Dashboard, `/oauth2/`) | Detect, dann Block |
 
@@ -110,6 +135,6 @@ Ein Traefik-Plugin auf grammi schützt die Dienste anderer Hosts nicht: Traefik 
 5. Prüfen: `cscli bouncers list` zeigt den Bouncer mit frischem Abruf; `curl -I https://<name>/crowdsec-test-NtktlJHV4TfBSK3wvlhiOBnl` löst einen Test-Alert aus.
 6. Nach einer Woche ohne Fehlalarme: `mode = "detect"` entfernen.
 
-Test: `just test-vm waf` (`tests/waf.nix`) – bösartiger Request über nginx und Traefik blockiert, Ausnahmen gehen durch, Detect alarmiert nur, bei gestopptem CrowdSec fail open, und ein AppSec, das nie antwortet: Der Request wartet `appsecTimeout`, geht durch und zählt als unchecked.
+Test: `just test-vm waf` (`tests/waf.nix`) – bösartiger Request über nginx und Traefik blockiert, Ausnahmen gehen durch, Detect alarmiert nur, bei gestopptem CrowdSec fail open, und ein AppSec, das nie antwortet: Der Request wartet `appsecTimeout`, geht durch und zählt als unchecked; große Requests bekommen jenseits der Grenzen keine Out-of-Band-Prüfung des Bodys und keinen Alert (eine eigene Regel vertritt die CRS). Ein Body über 10 MiB wird nicht abgelehnt, und die In-Band-Regeln sehen seinen Anfang. Modus, Ausnahmen und Zähler folgen dem nginx-Server-Block, wie auch immer der Host-Header aussieht, über HTTP/1.1 und HTTP/2 (#788). Der Test fährt das Modul mit seinen eigenen Standards (Pakete, kein Metrik-Präfix) und einem eigenen Namensraum; bei der Auswertung prüft er, dass eine abgeschaltete eigene Regel weder Regeldatei noch Neustart-Auslöser noch In-Band-Glob hinterlässt.
 
 Quellen: Die nginx-Anbindung folgt CrowdSecs [`crowdsec_nginx.conf`](https://github.com/crowdsecurity/cs-nginx-bouncer/blob/067541cdfff4b650182d819e92c04a207aa2fbb5/nginx/crowdsec_nginx.conf) aus cs-nginx-bouncer v1.2.3 (MIT); die Lua-Bibliothek ist CrowdSecs [lua-cs-bouncer v1.0.19](https://github.com/crowdsecurity/lua-cs-bouncer/tree/ec94d512927cf70be865686e4eb928d128189633) (MIT); das Traefik-Plugin ist maxlerebourgs [crowdsec-bouncer-traefik-plugin v1.8.1](https://github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/tree/f9c85b1472d618e9188a025c9b2308d0b27e5321) (Apache-2.0).

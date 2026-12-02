@@ -41,7 +41,7 @@ Geräte außerhalb von NixOS (LuCI auf den OpenWrt-Geräten, Kameras, das Modem,
 `lab.vhosts.<name>` für die Form, die sich immer wiederholte: DNS-01-Zertifikat, `forceSSL`, Proxy auf einen Loopback-Port, Websockets, `allow`/`deny` nur fürs Mesh, Eintrag in Wartungsmodus und WAF.
 
 ```nix
-lab.vhosts."health.homelab.example" = {
+lab.vhosts."healthlog.homelab.example" = {
   port = 8000;          # location / -> http://127.0.0.1:8000
   websockets = true;
   meshOnly = true;      # allow lab.mesh (+ allow), deny all; Wildcard-Listen

@@ -207,9 +207,10 @@ let
           ];
           default = "switch";
           description = ''
-            Registration in modules/maintenance.nix: the maintenance switch
-            plus error pages, only the 502/504 page, or nothing. Mind that
-            module's allow/deny caveat for mesh-only vhosts on a public port.
+            Registration in maintenance mode (modules/maintenance-lab.nix):
+            the maintenance switch plus error pages, only the 502/504 page,
+            or nothing. Mind its allow/deny caveat (the maintenance-mode input's README)
+            for mesh-only vhosts on a public port.
           '';
         };
 
@@ -408,8 +409,8 @@ in
 
     # Only where the host imports those modules; a vhost asking for one that
     # is not there fails below.
-    (lib.optionalAttrs (options.services ? maintenance) {
-      services.maintenance.nginx = {
+    (lib.optionalAttrs (options.services ? maintenanceMode) {
+      services.maintenanceMode.nginx = {
         vhosts = namesWhere (v: v.maintenance == "switch");
         errorPagesOnly = namesWhere (v: v.maintenance == "errorPages");
       };
@@ -422,10 +423,10 @@ in
     {
       assertions = [
         {
-          assertion = options.services ? maintenance || namesWhere (v: v.maintenance != "none") == [ ];
+          assertion = options.services ? maintenanceMode || namesWhere (v: v.maintenance != "none") == [ ];
           message = "lab.vhosts: ${
             lib.concatStringsSep ", " (namesWhere (v: v.maintenance != "none"))
-          } want maintenance, but modules/maintenance.nix is not imported";
+          } want maintenance, but modules/maintenance-lab.nix is not imported";
         }
         {
           assertion = options.services ? waf || namesWhere (v: v.waf) == [ ];

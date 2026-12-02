@@ -1,7 +1,7 @@
-/* The lab map (reference/lab-map.md, docs/gen-lab-map.py, lab-map.js):
+/* The lab map (the page gen-lab-map.py filled in, lab-map.js):
    sites as labelled panels, hosts as cards inside, services as chips, and
    an SVG layer for the relations of the selection. Only the site loads
-   this sheet; the PDF gets a plain version from doc.css.
+   this sheet; a PDF of the page shows the plain HTML.
 
    Colours are tokens on the figure, light here and dark under the theme's
    slate scheme, so the copy in the lightbox follows the page. */

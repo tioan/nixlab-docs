@@ -1,40 +1,19 @@
-# Networking baseline every host in this lab shares. The host-specific part -
-# which interface, which addresses, which routes - stays in each host's own
-# configuration.nix under networking.ifstate.settings; only the shape of the
-# setup lives here, so a new machine inherits it by importing this module.
+# Networking baseline the rented VMs share (profiles/public-vm.nix): DNS
+# over TLS. The host-specific part - which interface, which addresses, which
+# gateways - is each host's nixlab.networking.interfaces, configured by
+# systemd-networkd (modules/host-network.nix; ifstate until #664).
 let
   inherit (import ../resolvers.nix) ffmuc;
 in
 {
-  # ifstate rather than the NixOS defaults or systemd-networkd: these are
-  # rented VMs with static addressing handed out by the provider, often with
-  # unusual routing (/32 addresses, onlink gateways, link-local v6 next-hops),
-  # which ifstate expresses directly.
-  #
-  # Careful when adding a host: ifstate reconciles the *entire* link and
-  # routing state and removes whatever the config does not declare. Anything
-  # another daemon installs behind its back gets torn down on every
-  # activation - see modules/netbird.nix for the ignore rules that keep it
-  # off NetBird's interface, routes and policy rules.
-  networking.ifstate.enable = true;
-  networking.useDHCP = false;
-
-  # ifstate is the single source of truth for routing (see the comment
-  # above), but the kernel's own IPv6 stack is a second, uncontrolled path to
-  # the same routing table: with forwarding off, accept_ra defaults to 1, so
-  # any router advertisement the provider's network still emits makes the
-  # kernel try to install its own default route alongside the static one
-  # ifstate already configured - racing/duplicating it. Seen on zummi as a
-  # kernel log line ("ICMPv6: RA: ndisc_router_discovery failed to add
-  # default route") the moment the provider's RA collided with the static
-  # ::/0 via fe80::1 route. Disabling RA/autoconf here removes that second
-  # path entirely, consistent with routing being fully static everywhere.
-  boot.kernel.sysctl = {
-    "net.ipv6.conf.all.accept_ra" = 0;
-    "net.ipv6.conf.default.accept_ra" = 0;
-    "net.ipv6.conf.all.autoconf" = 0;
-    "net.ipv6.conf.default.autoconf" = 0;
-  };
+  # No router advertisements in the kernel: modules/networkd.nix
+  # (kernelRouterAdvertisements, off on every networkd host since #664
+  # stage 5). Routing on these hosts is static; networkd installs the
+  # default routes, and the kernel's accept_ra stays 0 on every link, also
+  # the ones networkd leaves to other daemons (nb-mesh, aldrin's ve-gw-remote).
+  # Seen on zummi before (under ifstate): the provider's RAs collided with
+  # the static ::/0 via fe80::1 (kernel log "ICMPv6: RA:
+  # ndisc_router_discovery failed to add default route").
 
   # DNS resolution goes through systemd-resolved, encrypted with DNS-over-TLS
   # to Freifunk München. DoT rather than DoH because resolved speaks it

@@ -1,6 +1,6 @@
 # Maintenance mode
 
-A service can be closed for maintenance without stopping it: whoever opens it gets a page with status 503, the reason and `Retry-After`; the service itself keeps running and stays reachable for tests. The same page appears with 502 or 504 when the service does not answer – during a `switch`, say. Module: `modules/maintenance.nix`.
+A service can be closed for maintenance without stopping it: whoever opens it gets a page with status 503, the reason and `Retry-After`; the service itself keeps running and stays reachable for tests. The same page appears with 502 or 504 when the service does not answer – during a `switch`, say. Module: the flake input [nixos-maintenance-mode](https://github.com/tioan/nixos-maintenance-mode) (the machinery), the lab's settings in `modules/maintenance-lab.nix`.
 
 ## How it works { #how-it-works }
 
@@ -104,7 +104,7 @@ Which names have a maintenance switch:
 | ursalia | `dokumente` (443 and the proxy listener 8092) | nginx |
 | grammi | every name in `hosts/grammi/proxy-services.json` | Traefik `:8090` |
 
-Side effects: `s3.aldrin` in maintenance means every host's nightly restic backup fails; `auth` in maintenance means nobody can log in anew through Pocket ID. `s3-admin` (garage-ui) only has the error pages: its 443 is open publicly, and the maintenance check would run before its mesh-only `allow`/`deny`.
+Side effects: `s3.aldrin` in maintenance means every host's nightly restic backup fails; `auth` in maintenance means nobody can log in anew through Pocket ID. `garage-ui` only has the error pages: its 443 is open publicly, and the maintenance check would run before its mesh-only `allow`/`deny`.
 
 ## Seeing the service anyway { #bypass }
 
@@ -164,6 +164,6 @@ Traefik also replaces the service's responses with its `errors` middleware, henc
 
 ## Adding a service { #new-service }
 
-- **nginx**: a vhost in `lab.vhosts` is in automatically (`maintenance = "errorPages"` or `"none"` to change that, [web baseline](../explanation/web-baseline.md)). Any other: add it (attribute name) to the host's `services.maintenance.nginx.vhosts`, or to `nginx.errorPagesOnly` for the error pages only. Not for vhosts with `allow`/`deny` whose port refused clients can reach too – the maintenance check runs before `allow`/`deny`.
+- **nginx**: a vhost in `lab.vhosts` is in automatically (`maintenance = "errorPages"` or `"none"` to change that, [web baseline](../explanation/web-baseline.md)). Any other: add it (attribute name) to the host's `services.maintenanceMode.nginx.vhosts`, or to `nginx.errorPagesOnly` for the error pages only. Not for vhosts with `allow`/`deny` whose port refused clients can reach too – the maintenance check runs before `allow`/`deny`.
 - **grammi**: every entry in `hosts/grammi/proxy-services.json` is in automatically.
-- **New host**: import `./modules/maintenance.nix` in `flake.nix`, set `services.maintenance.enable = true`, add the host to `.sops.yaml` (`maintenance`) and to `just maintenance-token`, and create the token anew.
+- **New host**: give it the `services` profile (`profiles/services.nix`, imports `modules/maintenance-lab.nix`), set `services.maintenanceMode.enable = true`, add the host to `.sops.yaml` (`maintenance`) and to `just maintenance-token`, and create the token anew.

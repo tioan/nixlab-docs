@@ -4,8 +4,8 @@
 # own - the host's never reach it. Only net.* keys, so it works inside a
 # container, where the rest of /proc/sys is read-only.
 #
-# Nothing here learns its routes from redirects: routing is static
-# (ifstate, modules/networking.nix) or NetBird's. Accepting them only lets
+# Nothing here learns its routes from redirects: routing is static or from
+# DHCP/RA (systemd-networkd, modules/networkd.nix) or NetBird's. Accepting them only lets
 # whoever shares a link rewrite a route; sending them tells the other side
 # of a tunnel about this host's routing, and on the forwarding hosts
 # (exit nodes, routing peers, gw-remote) every client sits behind a WireGuard

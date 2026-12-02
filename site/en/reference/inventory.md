@@ -7,10 +7,11 @@ What it holds today is drawn on the [lab map](lab-map.md): every host and every 
 | File | Role |
 | --- | --- |
 | `inventory.json` | The data. JSON, so Nix (`builtins.fromJSON`) and OpenTofu (`jsondecode`) can both read it without help. |
-| `inventory.nix` | Format (`spec`), validation, derived view, JSON Schema generator. Exposed as `lib.inventory` in `flake.nix`. |
+| [`lib/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/inventory.nix) of [nixos-homelab-inventory](https://github.com/tioan/nixos-homelab-inventory) | Format (`spec`), validation, derived view, JSON Schema generator (`mkInventory`, the flake input `homelab-inventory`). |
+| `lib/inventory-lab.nix` | The lab's part: mesh domain, the OpenWrt hosts, the fields `dnsGroup` and `web`, the gruffi uplink rule and the web rules. With it, `flake.nix` exposes `lib.inventory`. |
 | `inventory.schema.json` | JSON Schema for the editor (completion, hover help, inline errors). Generated, never edited. |
-| `tests/inventory.nix` | Tests for the validator: a complete example inventory and one case per rule. |
-| `software.nix` | What the services run, read from the host configurations (`lib.software`, `just services`). |
+| [`tests/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/tests/inventory.nix) of the input, `tests/inventory-lab.nix` | Tests for the validator: a complete example inventory and one case per rule; the lab's fields and rules on the same base. |
+| [`lib/software.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/software.nix) of the input | What the services run, read from the host configurations (`lib.software`, `just services`). |
 | `flake.nix` | `lib.inventory`, the checks, and `programs.ssh.knownHosts` for every host (NixOS and nix-darwin). |
 
 Rule of thumb for what goes in: **only what cannot be derived from a config.** OS, architecture, CPU/RAM, mesh address and exporters stay out; `topology.nix` reads those from `nixosConfigurations`. A service's version, license and language are read from its package, not written down. What a service *needs* and where its data *should* go is intent, not config – that is in here (`dependsOn`, `backup`). Every relation is stored in **one direction only**; the reverse is derived, so the two cannot disagree.
@@ -76,6 +77,25 @@ All fields with type, default and meaning: [Inventory schema → hosts](inventor
 **Web interface.** `web` records how an unmanaged device's own web interface stands against the web baseline the NixOS hosts follow (`modules/web-baseline.nix`): `redirect` – port 80 only redirects to https, probed from ursalia like the lab's own port 80 (`modules/public-probes-targets.nix`, unless `availability` is `intermittent`); `plain` – pages over plain HTTP, an accepted gap whose reason goes into `gap`; `none` – no web interface. Without a `web` entry a device counts as `none`. `gap` also holds what a redirecting device still lacks, such as headers or a trusted certificate.
 
 Whether a host is virtual follows from `kind` (`vm`, `container`) – not from `runsOn`. A rented VM is a `vm` without `runsOn`: the provider's hypervisor is not in the inventory.
+
+#### Operating system { #os-family }
+
+`osFamily` says what a host runs, without the version: a family stays true after the next upgrade, a version in the inventory goes stale unnoticed. The field narrows down which hosts a vulnerability or an update can affect; what exactly is installed (OpenSSH or Dropbear, which libc) it does not say.
+
+| Value | For |
+| --- | --- |
+| `nixos`, `macos` | For flake configurations read from `nixosConfigurations` or `darwinConfigurations`, not to be entered there; by hand only outside the flake (a NixOS container, a Mac managed by someone else) |
+| `ios`, `ipados`, `watchos`, `tvos`, `android` | Mobile devices and Apple TV |
+| `openwrt` | OpenWrt |
+| `glinet` | GL.iNet's firmware: based on OpenWrt, but it comes from the vendor. To find "everything based on OpenWrt", query both values |
+| `haos`, `proxmox` | Home Assistant OS, Proxmox VE |
+| `esphome`, `wled`, `awtrix`, `openepaperlink` | Open firmware on small devices |
+| `vendor` | The manufacturer's firmware, nothing more to say; which one follows from `vendor` and `model` |
+
+Outside the flake the field stays out until it is known: the host is then listed in `pending`. Two places check values kept by hand, so that a reflashed device shows up:
+
+- **In the repository** (`just inventory-test`, no network): every host with an `openwrt/<id>/uci.nix` must be `openwrt`.
+- **On the device** (`just inventory-collect`): for devices with `openwrt`, `glinet`, `haos`, `proxmox`, `nixos` or no value yet it logs in over SSH – through the entry in `~/.ssh/config`, else as root at the fixed address – and reads `/etc/os-release`; `/etc/glversion` means `glinet`, `/etc/pve` means `proxmox`. A missing value is filled in, a differing one printed (taken with `--force`). Without a login or with an unknown `ID` the value stays unchecked; for `openwrt/<id>/` only the repository check holds then. Home Assistant's SSH access lands in a container, so `haos` can mostly not be confirmed this way.
 
 ### networks
 
@@ -175,7 +195,7 @@ Names per key: the host's id, for managed hosts `<host>.peer.homelab.example` (t
     - host keys via `ssh-keyscan` (only the ed25519 one when there is one);
     - per interface name, MAC, `ethernet`/`wifi` and link-local – `eui64` when the address matches the MAC, otherwise the address itself. On Linux every interface with a device behind it (hardware or virtio; no `lo`, mesh, tunnels, bridges, veths), on macOS the hardware ports without Thunderbolt;
     - for hardware that is not virtual: `vendor`, `model`, `productId`, `serial`. On Linux from `/sys/class/dmi/id` (Lenovo: model from `product_version`, machine type from `product_name`; everybody else: model from `product_name`), on macOS from `system_profiler` (model as "Mac mini (M4, 16 GB)", the model identifier as `productId`). Placeholders like "To be filled by O.E.M." are dropped.
-- **Unmanaged devices**: only host keys, at their first fixed IPv4 address – enter `network`/`ipv4` first.
+- **Unmanaged devices**: host keys, at their first fixed IPv4 address – enter `network`/`ipv4` first; for devices with a Linux shell also `osFamily` (see [hosts](#hosts) above).
 
 | Call | Effect |
 | --- | --- |
@@ -234,7 +254,7 @@ Not checked: whether a Tang server actually runs Tang. That lives in its config,
 - references point at an existing entry of the right section
 
 ```
-hosts.vps.critcality: unknown field (known: availability, contracts, criticality, inside, interfaces, kind, managed, manages, model, note, owner, power, productId, runsOn, serial, site, sshHostKeys, unlock, vendor, web)
+hosts.vps.critcality: unknown field (known: availability, contracts, criticality, inside, interfaces, kind, managed, manages, model, note, osFamily, owner, power, productId, runsOn, serial, site, sshHostKeys, unlock, vendor, web)
 hosts.nas.interfaces.eno1.mac: "52-54-00-12-34-56" is not a lower-case MAC address like aa:bb:cc:dd:ee:ff
 hosts.app.runsOn: "pve2" is not in hosts
 uplinks.fiber-home.asn: expected a whole number, got "AS64496"
@@ -250,6 +270,7 @@ uplinks.fiber-home.asn: expected a whole number, got "AS64496"
 - `unlock`: at least a method or a fallback; `threshold` ≤ number of methods; `tang` exactly when `nbde`
 - `web` only on unmanaged devices; `web.gap` required with `http: plain`
 - `managed` agrees with `flake.nix`: every `nixosConfigurations`/`darwinConfigurations` entry is in here as managed, and every managed entry has a configuration
+- `osFamily` is not set by hand on a flake configuration; a host with `openwrt/<id>/uci.nix` is `openwrt`
 - hardware: `vendor`/`productId`/`serial` not on `vm`/`container`; no serial twice
 - SSH keys: key data matches the type, no key on two devices
 - interfaces: network at the host's site; `ipv4` needs a network, `address` according to the mode, inside the prefix, not network/broadcast, static outside the pool, unique per network; `reserved` needs `mac` and a `dhcpServer`; MAC unique and not multicast; a locally administered MAC only with `macLocal` (a provider's VM, a device with a fixed local MAC), `macLocal` only on such a MAC, private Wi-Fi addresses do not belong in the inventory; `eui64` needs a MAC and no private Wi-Fi MAC; `speed`/`connector`/`module` only on ethernet, `wifiStandard` only on wifi; `speed` within connector and standard; `module` only in a cage, `kind` matching the standard, no standard on a DAC/AOC
@@ -283,7 +304,7 @@ hosts.nas.unlock: never unlocks unattended - none of its Tang servers (vps) come
 hosts.cuckoosegg: host key gives age1z9rt…, .sops.yaml has age1z8uz… - host key changed without sops updatekeys, or a wrong key in inventory.json
 ```
 
-The schema in `inventory.schema.json` only covers stage 1 (without references) and is there for the editor; the validation in `inventory.nix` is what counts.
+The schema in `inventory.schema.json` only covers stage 1 (without references) and is there for the editor; the validation (`mkInventory`) is what counts.
 
 ## Derived view
 
@@ -294,9 +315,9 @@ The schema in `inventory.schema.json` only covers stage 1 (without references) a
 | `owners.<id>` | `hosts` – the hosts it administers |
 | `uplinks.<id>` | `sites` – the sites on this line |
 | `sites.<id>` | `hosts` – everything there, inherited sites included |
-| `hosts.<id>` | `site` (effective, inherited along `runsOn`/`inside`), `virtual`, `uplinks` (of its site, primary first), `guests`, `contains`, `powers`, `managedBy`, `tangClients`, `upstream` (transitive, nearest first), `unattendedBoot`, `services` (running on it) |
+| `hosts.<id>` | `site` (effective, inherited along `runsOn`/`inside`), `osFamily` (from the flake for its configurations), `virtual`, `uplinks` (of its site, primary first), `guests`, `contains`, `powers`, `managedBy`, `tangClients`, `upstream` (transitive, nearest first), `unattendedBoot`, `services` (running on it) |
 | `hosts.<id>.interfaces.<name>` | `name`, `vlan` (from its network), `ipv6LinkLocal` (computed for `eui64`, as given for a fixed address, otherwise `null`); in a network with `ipv6SubnetId` at a site with `ipv6Ula`: `ipv6Assign`, `ipv6Iid`, `ipv6UlaAddress` – the interface id the host keeps in the ULA and the delegated prefix alike: `eui64` (from the MAC) with `linkLocal = "eui64"`, `dhcpv6` (`::<last IPv4 octet>`) for a reserved lease with any other `linkLocal`, otherwise `null` (nixlab#221) |
-| `pending` | every placeholder MAC still to replace, every contract without `cost`; `just inventory-test` prints the list |
+| `pending` | every placeholder MAC still to replace, every contract without `cost`, every host outside the flake without `osFamily`; `just inventory-test` prints the list |
 | `gaps` | allowed, but worth a look: `stateful` services without an off-host backup, contracts nothing refers to; printed by `just inventory-test` |
 | `services.<id>` | `external` (has a `provider`), `sites` (of its hosts), `requires` (`dependsOn` + `via`), `upstream` (transitive over `requires`, nearest first), `upstreamHosts` (its hosts, those of its upstream, and what all of them run on / sit in / draw power from – the input for alert dependencies), `neededBy`, `usedBy`, `backup[].offsite`, `offsiteBackup` |
 | `providers.<id>` | `services`, `contracts`, `sites`, `uplinks`, `affects` (what stops with it: services on hosts at a site it runs or behind lines that are all its, and everything that hard-depends on those or on its own services), `degrades` (services that only `use` them or what needs them), `monthly` (per currency) |
@@ -328,7 +349,7 @@ If the inventory is invalid, `inventory` throws with **all** errors at once; `li
 
 ## Examples
 
-The examples are the test inventory from `tests/inventory.nix`, written as JSON. It covers every field and relation.
+The examples are the test inventory from the input's `tests/inventory.nix`, written as JSON. It covers every field and relation.
 
 **Rented VM** – virtual, the provider's hypervisor is not in the inventory:
 
@@ -443,7 +464,7 @@ locals {
 
 ## Tests
 
-`tests/inventory.nix` holds a complete, fictional inventory (the examples above) and 98 cases. Each case changes exactly one thing and states the expected errors – exact wording and order – or, for valid variants, values of the derived view. A case also fails if a broken inventory does not make `.inventory` throw.
+The input's `tests/inventory.nix` holds a complete, fictional inventory (the examples above) and one case per rule; `tests/inventory-lab.nix` adds the lab's own. Each case changes exactly one thing and states the expected errors – exact wording and order – or, for valid variants, values of the derived view. A case also fails if a broken inventory does not make `.inventory` throw.
 
 | Group | Covers |
 | --- | --- |
@@ -452,6 +473,7 @@ locals {
 | structure | Unknown/missing top-level key, typo in a field, enum, required field, type, minimum, dangling and wrong-section references, invalid id, duplicates |
 | rules | `runsOn` on non-virtual and on a wrong kind, `runsOn` + `inside`, `manages` outside a KVM and on itself, self reference, cycle, missing/non-inheritable/contradicting `site`, site without uplink, unused entries, inventory ≠ flake |
 | unlock | No way to unlock, `threshold` too high or without methods, `nbde` without `tang` and the reverse, own Tang server, Tang loop, Tang server waiting for a human |
+| operating system | Value with a version, by hand on a flake configuration, not known yet (`pending`); value read from the flake |
 | hardware | `vendor`/`serial` on a VM, `model` on a VM allowed, serial twice; derived hardware fields and defaults |
 | SSH keys | Wrong format, with comment, key data of another type, same key on two hosts; derived known_hosts entries and file |
 | interfaces | MAC format, interface name, link-local value, MAC twice, multicast MAC, `eui64` from a private Wi-Fi MAC and without MAC, network at another site, `ipv4` without network, address per mode, reserved without MAC or DHCP server, address outside/broadcast/in pool/without prefix/twice; derived link-local (EUI-64 of a QEMU MAC, fixed, random) and VLAN |
@@ -471,11 +493,11 @@ builds `checks.<system>.inventory` (the real file is valid), `inventory-tests` (
 
 | What | Steps |
 | --- | --- |
-| New host / device | Add an entry to `inventory.json` (for a flake host `"managed": true` – otherwise `nix flake check` fails anyway), `just inventory-collect`, `network`/`ipv4` by hand, `just inventory-test` |
+| New host / device | Add an entry to `inventory.json` (for a flake host `"managed": true` – otherwise `nix flake check` fails anyway; otherwise `osFamily`), `just inventory-collect`, `network`/`ipv4` by hand, `just inventory-test` |
 | Host key changed (reinstall) | `just inventory-collect --force <host>`, `.sops.yaml` + `sops updatekeys` (see [Rotate keys](../how-to/key-rotation.md)), deploy, `just known-hosts` |
 | New DHCP reservation | Interface with `mac`, `network`, `ipv4.mode: reserved` + `address`; the list for the router: `networks.<id>.reservations` in `just inventory` |
 | Fill in a line's details | Fields in `uplinks.<id>`, nothing else to do |
 | New service | Entry in `services` with `hosts` (and `package` on a managed host) or `provider`, `endpoints`, `dependsOn`/`uses`, `data`, `backup`; `just inventory-test` – a missing off-host backup shows up under "worth a look" |
 | New contract | Entry in `contracts`, the id into `contracts` of the host, line or service it pays for; customer/contract number into `inventory.secrets.yaml` (`sops inventory.secrets.yaml`) |
-| New field or kind | `spec` in `inventory.nix`, then `just inventory-schema` and `just inventory-diagram`, a test case in `tests/inventory.nix`, this page (de/en); `docs/inventory-example.json` if the [schema page](inventory-schema.md)'s example should show it |
+| New field or kind | A lab-only field: `extraSpec` in `lib/inventory-lab.nix`, a case in `tests/inventory-lab.nix`. A general one: in [nixos-homelab-inventory](https://github.com/tioan/nixos-homelab-inventory) (`lib/inventory.nix`, a test case, `examples/inventory.json` if the [schema page](inventory-schema.md)'s example should show it), a new tag, `just bump homelab-inventory`. Then `just inventory-schema` and `just inventory-diagram`, this page (de/en) |
 | Look at it | `just inventory` |

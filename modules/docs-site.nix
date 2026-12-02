@@ -244,7 +244,7 @@ in
 
     # The login listener's key stays out of the world-readable store: a map
     # rendered by sops-nix at activation, included at runtime (as in
-    # modules/maintenance.nix).
+    # modules/maintenance-lab.nix).
     sops.secrets.${cfg.login.secret} = lib.mkIf (cfg.login.port != null) { };
     sops.templates."nginx-docs-login.conf" = lib.mkIf (cfg.login.port != null) {
       owner = "nginx";

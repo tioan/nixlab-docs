@@ -22,8 +22,8 @@ Welche Datei für welche Änderung zuständig ist, wie oft das vorkommt und was 
 | Topologie (neuer Host, Exporter, vHost) | `topology.nix` erzeugt sie | bei Bedarf | `just topology`, committen |
 | Maschinendaten: Art, Hardware, Site, Uplink, Strom, Entsperren, Netze, Interfaces, Host-Keys | `inventory.json` | mit jedem neuen Gerät | `just inventory-collect`, `just inventory-test` ([Inventar](inventory.md)) |
 | Eine App oder ein CLI-Tool auf der Workstation | `hosts/gusto/configuration.nix` (Cask) oder `hosts/gusto/home.nix` (CLI) | bei Bedarf | `just mac-diff`, `just mac-switch` |
-| Homebrew-Richtlinie der Macs | `modules/darwin/homebrew.nix` | selten | `just mac-switch` auf jedem Mac mit Homebrew |
+| Homebrew-Richtlinie der Macs | [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps) (Input `darwin-apps`, `just bump darwin-apps <tag>`), eingeschaltet in `modules/darwin/apps-lab.nix` | selten | `just mac-switch` auf jedem Mac mit Homebrew |
 | Versionen der Casks | `flake.lock` (Homebrew-Inputs) | von Hand | `just mac-upgrade`, committen |
-| Inventar-Format (Felder, Gerätearten) | `spec` in `inventory.nix` | selten | `just inventory-schema`, Testfall, Doku |
+| Inventar-Format (Felder, Gerätearten) | `extraSpec` in `lib/inventory-lab.nix` oder der Input `homelab-inventory` | selten | `just inventory-schema`, Testfall, Doku |
 | Secrets eines Hosts | `hosts/<host>/secrets.yaml` | selten | [Secrets eintragen](../how-to/secrets.md) |
 | Diese Dokumentation | `docs/site/{de,en}/` | mit jeder Änderung | `just docs` |

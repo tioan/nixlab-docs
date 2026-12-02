@@ -11,7 +11,7 @@ On every host CrowdSec reads the nginx and Traefik access logs and bans addresse
 | Traefik: CrowdSec plugin (`pkgs/crowdsec-traefik-plugin.nix`) | grammi: middleware `waf` on the routers that list it, loaded as a local plugin |
 | Firewall bouncer | enforces bans in nftables as before, on every port |
 
-`modules/waf.nix` holds no lab values; the host says which names go through it and how. `modules/waf-lab.nix` adds the lab's part: the bouncer key from `hosts/<host>/waf.yaml` (sops) and the metric for "AppSec answers".
+`modules/waf.nix` holds no lab values; the host says which names go through it and how. Its neutral defaults: the own rules under the namespace `local` (`ruleNamespace`), each switchable (`ownRules.noServerSideScripts.enable`, `ownRules.foreignStackProbing.enable`), metric names without prefix (`metricPrefix`), and the two packages built from `pkgs/` next to it. `modules/waf-lab.nix` adds the lab's part: namespace `homelab` and prefix `nixlab_` (so rule names, exclusions, alerts and dashboards stay as they were), the packages through the flake's overlay (reachable by `hotfix`), the bouncer key from `hosts/<host>/waf.yaml` (sops) and the metric for "AppSec answers". Prepared for a public flake in #327 (item 9).
 
 ## Rules
 
@@ -35,6 +35,10 @@ The IP is banned once two *different* in-band rules hit within 60 s (`crowdsecur
 
 The log-based HTTP scenarios from `modules/crowdsec.nix` do not depend on the mode.
 
+Which name a request counts as: on nginx the server block that serves it (its `server_name`), for the mode, the exceptions and the counters alike. nginx picks that block ignoring case, a trailing dot and the port, and keeps the TLS server name's block for a Host it does not know (an IP, a made-up name); the module hands AppSec that block's name rather than the Host header as sent. Until #788 AppSec compared the raw header, so such requests to a name in `detect` were judged in the host's default mode – `block` on aldrin – and their 403s counted under the detect name (#4). On Traefik a router only matches its own names, so the question does not arise.
+
+Neither WAF matches nor log scenarios ban the lab's own addresses, the mesh ranges or loopback (parser whitelist `homelab/lab-hosts` in `modules/crowdsec.nix`). Loopback matters because the firewall bouncer drops by source address on `lo` too: a ban on `127.0.0.1` would cut the host's services off from each other.
+
 ## Exceptions
 
 All per name, under `services.waf.hosts."<name>"`:
@@ -48,11 +52,32 @@ All per name, under `services.waf.hosts."<name>"`:
 | `auth.homelab.example` (Pocket ID) | block; CRS 931100 off on `/authorize` and `/api/oidc/token`; method allowlist | native OIDC clients log in with `redirect_uri=http://127.0.0.1:<port>`; three weeks without a hit on a real client |
 | `mesh.homelab.example` dashboard and `/oauth2/` (NetBird) | detect for a week from 2026-11-16, then block | a wrong ban cuts everyone behind that address off the mesh |
 | NetBird API, gRPC, relay | never behind the WAF | authenticated machine traffic |
-| `s3.aldrin.homelab.example` (S3, `/nix-cache/`), `s3-admin`, `doku` | not behind the WAF | signed or binary bodies, or mesh only; bucket whitelist from #307 |
-| `cloud.homelab.example` (OpenCloud) | detect for a week, then block; `no-server-side-scripts` off on `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 off for WebDAV methods; PUT/PATCH bodies on `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` not inspected | the sync clients use ownCloud's paths and WebDAV; uploads with `proxy_request_buffering off` |
-| `tabs.homelab.example` (floccus) | detect for a week, then block; CRS 911100 off for WebDAV methods | WebDAV client |
+| `s3.aldrin.homelab.example` (S3, `/nix-cache/`), `garage-ui`, `doku` | not behind the WAF | signed or binary bodies, or mesh only; bucket whitelist from #307 |
+| `cloud.homelab.example` (OpenCloud) | block; `no-server-side-scripts` off on `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 off for WebDAV methods, PUT, PATCH and DELETE, CRS 942290 off on `/graph/`; POST/PUT/PATCH bodies on `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` not inspected | the sync clients use ownCloud's paths and WebDAV; uploads with `proxy_request_buffering off` |
+| `karakeep.homelab.example` (Karakeep's proxy listener) | block; CRS 911100 off for PUT, PATCH and DELETE under `/api/v1/` | the REST API (floccus, apps) uses them; six in one sync banned the home line (#544) |
 | `short.homelab.example`, `fotos.homelab.example`, `metrics.homelab.example` (public dashboard paths only) | block | public, no login, only scanners in the detect data |
 | ACME, MQTT 8883, Home Assistant app | nothing to do | DNS-01 / tls-alpn, plain TCP, and HA goes through the NetBird proxy, not through these front doors |
+
+## Large requests
+
+One AppSec runner serves all names of a host, and it works through requests one by one. While it is busy, every other request times out and passes unchecked (fail open) – for all names, without any login, and in `detect` too, because the out-of-band pass and its alert come after the answer. Seen on aldrin on 2026-11-30: a 1.3 MB upload left the WAF timing out for about three minutes. Two things cost the time:
+
+- The CRS takes seconds per megabyte. It also splits a body it has no parser for at `&`, so file data turns into thousands of "arguments".
+- CrowdSec 1.7.8 shortens an alert's list of matched fields one entry at a time and re-encodes it after each (`TruncateContext`), so the cost grows with the square of the number of fields.
+
+Measured on the AppSec runner of 1.7.8 on an Apple M1 Pro with CRS 3.3.4 (hosts run the hub's 4.x; aldrin's two cores are slower): 1.36 MB of random data took 11 s in the rules and 21 s for the alert; 1 MB of cookies 8 s and 101 s.
+
+| Guard (`modules/waf.nix`) | Effect |
+| --- | --- |
+| `crsMaxBodySize` (32 KiB) | the out-of-band rules do not read a larger body; request line and headers are still judged, and the in-band rules still see the body |
+| `alertMaxMatchedZones` (500) | a request matching more fields than this raises no alert; it is still refused (in band) or counted towards a ban. The rule metrics (`cs_appsec_rule_hits`) still show it |
+| Traefik `maxHeaderBytes` 32 KiB (`hosts/grammi/traefik.nix`) | headers as large as nginx takes them by default, not Traefik's 1 MB |
+
+The in-band rules (virtual patching and generic rules) cost far less and grow only linearly, so they have no body limit below AppSec's own of 10 MiB: on the same machine with the hub's rules of 2026-11-30, 1.36 MB took at most 0.15 s and 10 MiB at most 1.7 s.
+
+A body over 10 MiB is judged by its first 10 MiB (`SetBodySizeExceededAction("partial")`). AppSec's default refuses it instead, which in `block` answered every larger upload through nginx with a 403 – photos and videos on `fotos`, imports on Readeck; measured in the VM test with 11, 40 and 150 MiB. Traefik's plugin cuts what it sends at 10 MiB itself, so nothing was refused there. The price: what sits behind 10 MiB of padding is not seen.
+
+What remains: a client sending many large requests still occupies the runner for a while each (10 MB: one to two seconds), and a client sending many requests just under the limits above does too.
 
 ## Home line
 
@@ -77,7 +102,7 @@ How long "in time" is: `services.waf.appsecTimeout` (500 ms, the bouncer's `APPS
 | --- | --- |
 | `nixlab_waf_requests_total{vhost, result="refused"\|"unchecked"\|"passed"}` | nginx, per vhost, counted in the log phase (`127.0.0.1:9932/metrics`, scraped by vmagent) |
 | `nixlab_waf_appsec_duration_seconds` (histogram) | nginx, per host: how long the bouncer waited for AppSec, request body included; a timeout counts with its full wait |
-| `traefik_router_requests_total{code="403"}` on `dash`, `mesh-oauth2`, `mesh-dashboard` | Traefik on grammi |
+| `traefik_router_requests_total{code="403"}` on `metrics-public`, `mesh-oauth2`, `mesh-dashboard` | Traefik on grammi |
 | `nixlab_waf_appsec_up` | textfile writer `waf-appsec-up`, once a minute: AppSec answers on its port |
 | `nixlab_waf_appsec_probe_ok` | same writer: a harmless request with the bouncer key got a 200 |
 | `cs_appsec_reqs_total`, `cs_appsec_block_total`, `cs_appsec_rule_hits` | CrowdSec itself |
@@ -93,7 +118,7 @@ Alerts (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (no answer for 5 
 | zummi | `auth.homelab.example` | block (since 2026-11-08) |
 | aldrin | `short.homelab.example`, `fotos.homelab.example` | block (#4) |
 | ursalia | `inv.homelab.example` (OpenInvento's proxy listener, before its public lost-and-found paths) | block (#503) |
-| aldrin | `cloud.homelab.example`, `tabs.homelab.example` | detect, then block |
+| aldrin | `cloud.homelab.example` | block (since 2026-11-30, #4) |
 | grammi | `metrics.homelab.example` (public dashboard paths only) | block (#4) |
 | grammi | `mesh.homelab.example` (dashboard, `/oauth2/`) | detect, then block |
 
@@ -110,6 +135,6 @@ A Traefik plugin on grammi does not protect the services of other hosts: Traefik
 5. Check: `cscli bouncers list` shows the bouncer with a recent pull; `curl -I https://<name>/crowdsec-test-NtktlJHV4TfBSK3wvlhiOBnl` raises a test alert.
 6. After a week without false positives: drop the `mode = "detect"`.
 
-Test: `just test-vm waf` (`tests/waf.nix`) – known-bad request blocked through nginx and Traefik, exceptions pass, detect only alerts, fail open with CrowdSec stopped, and an AppSec that never answers: the request waits `appsecTimeout`, passes and counts as unchecked.
+Test: `just test-vm waf` (`tests/waf.nix`) – known-bad request blocked through nginx and Traefik, exceptions pass, detect only alerts, fail open with CrowdSec stopped, and an AppSec that never answers: the request waits `appsecTimeout`, passes and counts as unchecked; large requests get no out-of-band body inspection and no alert past the limits (a local rule stands in for the CRS). A body over 10 MiB is not refused, and the in-band rules see its start. Mode, exceptions and counters follow the nginx server block whatever the Host header looks like, over HTTP/1.1 and HTTP/2 (#788). The test runs the module with its own defaults (packages, no metric prefix) and a namespace of its own; at evaluation it checks that a switched-off own rule leaves no rule file, restart trigger or in-band glob behind.
 
 Sources: the nginx wiring follows CrowdSec's [`crowdsec_nginx.conf`](https://github.com/crowdsecurity/cs-nginx-bouncer/blob/067541cdfff4b650182d819e92c04a207aa2fbb5/nginx/crowdsec_nginx.conf) from cs-nginx-bouncer v1.2.3 (MIT); the Lua library is CrowdSec's [lua-cs-bouncer v1.0.19](https://github.com/crowdsecurity/lua-cs-bouncer/tree/ec94d512927cf70be865686e4eb928d128189633) (MIT); the Traefik plugin is maxlerebourg's [crowdsec-bouncer-traefik-plugin v1.8.1](https://github.com/maxlerebourg/crowdsec-bouncer-traefik-plugin/tree/f9c85b1472d618e9188a025c9b2308d0b27e5321) (Apache-2.0).

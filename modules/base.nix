@@ -41,7 +41,7 @@
   # --- Kernel (admin/nixlab#310) ---
   # No kexec into another kernel and no hibernation (nohibernate): nothing
   # here uses either - reboots, the nightly one included, are plain
-  # `systemctl reboot` (modules/auto-upgrade-git.nix), kexec_loaded was 0
+  # `systemctl reboot` (git-deploy's modules/auto-upgrade.nix), kexec_loaded was 0
   # everywhere. The price: nixos-anywhere cannot reinstall a running host
   # by kexec, that now takes the provider's rescue system. Like
   # unprivileged_bpf_disabled below, kexec_load_disabled cannot be turned

@@ -4,7 +4,9 @@
 | --- | --- |
 | `just try <host>` | Aktuellen Themen-Branch auf einen Host deployen und ihn dort halten, bis der Branch gemergt ist ([Branch vor dem Merge testen](../how-to/try-branch.md)) |
 | `just try-confirm <host> [minutes] [via]` | Wie `try`, rollt aber von selbst zurück, wenn der Host nicht innerhalb der Frist erreicht und bestätigt wird ([mit automatischem Zurückrollen](../how-to/try-branch.md#confirm)) |
+| `just net-snapshot <host> [label]` / `net-diff <host> [vorher] [nachher]` | Snapshot des Netzzustands eines Hosts (Adressen, Routen, Regeln, DNS, NetBird-Allowlist) unter `.net-snapshots/` und sein normalisierter Diff ([Snapshot vorher und nachher](../how-to/try-branch.md#net-snapshot)) |
 | `just release <host>` / `holds` | Halt ohne Merge aufheben / alle Halte anzeigen |
+| `just reboot-zorlock` / `zorlock-authrestart-password` | zorlock jetzt mit Authenticated Restart neu starten (aus dem Heimnetz) / das Kennwort dafür in sops ablegen |
 | `just test-vm [Name …]` | Die NixOS-VM-Tests (`checks.x86_64-linux`, je einer pro `tests/*.nix` mit Test-Driver), auf ursalia gebaut: alle oder nur die genannten; die Zeilen darunter sind die mit eigener Seite |
 | `just test-vm restic-verified` | Erzwungene Backup-Fehler in einer Wegwerf-VM auf ursalia ([Wann ein Backup als erfolgreich gilt](../explanation/monitoring.md#backup-verified)) |
 | `just test-vm gw-remote-private-users` | gw-remote im User-Namespace in einer Wegwerf-VM auf ursalia: OpenVPN, nftables, WireGuard im Container, dann der Switch zurück ohne |
@@ -40,7 +42,7 @@
 | `just garage-admin-token` | Garages Admin-Token per SSH von aldrin nach `terraform/secrets.yaml` kopieren – einmal, und wieder nach jeder Rotation |
 | `just desec-key <host>` / `desec-verify` | deSEC-Token tauschen bzw. Scopes von jedem Host aus prüfen |
 | `just desec-ddns-key` | dyndns-Token des Heimanschlusses (nur dessen A und AAAA) nach `openwrt/gruffi/secrets.yaml` |
-| `just gruffi-ddns-install` | Den dyndns-Updater bis zum nächsten Image auf das laufende gruffi bringen (von gusto, LAN oder Mesh) |
+| `just gruffi-ddns-token` | Den dyndns-Token nach einer Rotation mit `just desec-ddns-key` auf das laufende gruffi bringen (von gusto, LAN oder Mesh) |
 | `just desec-names` | `terraform/desec-tokens/acme-names.json` aus der Flake neu schreiben (Namen, die jeder Token schreiben darf); danach `desec-apply` |
 | `just nanokvm-mcp-key` | MCP-API-Key des NanoKVM Go+ verschlüsselt für ursalia ablegen (danach committen, ursalia deployen) |
 | `just nanokvm-cert` | Selbstsigniertes Zertifikat des NanoKVM Go+ so holen, wie ursalia es sieht, und nach dem Vergleich pinnen (danach committen, ursalia deployen) |
@@ -48,6 +50,8 @@
 | `just mac-diff [host]` / `mac-switch [host]` | Macs (Standard gusto, oder zorlock per SSH): zeigen, was ein Switch ändern würde (nvd, Homebrew entfernt/installiert), oder schalten mit Zusammenfassung – siehe [macOS-Hosts](../explanation/macos-hosts.md) |
 | `just apps [suche] [--host h]` / `just apps install\|uninstall <name>…` / `apps-list [host]` / `apps-rm <name> [host]` | Software eines Macs (`hosts/<host>/apps.json`): eine Runde aus Suchen in nixpkgs, Homebrew und App Store, Hinzufügen (nach Pin-Prüfung) und Entfernen, dann ein Switch und ein Commit; exakte Namen wie brew installieren oder deinstallieren; auflisten; einen Eintrag entfernen – auf gusto auch als `apps`, `apps-list`, `apps-rm` in jedem Ordner, siehe [Software auf den Macs](../how-to/software.md) |
 | `just mac-upgrade` | Auf gusto: Homebrew-Pins aktualisieren, schalten, `brew upgrade`, NetBird-Version neben dem Mesh-Pin; `flake.lock` committen |
+| `just builder-status` / `builder-up` / `builder-down` | aarch64-linux-Builder-VM auf zorlock: Zustand zeigen, vor Builds starten, sofort stoppen – optional, Builds starten sie und nach 15 Minuten Leerlauf stoppt sie; siehe [Für aarch64-linux bauen](../how-to/aarch64-builds.md) |
+| `just upgrade-macos [host]` | Offene macOS-Updates eines Macs (Standard gusto, oder zorlock per SSH) installieren und neu starten; fragt nach dem Passwort des Eigentümers und vorher `[y/N]`. Bei zorlock nur, wenn seine LAN-Adresse von hier antwortet, danach wartet es, bis zorlock wieder im Mesh ist – siehe [macOS-Hosts](../explanation/macos-hosts.md) |
 | `just container-bump <host> <name> [tag]` | Container-Image auf den Digest des neuesten Release-Tags (oder des angegebenen) in `hosts/<host>/container-images.json` pinnen; dann committen und deployen ([Container-Image aktualisieren](../how-to/container-images.md)) |
 | `just gc <host>` | Nächtliche Garbage Collection jetzt starten (behält die letzten 10 Generationen) |
 | `just docs` | Diese Doku bauen: private PDFs (de/en, nur lokal, gitignored) und die anonymisierte öffentliche Fassung (README, PDFs, Site-Quellen, Module) in `public-docs/` (Clone von `nixlab-docs`, gitignored), dort committet und gepusht; GitHub baut daraus die Site |
