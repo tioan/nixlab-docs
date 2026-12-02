@@ -74,7 +74,7 @@ All fields with type, default and meaning: [Inventory schema → hosts](inventor
 | `phone`, `tablet`, `watch` | Mobile devices: iPhone, iPad, Apple Watch; usually with `availability: intermittent` |
 | `appliance` | Anything else with an address: Apple TV, printer, … |
 
-**Web interface.** `web` records how an unmanaged device's own web interface stands against the web baseline the NixOS hosts follow (`modules/web-baseline.nix`): `redirect` – port 80 only redirects to https, probed from ursalia like the lab's own port 80 (`modules/public-probes-targets.nix`, unless `availability` is `intermittent`); `plain` – pages over plain HTTP, an accepted gap whose reason goes into `gap`; `none` – no web interface. Without a `web` entry a device counts as `none`. `gap` also holds what a redirecting device still lacks, such as headers or a trusted certificate.
+**Web interface.** `web` records how an unmanaged device's own web interface stands against the web baseline the NixOS hosts follow (`modules/web-baseline.nix`): `redirect` – port 80 only redirects to https, probed from ursalia like the lab's own port 80 (`modules/public-probes-targets.nix`, unless `availability: intermittent`); `plain` – pages over plain HTTP, an accepted gap whose reason goes into `gap`; `none` – no web interface. Without a `web` entry a device counts as `none`. `gap` also holds what a redirecting device still lacks, such as headers or a trusted certificate.
 
 Whether a host is virtual follows from `kind` (`vm`, `container`) – not from `runsOn`. A rented VM is a `vm` without `runsOn`: the provider's hypervisor is not in the inventory.
 
@@ -248,7 +248,7 @@ Not checked: whether a Tang server actually runs Tang. That lives in its config,
 
 **1. Structure** – top level first, on its own, then every entry:
 
-- only `$schema` and the eight sections at the top, all of them present
+- only `$schema` and the nine sections at the top, all of them present
 - valid ids and interface names, no unknown fields (catches typos), required fields present
 - types, enums, minimums/maximums, formats (MAC, IPv4 address and prefix, IPv6 prefix, ULA /48, link-local, SSH key), no duplicates in lists
 - references point at an existing entry of the right section
@@ -320,7 +320,7 @@ The schema in `inventory.schema.json` only covers stage 1 (without references) a
 | `pending` | every placeholder MAC still to replace, every contract without `cost`, every host outside the flake without `osFamily`; `just inventory-test` prints the list |
 | `gaps` | allowed, but worth a look: `stateful` services without an off-host backup, contracts nothing refers to; printed by `just inventory-test` |
 | `services.<id>` | `external` (has a `provider`), `sites` (of its hosts), `requires` (`dependsOn` + `via`), `upstream` (transitive over `requires`, nearest first), `upstreamHosts` (its hosts, those of its upstream, and what all of them run on / sit in / draw power from – the input for alert dependencies), `neededBy`, `usedBy`, `backup[].offsite`, `offsiteBackup` |
-| `providers.<id>` | `services`, `contracts`, `sites`, `uplinks`, `affects` (what stops with it: services on hosts at a site it runs or behind lines that are all its, and everything that hard-depends on those or on its own services), `degrades` (services that only `use` them or what needs them), `monthly` (per currency) |
+| `providers.<id>` | `services`, `contracts`, `sites`, `uplinks`, `affects` (what stops with it: services on hosts at a site it runs or behind lines that are all its, and everything that hard-depends on those or on its own services), `degrades` (what keeps working, but degraded: services that are neither its own nor in `affects` and whose `uses` name one of its services or a service in `affects`), `monthly` (per currency) |
 | `contracts.<id>` | `monthly` (a yearly amount divided by 12, rounded down to the cent; `null` for `once` or without cost), `covers` (`hosts`, `uplinks`, `services` naming it) |
 | `costs` | `monthly` – the lab per month, per currency; `byMonth` – twelve entries, what is charged in each calendar month (monthly amounts every month, yearly ones in their `dueMonth`). One-off payments are left out |
 | `networks.<id>` | `interfaces` – every interface in it (`host`, `interface`, `mac`, `address`, `mode`); `reservations` – what `dhcpServer` has to hand out by MAC (`host`, `interface`, `mac`, `address`), sorted by address; `ipv6SubnetHex` – `ipv6SubnetId` in hex (OpenWrt `ip6hint`); `ipv6Ula` – the network's `/64` in the site's `ipv6Ula` |

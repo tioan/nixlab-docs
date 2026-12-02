@@ -17,7 +17,7 @@ Zwei Maschinen in diesem Repo laufen mit macOS und nix-darwin statt NixOS: **zor
 | Monitoring, Logs | vmagent, Vector → grammi | keins – nicht in der Topologie |
 | Verfügbarkeit | immer an (`criticality: service`) | zeitweise (`kind: laptop`) |
 
-Keins der `modules/*.nix` gilt für die Macs – diese Module sind für NixOS geschrieben (systemd, networkd, nginx). Was sich übertragen lässt, steht in der `configuration.nix` des jeweiligen Hosts in nix-darwin-Form. Gemeinsam haben beide `modules/darwin/apps-lab.nix`: die Homebrew-Richtlinie und die Apps-Datei aus unserem eigenen öffentlichen Flake [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps) (Input `darwin-apps`, per Tag gepinnt).
+Fast keins der `modules/*.nix` gilt für die Macs – diese Module sind für NixOS geschrieben (systemd, networkd, nginx); Ausnahmen sind `hotfixes.nix` (beide, über `profiles/darwin.nix`) und `dns01-names.nix` (zorlock). Was sich übertragen lässt, steht in der `configuration.nix` des jeweiligen Hosts in nix-darwin-Form. Gemeinsam haben beide `modules/darwin/apps-lab.nix`: die Homebrew-Richtlinie und die Apps-Datei aus unserem eigenen öffentlichen Flake [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps) (Input `darwin-apps`, per Tag gepinnt).
 
 ## Homebrew: eine Richtlinie für beide Macs
 

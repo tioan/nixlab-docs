@@ -1,11 +1,11 @@
 # Deployment & Betrieb
 
-Die Pull-Hosts (zummi, aldrin, grammi, ursalia) halten `/etc/nixos` als Checkout des privaten GitHub-Repos und bauen sich selbst. cuckoosegg wird gepusht, zorlock und gusto werden auf dem Mac selbst per `darwin-rebuild` umgestellt ([macOS-Hosts](macos-hosts.md)).
+Die Pull-Hosts (zummi, aldrin, grammi, ursalia, tummi) halten `/etc/nixos` als Checkout des privaten GitHub-Repos und bauen sich selbst. cuckoosegg und remote-collector werden gepusht, zorlock und gusto werden auf dem Mac selbst per `darwin-rebuild` umgestellt ([macOS-Hosts](macos-hosts.md)).
 
 | Host | Manueller Deploy | Automatisch |
 | --- | --- | --- |
-| zummi, aldrin, grammi, ursalia | `just ship <host> "<Nachricht>"` = commit, push, `git pull` + `nixos-rebuild switch` auf dem Host | nächtliches Auto-Upgrade, Reboot-Fenster 04:00–06:00 |
-| cuckoosegg | `just deploy-push cuckoosegg` (aus einem committeten Stand, gebaut auf ursalia, kopiert zum Ziel) | ursalia pusht täglich um 06:30 |
+| zummi, aldrin, grammi, ursalia, tummi | `just ship <host> "<Nachricht>"` = commit, push, `git pull` + `nixos-rebuild switch` auf dem Host | nächtliches Auto-Upgrade, Reboot-Fenster 04:00–06:00 |
+| cuckoosegg, remote-collector | `just deploy-push <host>` (aus einem committeten Stand, gebaut auf ursalia, kopiert zum Ziel) | ursalia pusht täglich, cuckoosegg um 06:30, remote-collector um 07:00 |
 | zorlock | `just mac-switch zorlock` (= `deploy-zorlock`: `git pull` + `darwin-rebuild switch` mit sudo, mit Zusammenfassung) | keins |
 | gusto | `just mac-switch` auf gusto, aus der Arbeitskopie | keins – `just mac-upgrade` für die Homebrew-Pins |
 

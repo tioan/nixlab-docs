@@ -17,7 +17,7 @@ Two machines in this repo run macOS with nix-darwin instead of NixOS: **zorlock*
 | Monitoring, logs | vmagent, Vector → grammi | none – not in the topology |
 | Availability | always on (`criticality: service`) | intermittent (`kind: laptop`) |
 
-None of `modules/*.nix` applies to either Mac – those modules are written for NixOS (systemd, networkd, nginx). What does carry over is restated in each host's `configuration.nix` in nix-darwin's terms. What the two share is `modules/darwin/apps-lab.nix`: the Homebrew policy and the apps file from our own public flake [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps) (input `darwin-apps`, pinned by tag).
+Almost none of `modules/*.nix` applies to either Mac – those modules are written for NixOS (systemd, networkd, nginx); the exceptions are `hotfixes.nix` (both, through `profiles/darwin.nix`) and `dns01-names.nix` (zorlock). What does carry over is restated in each host's `configuration.nix` in nix-darwin's terms. What the two share is `modules/darwin/apps-lab.nix`: the Homebrew policy and the apps file from our own public flake [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps) (input `darwin-apps`, pinned by tag).
 
 ## Homebrew: one policy for both Macs
 

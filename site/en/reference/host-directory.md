@@ -6,7 +6,7 @@ What a host directory contains and who writes it. Not every host has every file.
 | --- | --- | --- |
 | `configuration.nix` | host configuration: network, services, vhosts | by hand |
 | `hardware-configuration.nix` | hardware, file systems | `nixos-generate-config`, then by hand |
-| `disk-config.nix` | partitioning (disko, ursalia only) | by hand |
+| `disk-config.nix` | partitioning (disko, ursalia, tummi and remote-collector) | by hand |
 | further `*.nix` | one service per file, e.g. `backup.nix`, `samba.nix`, `netbird.nix`, `traefik.nix` | by hand |
 | `secrets.yaml` | app secrets, encrypted for host + admin | `just secrets <host>` |
 | `netbird.yaml` | NetBird setup key | `just netbird-key <host>` (Tofu) |

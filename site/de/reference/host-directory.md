@@ -6,7 +6,7 @@ Was in einem Host-Verzeichnis liegt und wer es schreibt. Nicht jeder Host hat je
 | --- | --- | --- |
 | `configuration.nix` | Host-Konfiguration: Netz, Dienste, vHosts | von Hand |
 | `hardware-configuration.nix` | Hardware, Dateisysteme | `nixos-generate-config`, danach von Hand |
-| `disk-config.nix` | Partitionierung (disko, nur ursalia) | von Hand |
+| `disk-config.nix` | Partitionierung (disko, ursalia, tummi und remote-collector) | von Hand |
 | weitere `*.nix` | ein Dienst pro Datei, z. B. `backup.nix`, `samba.nix`, `netbird.nix`, `traefik.nix` | von Hand |
 | `secrets.yaml` | App-Secrets, verschlüsselt für Host + admin | `just secrets <host>` |
 | `netbird.yaml` | NetBird-Setup-Key | `just netbird-key <host>` (Tofu) |
