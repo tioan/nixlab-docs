@@ -8490,6 +8490,7 @@ Teltonikas U-Boot behält seine Web-Recovery: den Reset-Knopf beim Einschalten h
 - Subdomains: der Produktname für Dienste hinter SSO und reine Mesh-Dienste (`mealie`, `grafana`), ein neutraler oder eingeführter Name für öffentliche ohne SSO (`cloud`, `short.homelab.example`); Schema und Umbenennungen in #603.
 - Neue Webdienste auf grammi nutzen PostgreSQL statt SQLite.
 - Dual-Stack, wo immer möglich.
+- API first: Ein Dienst oder Werkzeug, das etwas anzeigt oder tut, stellt das zuerst über eine API bereit (HTTP/JSON, ubus, CLI mit JSON-Ausgabe); Oberflächen, Dashboards, Doku-Generatoren und Skripte sind Clients davon und rechnen nichts selbst. Die API trägt eine Schema-Version.
 - Kommentare im Code erklären das *Warum*, inklusive der Fehler, die zu einer Entscheidung geführt haben, mit Datum.
 - Logging im eigenen Code des Labs: das Ergebnis eines Schritts mitloggen, nicht nur, dass er lief, und wenn das Log eine Frage nicht beantwortet, das Logging erweitern statt raten. Ein Format ist nicht vorgeschrieben. Seit 17.12.2026.
 - Code-Kommentare, Commit-Messages, Changelogs, Issues, Pull Requests, Kommentare und Vorlagen nur auf Englisch (seit 14.12.2026, #1422); die Projektdoku auf der Site gibt es auf Deutsch und Englisch. Der Chat mit dir ist deutsch.
