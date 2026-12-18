@@ -43,7 +43,11 @@ OpenTodo läuft mit SSO-only (`OPENTODO_OIDC_SSO_ONLY=true`, siehe [Single Sign-
 2. Zuerst OpenTodo sichern, wenn der Deploy es mit aktualisiert (seine Migrationen gehen nur vorwärts), dann grammi deployen.
 3. `just netbird-apply` für den Proxy-Dienst.
 4. `just opentodofamily-setup-code` legt den Setup-Code des laufenden Starts in 1Password ab (Eintrag „OpenTodoFamily setup code“, Tresor Private), nie auf dem Bildschirm. Ein Neustart erzeugt einen neuen.
-5. Den Namen öffnen, über den Proxy anmelden, den Code eingeben. Der Owner meldet sich mit dem OpenTodo-Passwort an und wählt den Workspace.
+5. In OpenTodo legt der Owner einen Workspace für das Zuhause an (Settings, Workspaces, New workspace) und lädt per E-Mail ein, wer dort wohnt. OpenTodoFamily bietet nur einen Workspace an, der dem Owner gehört, nie den persönlichen Standard-Workspace; ohne einen meldet es „You do not own a workspace yet“. Ohne ausgehende E-Mail erscheint die Einladung nur in den Benachrichtigungen des Mitglieds (die Glocke neben seinem Namen), wo es sie annimmt.
+6. Den Namen öffnen, über den Proxy anmelden, den Code eingeben. Der Owner meldet sich mit dem OpenTodo-Passwort an und wählt den Workspace. Den Code bald nach Schritt 4 eingeben: Ein Neustart dazwischen (das nächtliche Upgrade, eine sops-Änderung) macht ihn ungültig.
+7. Home, Add, With an account nimmt die Mitglieder auf; es fragt nach dem OpenTodo-Passwort des Owners. Bietet 1Password einen Login an, den es für `opentodofamily.homelab.example` gespeichert hat, ist das nicht das OpenTodo-Passwort („The password is not right.“): den OpenTodo-Login des Owners nehmen.
+
+Melden OpenTodo oder OpenTodoFamily nach Ablauf der SSO-Sitzung des Proxys, sie erreichen den Server nicht, einmal am Cache vorbei neu laden (Umschalt+Cmd+R oder ein privates Fenster). Der Service Worker der App beantwortet die Adresse mit `?session_token=` aus seinem Cache, sodass der Proxy sein Cookie nie setzt.
 
 ## Backup
 

@@ -25,8 +25,8 @@ site_dir = "_site"
 # on one opens it enlarged (GLightbox, like an image). lab-map.css/.js:
 # the interactive map of network/reference/lab-map.md (lab-map/ of the homelab-inventory input,
 # copied into assets/ by site-src.sh).
-extra_css = ["assets/stylesheets/fonts.css", "assets/stylesheets/diagrams.css", "assets/stylesheets/lab-map.css", "assets/vendor/glightbox/glightbox.min.css"]
-extra_javascript = ["assets/vendor/glightbox/glightbox.min.js", "assets/javascripts/diagrams.js", "assets/javascripts/lab-map.js"]
+extra_css = ["assets/stylesheets/fonts.css", "assets/stylesheets/diagrams.css", "assets/stylesheets/lab-map.css", "assets/stylesheets/reading-aid.css", "assets/vendor/glightbox/glightbox.min.css"]
+extra_javascript = ["assets/vendor/glightbox/glightbox.min.js", "assets/javascripts/diagrams.js", "assets/javascripts/lab-map.js", "assets/javascripts/reading-aid.js"]
 nav = [
   { "Start" = [
     "index.md",
@@ -75,6 +75,7 @@ nav = [
     { "Do" = [
       "network/how-to/dns-records.md",
       "network/how-to/shelly-strip-certificate.md",
+      "network/how-to/luci-certificate.md",
     ] },
     { "Understand" = [
       "network/explanation/network.md",
@@ -112,6 +113,7 @@ nav = [
       "services/how-to/new-service.md",
       "services/how-to/container-images.md",
       "services/how-to/mail-filters.md",
+      "services/how-to/mail-clients.md",
       "services/how-to/jmap-clients.md",
       "services/how-to/mail-snooze.md",
       "services/how-to/webmail-plugins.md",
@@ -152,6 +154,7 @@ nav = [
   { "Project" = [
     "project/conventions.md",
     "project/agent-flow.md",
+    "project/dispatch-mailbox.md",
     "project/open-items.md",
   ] },
 ]

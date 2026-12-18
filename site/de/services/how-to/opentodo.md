@@ -11,6 +11,7 @@ OpenTodo ist eine Local-first-Aufgabenverwaltung: ein Go-Binary mit eingebettete
 | Host-Teil, Entscheidungen, Prüfung, Single Sign-on | `hosts/grammi/opentodo.nix` |
 | Pocket-ID-Client | `terraform/pocket-id/opentodo.tf` |
 | OIDC-Client-Secret (sops, `just opentodo-oidc-secret`) | `hosts/grammi/opentodo-oidc.yaml` |
+| SMTP-Passwort (sops, `just opentodo-smtp-secret`) | `hosts/grammi/opentodo-smtp.yaml` |
 | Name am Reverse Proxy, SSO-Gruppen, Traefik-Port | `hosts/grammi/proxy-services.json` |
 | DNS-Eintrag (CNAME auf `netbird-proxy.homelab.example`) | `dns/generated.js` (`just dns-gen`) |
 | Backup | `hosts/grammi/backup.nix` |
@@ -36,7 +37,7 @@ Der Dienst lauscht nur auf `127.0.0.1:7610`. Der NetBird-Reverse-Proxy erreicht 
 4. Prüfen, dass das iOS-Relay aus ist: In den Einstellungen muss die Owner-Einstellung `push.apple_relay` leer sein. Laut Doku schaltet diese Einstellung das Relay ein, nicht die Variable; auf einem laufenden Server ist das noch nicht geprüft.
 5. Das lokale Backup unter Einstellungen, Server, Backups einschalten (siehe [Backup](#backup)).
 
-SMTP über Stalwart folgt in #1398.
+Ausgehende Mail steht unter [Ausgehende Mail](#ausgehende-mail).
 
 ## Single Sign-on
 
@@ -48,6 +49,16 @@ OpenTodo meldet Personen mit Pocket ID an, hinter der SSO des Proxys (admin/nixl
 - **Notzugang:** Der Owner behält das Passwortformular unter `/?owner=1`. Ist Pocket ID ausgefallen, `OPENTODO_OIDC_SSO_ONLY = "false"` in `hosts/grammi/opentodo.nix` setzen und deployen: Die Umgebung gewinnt gegen den gespeicherten Schalter.
 - **Owner-Passwort verloren:** `just opentodo-owner-reset-link` führt `opentodo reset-owner-password` auf grammi aus (als Benutzer des Dienstes, in seinem Mount-Namespace) und legt den einmaligen, 24 Stunden gültigen Link im 1Password-Eintrag „OpenTodo owner reset link“ ab, nie auf dem Bildschirm. Öffnen, Passwort setzen, als Login-Eintrag aufheben, den Link-Eintrag löschen.
 - **Secret rotieren:** `tofu apply -replace=pocketid_client.opentodo` in `terraform/pocket-id`, dann `just opentodo-oidc-secret`, committen, grammi deployen.
+
+## Ausgehende Mail
+
+Einladungen, Passwort-Resets und die Wochenübersicht gehen über Stalwart auf sunni hinaus: `sunni.homelab.example`, Port 465, TLS, als eigenes Absenderkonto `opentodo@homelab.example` (nur Senden, `lib/mail.nix`). Der Absender ist `OpenTodo <opentodo@homelab.example>`. Der Host setzt die `OPENTODO_SMTP_*`-Variablen erst, wenn `hosts/grammi/opentodo-smtp.yaml` existiert, weil OpenTodo bei einer unvollständigen Konfiguration beim Start abbricht; bis dahin meldet eine Build-Warnung, dass keine Mail rausgeht.
+
+1. `just mail-app-password opentodo@homelab.example OpenTodo` legt ein App-Passwort auf sunni an und hebt es in 1Password auf.
+2. `just opentodo-smtp-secret` kopiert es nur über Pipes in die sops-Datei. Datei committen, grammi ausrollen.
+3. Als Owner unter Einstellungen, Server, Ausgehende E-Mail „Test-E-Mail senden“ drücken. Das Panel nennt die Stufe, die scheitert; die Felder sind dort schreibgeschützt, weil die Variablen gewinnen.
+
+Das App-Passwort lässt sich einzeln widerrufen (`just mail-app-password-revoke opentodo@homelab.example OpenTodo`), ohne andere Dienste zu berühren. Zum Rotieren widerrufen, ein neues anlegen und das Rezept erneut ausführen.
 
 ## Backup
 
@@ -85,7 +96,7 @@ Ein Build aus den Quellen (Go und der npm-Build in `web/`) ersetzt das Release-B
 
 Die OpenTodo-Integration für Home Assistant ([OpenTodoApp/opentodo-homeassistant](https://github.com/OpenTodoApp/opentodo-homeassistant), HACS) macht aus den Listen `todo.`-Entitäten und einen Kalender „Tasks“; die techo5-Shows zeigen sie im eingebauten To-do-Tab und unter Next up auf der Uhr (admin/nixlab#1463).
 
-- **Weg, nur Mesh:** Home Assistant bekommt kein DNS aus dem Mesh, und die SSO des Proxys würde `opentodo.homelab.example` mit ihrer Anmeldeseite beantworten. Deshalb wählt es grammis Mesh-IP auf einem eigenen Traefik-Entrypoint `opentodo-api` an (Port in `hosts/grammi/opentodo-api.json`, 8093), der `/api/` durchlässt und sonst nichts (alles andere ist Traefiks 404). Die NetBird-Policy `home-assistant-opentodo-api` (`terraform/netbird/opentodo-api.tf`) lässt nur die Gruppe `home-assistant` hin, `techo5-opentodo-api` die Gruppe `techo5` für das Add-on der Shows `techo5-opentodo`, das je Show ein eigenes API-Token nutzt; die Admin-Arbeitsplätze erreichen ohnehin jeden Port auf grammi (`admin-to-servers`). Klartext-HTTP im WireGuard-Tunnel; am Reverse Proxy gibt es keinen Bypass-Pfad, die API bleibt aus dem Internet heraus.
+- **Weg, nur Mesh:** Home Assistant bekommt kein DNS aus dem Mesh, und die SSO des Proxys würde `opentodo.homelab.example` mit ihrer Anmeldeseite beantworten. Deshalb wählt es grammis Mesh-IP auf einem eigenen Traefik-Entrypoint `opentodo-api` an (Port in `hosts/grammi/opentodo-api.json`, 8093), der `/api/` und `/healthz` durchlässt (die Integration prüft es vor dem Token) und sonst nichts (alles andere ist Traefiks 404). Die NetBird-Policy `home-assistant-opentodo-api` (`terraform/netbird/opentodo-api.tf`) lässt nur die Gruppe `home-assistant` hin, `techo5-opentodo-api` die Gruppe `techo5` für das Add-on der Shows `techo5-opentodo`, das je Show ein eigenes API-Token nutzt; die Admin-Arbeitsplätze erreichen ohnehin jeden Port auf grammi (`admin-to-servers`). Klartext-HTTP im WireGuard-Tunnel; am Reverse Proxy gibt es keinen Bypass-Pfad, die API bleibt aus dem Internet heraus.
 - **Adresse:** `tofu output opentodo_api_address` (`http://<grammi Mesh-IP>:8093`), die Server-URL der Integration.
 - **Host-Prüfung:** nicht nötig. `OPENTODO_BASE_URL` weist nur Schreibzugriffe mit Cookie von einer Browserseite unter anderem Namen ab (`Origin`); die Integration schickt einen Bearer-Token ohne `Origin`.
 - **Token:** ein OpenTodo-API-Token „Home Assistant“ mit Full access, damit ein Tipp auf der Show die Aufgabe erledigt (entschieden 2026-12-14). Er liegt nur in 1Password und in Home Assistant, nie auf den Shows.

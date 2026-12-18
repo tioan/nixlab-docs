@@ -10,7 +10,7 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 | `cloud` | OpenCloud | aldrin | öffentlich (nginx), Login über Pocket ID; nicht hinter dem Reverse Proxy, dessen SSO würde die Sync-Clients aufhalten |
 | `short.homelab.example` | Kurz-URL-Dienst (Chhoto URL) | aldrin | öffentlich (nginx), Codes ohne Login, Verwaltung unter `/admin/manage/` über Pocket ID |
 | `mealie` | Mealie | grammi | Reverse Proxy + SSO, API für die techo5-Shows im Mesh ([Anleitung](../how-to/mealie-techo5.md)); `rezepte` leitet bis zum Ende des Übergangs dorthin weiter (#603) |
-| `traccar` | Traccar | grammi | Reverse Proxy + SSO; Geräte-Eingang für Teltonika-Tracker direkt öffentlich unter `teltonika-obd.homelab.example:5027` (TLS) |
+| `traccar` | Traccar | grammi | nur Mesh (die App Traccar Manager kommt nicht durch das SSO des Proxys); Geräte-Eingang für Teltonika-Tracker direkt öffentlich unter `teltonika-obd.homelab.example:5027` (TLS) |
 | `grist` | Grist | grammi | Reverse Proxy + SSO |
 | `opentodo` | OpenTodo | grammi | Reverse Proxy + SSO, [Anleitung](../how-to/opentodo.md); Nummer `*031` in der Übersicht von #603 |
 | `opentodofamily` | OpenTodoFamily | grammi | Reverse Proxy + SSO, [Anleitung](../how-to/opentodofamily.md); Nummer `*032` in der Übersicht von #603 |

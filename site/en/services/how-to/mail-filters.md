@@ -42,4 +42,4 @@ Accounts: `admin@homelab.example`, `ops@homelab.example`, `mail@personal.example
 
 Send a mail from outside and look at its headers: `X-Homelab-Transport: tls=TLSv1.3; ip=…`. Stalwart's log shows the Sieve result (`journalctl -u stalwart` on sunni). The VM test `just test-vm stalwart-sieve` runs the same scripts.
 
-Next: [Connect a mail client over JMAP](jmap-clients.md).
+Next: [Connect a mail client over IMAP and SMTP](mail-clients.md).

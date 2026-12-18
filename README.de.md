@@ -1135,7 +1135,7 @@ Jedes Ziehen von `/etc/nixos` – das nächtliche Upgrade, ursalias Prebuild, `j
 
 Alles andere – unsigniert, unbekannter Schlüssel, ein Lock-only-Commit, der mehr ändert – lässt den Lauf vor dem Bauen scheitern; der Host behält, was er hat, und `NixosUpgradeStale` meldet es nach einer Weile. Die Deploy-Keys aller Hosts außer ursalia, dessen Prebuild `flake.lock` pusht, sind read-only (`terraform/github/main.tf`, aus `lib/host-roles.json`), ein übernommener Host kann also auch nicht pushen.
 
-GitHubs eigene Merge-Commits sind unsigniert. PRs werden deshalb mit `just merge <branch>` gemergt (signierter Merge-Commit, Push; GitHub markiert den PR als gemergt). Vor dem Push baut das Rezept die Checks `formatting` und `deadnix` auf dem Merge-Ergebnis; ist einer rot, wird nichts gepusht. Landet trotzdem ein unsignierter Commit an der Spitze, zeigt `just seal` die letzten Commits und setzt einen signierten leeren Commit darauf. Von Hand lässt sich ein Host immer aktualisieren: `ssh root@<host>`, dann `cd /etc/nixos && git pull --ff-only && nixos-rebuild switch --flake .#<host>`.
+GitHubs eigene Merge-Commits sind unsigniert. PRs werden deshalb mit `just merge <branch>` gemergt (signierter Merge-Commit, Push; GitHub markiert den PR als gemergt). Vor dem Push baut das Rezept die Checks `formatting`, `deadnix` und `docs-public-check` (die öffentliche Doku, anonymisiert und geprüft) auf dem Merge-Ergebnis; ist einer rot, wird nichts gepusht. Landet trotzdem ein unsignierter Commit an der Spitze, zeigt `just seal` die letzten Commits und setzt einen signierten leeren Commit darauf. Von Hand lässt sich ein Host immer aktualisieren: `ssh root@<host>`, dann `cd /etc/nixos && git pull --ff-only && nixos-rebuild switch --flake .#<host>`.
 
 Weiter mit: [Monitoring](#monitoring).
 
@@ -1264,7 +1264,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 
 ### Alerting
 
-**vmalert** auf grammi wertet Regeln aus, eine Instanz gegen VictoriaMetrics, eine gegen VictoriaLogs. **Alertmanager** gruppiert, schaltet stumm und wiederholt. Jede Gruppe wird ein **GitHub-Issue** in `admin/nixlab` (siehe unten). Gruppen mit `severity="critical"` gehen zusätzlich an **Home Assistant**, das daraus eine Push-Meldung aufs iPhone und eine Benachrichtigung in der HA-Weboberfläche macht. Beide verschwinden wieder, sobald der Alarm behoben ist. Dieselben Gruppen gehen zusätzlich an die [Bark-App](#bark), die sie als Verlauf behält. Alles lauscht nur auf `127.0.0.1`. Wege hinaus sind der Issue-Empfänger (zu `api.github.com`), bark-server (zu Apples Push-Dienst) und der Webhook zu HA über das Mesh (Policy `alerting-home-assistant`, nur grammi → HA:8123). Alertmanagers Weboberfläche (Alarme, Silences) liegt unter `alertmanager.homelab.example` bzw. `alerts.homelab.example` hinter dem Reverse Proxy mit SSO, nur für `homelab_admins`. Code: `hosts/grammi/alerting.nix`, die Regeln in `hosts/grammi/alerting/`.
+**vmalert** auf grammi wertet Regeln aus, eine Instanz gegen VictoriaMetrics, eine gegen VictoriaLogs. **Alertmanager** gruppiert, schaltet stumm und wiederholt. Jede Gruppe wird ein **GitHub-Issue** in `admin/nixlab` (siehe unten). Gruppen mit `severity="critical"` gehen zusätzlich an **Home Assistant**, das daraus eine Push-Meldung aufs iPhone und eine Benachrichtigung in der HA-Weboberfläche macht. Beide verschwinden wieder, sobald der Alarm behoben ist. Dieselben Gruppen gehen zusätzlich an die [Bark-App](#bark), die sie als Verlauf behält. Alles lauscht nur auf `127.0.0.1`. Wege hinaus sind der Issue-Empfänger (zu `api.github.com`), bark-server (zu Apples Push-Dienst) und der Webhook zu HA über das Mesh (Policy `alerting-home-assistant`, nur grammi → HA:8123). Alertmanagers Weboberfläche (Alarme, Silences) liegt unter `alertmanager.homelab.example` bzw. `alerts.homelab.example` hinter dem Reverse Proxy mit SSO, nur für `homelab_admins`. Code: `hosts/grammi/alerting.nix`, die Regeln in `hosts/grammi/alerting/`. remote-collector hat ein eigenes, siehe [unten](#remote-collector-eigenes-alerting).
 
 | Alarm | Grundlage | Auslöser |
 | --- | --- | --- |
@@ -1329,6 +1329,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | GridVoltageOutOfBand, GridFrequencyOutOfBand | `homeassistant_sensor_voltage_v`, `homeassistant_sensor_frequency_hz` | der 10-Minuten-Mittelwert einer Phase liegt außerhalb 207-253 V (EN 50160), oder der 5-Minuten-Mittelwert der Frequenz außerhalb 49,8-50,2 Hz (der Zähler meldet 0,1-Hz-Schritte), 5 min lang |
 | PrinterDisconnected | `bambuddy_printer_connected`, `bambuddy_printer_state` | ein Drucker ist 10 min von Bambuddy getrennt und sein letzter Status bei bestehender Verbindung (innerhalb von 30 min) war running oder pause; der Alert endet nach etwa 30 min, auch wenn der Drucker weg bleibt. Einen unbeschäftigten Drucker auszuschalten löst ihn nicht aus |
 | LinkSpeedDropped | `node_network_speed_bytes` | ein Ethernet-Link handelt weniger aus als in den letzten 7 Tagen, seit 30 min |
+| LinkSlowerThanExpected | `node_network_speed_bytes`, `nixlab_inventory_link_expected_bytes` | ein Ethernet-Link mit bekanntem Kabel (`peer` in `inventory.json`) handelt weniger aus, als das langsamere seiner beiden Enden kann, seit 30 min |
 | AddressNotInInventory, MacNotInInventory | `node_network_address_info`, `node_network_info` | ein Interface mit Adresse bzw. MAC im Inventory meldet eine andere, seit 30 min |
 | VersionCheckCriticalUpdate | Journal: die „critical update“-Zeilen des Versionschecks auf zorlock (`hosts/zorlock/version-check.nix`) | ein Kerndienst (`criticality: core` in `inventory.json`) hat ein Upstream-Release, das noch kein Bericht abgedeckt hat; wartet bis 07:00, bleibt 12 h stehen; die Bewertung steht in `claude.md` dieser Nacht (`just version-check-fetch`) |
 | PinnedPackageNewerRelease | `nixlab_pinned_newer_release_age_seconds` (`modules/pinned-releases.nix`, alle 6 h) | ein gepinntes Paket hat seit 7 Tagen ein neueres Upstream-Release: die Pakete der nixpkgs-Pins einzelner Dienste (netbird, mealie, opencloud, immich, karakeep, readeck, stalwart), die Container-Pins (`container-*`) und die OpenTofu-Provider (`tofu-*`) |
@@ -1355,7 +1356,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 
 **Strom je Gerät:** Derselbe Scrape trägt die Energie- (kWh) und Leistungssensoren (W) aller Messsteckdosen (nixlab#1461): Shelly-Stecker und -Steckerleisten (`*_energie`, `*_leistung`), Zigbee2MQTT-Stecker (`*_energy`, `*_power`) und die Z-Wave-Mehrfachsteckdose, als `homeassistant_sensor_energy_kwh` und `homeassistant_sensor_power_w`. Der `prometheus:`-Filter führt sie als Globs und nimmt aus, was keine Steckdose oder ein Duplikat ist (iPhone-kcal-Sensoren, die Kopie des Saugroboters von seinem Stecker, ha_washdata-Leistung). Das Dashboard „Device energy“ (`dashboards/device-energy.json`) wählt nach Metrikname und gruppiert nach `friendly_name`; eine neue Steckdose, die auf einen Glob passt, erscheint von selbst. Euro ist nur der Arbeitspreis: je Stunde `increase(kWh[1h])` mal Preis dieser Stunde aus dem HA-Helper `input_number.arbeitspreis_strom`, fest über die Entität gewählt, damit ein zweiter EUR/kWh-Helper (etwa eine Einspeisevergütung) nichts ändert; eine spätere Preisänderung schreibt vergangene Tage nicht um. Der Grundpreis wird nicht auf Geräte verteilt; er bleibt im Stromzähler-Dashboard (#1460). „Not metered“ ist der Tibber-Pulse-Bezug minus die Summe aller Steckdosen. Die Tabellen „Today“, „This month“ und „Last 30 days“ fragen die Rohreihen ab. `increase()` zählt eine Reihe, die innerhalb des Fensters beginnt, ab 0; deshalb ist jedes stündliche `increase()` (Rules und Tabellen) auf Reihen begrenzt, die schon eine Stunde früher existierten (`and <Reihe> offset 1h`). Sonst würde eine neue Steckdose, oder eine nach langer Lücke zurückgekehrte, ihren ganzen Lebenszähler in eine Stunde buchen. Die erste Stunde einer neuen Steckdose fehlt dadurch. Die Tages- und Monatsbalken lesen die vmalert-Recording-Rules der Gruppe `nixlab-device-energy` (`hosts/grammi/alerting/device-energy-records.nix`), die zu jeder vollen Stunde die gerade beendete Stunde schreiben: `nixlab:device_energy_kwh:1h` und `nixlab:device_energy_cost_eur:1h` je `friendly_name`, dazu `nixlab:unmetered_energy_kwh:1h` und `nixlab:unmetered_energy_cost_eur:1h` für „Not metered“. Grafana liest sie mit 1h-Schritt und gruppiert sie mit den Transformationen „Format time“ (`YYYY-MM-DD` bzw. `YYYY-MM`, Zeitzone des Dashboards) und „Group by“ (Summe), Balken sind also lokale Tage und Kalendermonate. Ihre Historie beginnt mit dem Deploy. Ältere Stunden lassen sich auf grammi aus den Rohreihen der Steckdosen (exportiert seit 2026-12-14) nachtragen, mit dem vmalert-Binary von `vmalert-metrics` (Pfad zeigt `systemctl cat vmalert-metrics`): `vmalert -rule=/etc/vmalert/device-energy-rules.json -datasource.url=http://127.0.0.1:8428 -remoteWrite.url=http://127.0.0.1:8428 -replay.timeFrom=2026-12-14T00:00:00Z -replay.timeTo=<Deploy-Zeit, RFC 3339>`. Die Datei enthält nur diese Gruppe, ein Replay schreibt also keine Alert-Reihen; einmal ausführen, ein zweiter Lauf schreibt dieselben Stunden erneut.
 
-**Linkgeschwindigkeit:** LinkSpeedDropped vergleicht einen Link mit seiner eigenen Vergangenheit, nicht mit `speed` in `inventory.json`: Das ist, was ein Ende kann, ein Link bekommt das langsamere beider Enden (tummis 2.5G-Port hinter dem 1G der Beryl). Nach einem bewussten Umstecken auf einen langsameren Port: stummschalten, es löst sich, sobald die schnellere Woche vorbei ist. WLAN und ausgesteckte Ports melden keine Geschwindigkeit. Es zählen nur Ports mit `speed` im Inventory: veths, taps und Bridges melden erfundene Geschwindigkeiten, und eine Bridge folgt ihren Ports. Ausgehandelt und Inventory-Fähigkeit nebeneinander: Tabelle „Links: negotiated vs. capability“ im Hosts Overview, gespeist aus `nixlab_inventory_link_speed_bytes` (vmalert-Gruppe `nixlab-inventory`, eine konstante Reihe je Interface mit `speed`).
+**Linkgeschwindigkeit:** LinkSpeedDropped vergleicht einen Link mit seiner eigenen Vergangenheit, nicht mit `speed` in `inventory.json`: Das ist, was ein Ende kann, ein Link bekommt das langsamere beider Enden (tummis 2.5G-Port hinter dem 1G der Beryl). Nach einem bewussten Umstecken auf einen langsameren Port: stummschalten, es löst sich, sobald die schnellere Woche vorbei ist. WLAN und ausgesteckte Ports melden keine Geschwindigkeit. Es zählen nur Ports mit `speed` im Inventory: veths, taps und Bridges melden erfundene Geschwindigkeiten, und eine Bridge folgt ihren Ports. Ausgehandelt und Inventory-Fähigkeit nebeneinander: Tabelle „Links: negotiated vs. capability“ im Hosts Overview, gespeist aus `nixlab_inventory_link_speed_bytes` (vmalert-Gruppe `nixlab-inventory`, eine konstante Reihe je Interface mit `speed`). LinkSlowerThanExpected vergleicht stattdessen mit dem Kabel: `peer` in `inventory.json` nennt das Interface am anderen Ende, und das Inventory leitet `expectedSpeed` ab, den kleineren `speed` beider Enden; `nixlab_inventory_link_expected_bytes` trägt ihn, die Tabelle zeigt ihn als „Expected“. So fällt ein Link auf, der vom ersten Tag an zu langsam war, was LinkSpeedDropped nicht sehen kann. Ein Interface ohne bekanntes Kabel oder mit einem Ende ohne `speed` hat keinen Sollwert und bleibt still.
 
 **Adressen:** node_exporter meldet die IPs je Interface (`--collector.netdev.address-info`) und unter Linux die MAC. Auf zorlock schreibt `mac-metrics` die MAC unter demselben Namen `node_network_info` in eine Textdatei, weil dort der netclass-Collector fehlt. Die Alerts vergleichen nur, was ein Host meldet, und nur Interfaces mit Adresse bzw. MAC im Inventory: Ein ausgesteckter Port mit Reservierung bleibt still, ebenso DHCP-Interfaces und Podman-Bridges. Vergleichswerte sind `nixlab_inventory_address` und `nixlab_inventory_mac` (vmalert-Gruppe `nixlab-inventory`). Korrigiert wird das Netz oder `inventory.json`. MacNotInInventory ergänzt seine Meldung, wenn die MAC lokal vergeben ist und das Interface kein `macLocal` hat, dann ist es vermutlich eine private Adresse. Das Bit allein reicht dafür nicht: Provider-VMs wie zummi haben es dauerhaft.
 
@@ -1365,7 +1366,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 
 **Ruhe:** Zwischen 04:00 und 06:00 (nächtliches Upgrade und Reboot-Fenster) ist alles außer dem Watchdog stumm. Was um 06:00 noch feuert, kommt danach an. Deshalb gilt für Fehlschläge zwischen 04:00 und 06:00 ein 3-h-Fenster, sonst 30 min, damit eine behobene Unit ihre Meldung bald wieder räumt. Gruppiert wird nach Alarm und Host, wiederholt alle 12 h. HostGone unterdrückt die übrigen Alarme desselben Hosts.
 
-**Host stummschalten (nixlab#942):** Für ein Gerät, das bekanntermaßen länger ausfällt, `mute` in `inventory.json` (`until`, `reason`; siehe [Inventar](#inventar)) statt eines offenen Issues oder eines Alertmanager-Silence. grammi macht daraus `nixlab_host_mute_until_timestamp{host,reason}` (Gruppe `nixlab-inventory`), und `hosts/grammi/alerting/host-mute.nix` hängt an jede Metrik-Alarmregel `unless on (host) (nixlab_host_mute_until_timestamp > time())` an – auch an kritische, ein stummer Host löst keinen Push aus. Die Alarme gehen auf „resolved“, ihre Issues schließen sich; um 00:00 UTC nach `until` kommen sie ohne Deploy zurück, und `HostMuteExpired` (warning) feuert, bis der Eintrag entfernt oder verlängert ist. Nie stumm: die Regeln in `alerting/security.nix`, der Watchdog und `AlertIssuesFailing`. Die Journal-Regeln (LogsQL) können keine Metrik verknüpfen und bleiben, wie sie sind – ein ausgefallener Host loggt ohnehin nichts. Stumm wird alles, was das Host-Label trägt, auch eine Probe, die auf dem Host läuft. Dashboard: „Homelab / Alert issues“, Tabelle „Muted hosts“. Test: `just test-vm host-mute`.
+**Host stummschalten (nixlab#942):** Für ein Gerät, das bekanntermaßen länger ausfällt, `mute` in `inventory.json` (`until`, `reason`; siehe [Inventar](#inventar)) statt eines offenen Issues oder eines Alertmanager-Silence. grammi macht daraus `nixlab_host_mute_until_timestamp{host,reason}` (Gruppe `nixlab-inventory`), und `hosts/grammi/alerting/host-mute.nix` hängt an jede Metrik-Alarmregel `unless on (host) (nixlab_host_mute_until_timestamp > time())` an – auch an kritische, ein stummer Host löst keinen Push aus. Die Alarme gehen auf „resolved“, ihre Issues schließen sich; um 00:00 UTC nach `until` kommen sie ohne Deploy zurück, und `HostMuteExpired` (warning) feuert, bis der Eintrag entfernt oder verlängert ist. Nie stumm: die Regeln in `alerting/security.nix`, der Watchdog und `AlertIssuesFailing`. Die Journal-Regeln (LogsQL) können keine Metrik verknüpfen und bleiben, wie sie sind – ein ausgefallener Host loggt ohnehin nichts. Stumm wird alles, was das Host-Label trägt, auch eine Probe, die auf dem Host läuft. `LuciCertNotSynced` trägt den Host, der das Zertifikat überträgt, und beachtet deshalb zusätzlich die Stummschaltung des Geräts selbst. Dashboard: „Homelab / Alert issues“, Tabelle „Muted hosts“. Test: `just test-vm host-mute`.
 
 **Totmann-Schaltung:** Der Watchdog erreicht HA alle 5 min und startet dort den Timer `timer.nixlab_alerting_heartbeat` (20 min) neu. Läuft er ab, meldet die HA-Automation „nixlab Alerting stumm“: grammi, vmalert, Alertmanager oder der Weg zu HA ist ausgefallen. Ohne Internet zu Hause kommt nichts an. Alertmanager versucht es weiter, ein Alarm, der dann noch feuert, kommt danach an.
 
@@ -1380,6 +1381,15 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 Telefon einrichten: mit verbundenem NetBird in der App den Server `https://bark.homelab.example` hinzufügen, die angezeigte Test-URL kopieren und `just bark-device-key` ausführen; dann die neue Datei mit `git add` aufnehmen, `just topology`, committen und grammi deployen. Solange `hosts/grammi/bark.yaml` fehlt, ist der Empfänger aus; bark-server läuft auch ohne sie. NetBird braucht es nur zum Registrieren, die Pushes kommen über Apple. Der Geräteschlüssel reicht, um aufs Telefon zu pushen: deshalb liegt er in sops, steht in keinem Zugriffsprotokoll (Traefik protokolliert für diesen Namen nichts, und das Paket ist so gepatcht, dass sein eigenes Protokoll URL und Inhalt weglässt) und nie in den Meldungen des Empfängers. Die Daten des Servers (`/var/lib/bark-server`, nur Registrierungen) werden nicht gesichert: nach einem Verlust den Server neu hinzufügen und den neuen Schlüssel ablegen.
 
 **Testen:** `just alert-test` schickt einen künstlichen Alarm `Test` über Alertmanagers API auf grammi (dort gibt es kein `amtool`). Er geht nur aufs Telefon (HA und Bark), wird kein Issue und verschwindet nach 5 min von selbst. `just alert-test TestIssue` prüft den Weg zu den Issues: nach etwa 1 min ein Issue `[alert] TestIssue on test`, das sich schließt, sobald der Alarm nach 5 min endet. Ende-zu-Ende: auf einem Host `systemd-run --unit=alerting-selftest false`, nach höchstens etwa 5 min kommt UnitFailed; die Entwarnung kommt, wenn der Fehlschlag aus dem 30-min-Fenster fällt.
+
+#### remote-collector: eigenes Alerting
+
+Die Metriken von remote-collector bleiben auf der Box, grammis vmalert sieht ihre Platte daher nie (#804). Die Box hat ein eigenes **vmalert** gegen ihre lokale VictoriaMetrics, mit grammis Disk-Regeln aus derselben Datei (`hosts/grammi/alerting/disk-health.nix`): DiskFull, BtrfsDeviceErrors und die Smart*-Regeln oben. Ihr eigener **Alertmanager** schickt jeden Alarm direkt an ein **ntfy.sh**-Topic, über das Internet statt über das Mesh (die Box erreicht dort weiterhin nichts); ntfys eingebaute Vorlage `alertmanager` macht daraus eine lesbare Meldung, auch das Auflösen wird gemeldet. Das Topic in der ntfy-App abonnieren. Kein HA, kein Bark, keine Ruhefenster, keine Oberfläche für Stummschaltungen. Code: `hosts/remote-collector/alerting.nix`.
+
+- **Dead-Man's-Switch:** Der Watchdog der Box pingt alle 5 min einen eigenen healthchecks.io-Check. Bleiben die Pings aus (Box aus, ihr Alerting steht, Standort offline), meldet healthchecks.io das auf seinen eigenen Kanälen.
+- **Dashboard:** Disk Health im Grafana der Box (Port 3000), mit grammis Panels plus einer Zeile „Alert delivery“: feuernde Alarme, gesendete und fehlgeschlagene Benachrichtigungen pro Tag, Fehler beim Auswerten der Regeln.
+- **Einrichten:** Check bei healthchecks.io anlegen, Ping-URL kopieren, `just healthchecks-ping-url watchdog remote-collector`; dann `just ntfy-alerting remote-collector`, das Topic-URL und Access-Token des ntfy.sh-Kontos aus der Zwischenablage nimmt. Beide Dateien committen, `just deploy-push remote-collector`. Solange eine der Dateien fehlt, bleibt das Alerting aus.
+- **Test:** `just test-vm remote-collector` spielt eine kaputte und eine gesunde Platte in die VictoriaMetrics der VM ein und prüft, dass nur die kaputte feuert, dass der Alarm mit Token bei einem ntfy-Ersatz ankommt und der Watchdog bei einem healthchecks-Ersatz.
 
 ### Verbrauch der IoT-SIMs
 
@@ -1561,6 +1571,7 @@ Das NetBird-Mesh, DNS, der Reverse Proxy und wer was erreichen darf.
 
     - [Öffentliche DNS-Records anlegen](#öffentliche-dns-records-anlegen)
     - [Zertifikat für eine Shelly-Steckerleiste](#zertifikat-für-eine-shelly-steckerleiste)
+    - [Zertifikat für das LuCI eines OpenWrt-Geräts](#zertifikat-für-das-luci-eines-openwrt-geräts)
 
 -   **Verstehen**: warum es so gebaut ist
 
@@ -1654,7 +1665,7 @@ Die öffentlichen Zonen (`homelab.example`, `personal.example`, `family.example`
 | ist ein Dienst auf einem Host, in dessen Domain | `lab.dnsAliases."<fqdn>"` in der Konfiguration des Hosts (CNAME auf den Host) | `s3.aldrin.homelab.example` in `hosts/aldrin/garage.nix` |
 | gehört zu einem Host, ist aber kein CNAME in seiner Domain (Apex, andere Zone, TXT, MX …) | `services.dnscontrol.records` in der Konfiguration des Hosts | `short.homelab.example` A/AAAA in `hosts/aldrin/shortener.nix` |
 | ist ein Dienst hinter dem NetBird-Reverse-Proxy | `hosts/grammi/proxy-services.json` bzw. `terraform/netbird/proxy-names.json` | siehe [Neuen Dienst veröffentlichen](#neuen-dienst-veröffentlichen) |
-| gehört zu keinem Host (Mail, Verifizierungs-TXT, Delegation, fremder Dienst) | von Hand in `dns/dnsconfig.js` | Mailbox.org, Nabu Casa `home`, `dyn` |
+| gehört zu keinem Host (Verifizierungs-TXT, Delegation, fremder Dienst) | von Hand in `dns/dnsconfig.js` | Nabu Casa `home`, `dyn` |
 
 Die A/AAAA-Records eines Hosts selbst kommen aus `lab.publicAddress` (`modules/dns-lab.nix`) und brauchen keinen eigenen Eintrag. CAA-Records ebenfalls nicht: Sie entstehen aus `services.acmeCaa.clients` (`modules/dns-caa.nix`).
 
@@ -1787,6 +1798,32 @@ Der Strom an Ausgang 1 bleibt über den Neustart an (`initial_state` restore_las
 
 Weiter mit: [Netzwerk](#netzwerk).
 
+## Zertifikat für das LuCI eines OpenWrt-Geräts
+
+Das LuCI der OpenWrt-Geräte im Verwaltungsnetz (APs, Switches) bekommt ein Let's-Encrypt-Zertifikat von ursalia (nixlab#389). Die Geräte betreiben keinen ACME-Client: `hosts/ursalia/luci-cert-push.nix` bestellt je Gerät ein Zertifikat über dns01proxy auf grammi und schiebt es per SSH hinein. Die Namen sind die Gerätenamen unter der Lab-Domain (`ap-dachboden.homelab.example`), nur von gruffis dnsmasq beantwortet; sie stehen in den CT-Logs.
+
+### So funktioniert es
+
+- **Bestellung:** `security.acme.certs.<Name>` auf ursalia, mit legos `httpreq`-Provider gegen `https://acme.homelab.example:8446` (dns01proxy-Konto `luci`, nur für die Gerätenamen erlaubt). Es ist ursalias eigenes ACME-Konto, sein CAA-Pin deckt die Namen also schon ab. Ursalias deSEC-Token wird nicht größer: Die Zertifikate nutzen den Provider `desec` nicht.
+- **Push:** Der Textfile-Writer `luci-cert-push` läuft alle 6 Stunden. Er vergleicht das Zertifikat, das ursalia hält, mit dem, das das Gerät auf 443 ausliefert. Weichen sie ab, schickt er Kette und Schlüssel per SSH an den erzwungenen Befehl `/usr/libexec/luci-cert-install` (`openwrt/luci-cert-install.sh`); der schreibt uhttpds Zertifikatsdateien (`uhttpd.main.cert` und `.key`, standardmäßig `/etc/uhttpd.crt` und `.key`) und startet uhttpd neu. Ein Werksreset oder ein neues Image wird vom nächsten Lauf repariert.
+- **Der SSH-Schlüssel** ist in der `authorized_keys` des Geräts eingeschränkt (`restrict,command=...`, `openwrt/ap/gen-files.sh`): Er kann ein Zertifikat installieren und sonst nichts. Der Host-Key des Geräts ist aus dem Inventar festgenagelt.
+- **Zugriff:** gruffis Firewall-Regeln ursalia → Gerät auf tcp 22 und 443 (aus denselben Inventar-Diensten). Der Proxy ist über die NetBird-Policy `shelly-runner-acme` erreichbar, die ursalia abdeckt.
+- **Metriken und Alarme:** `nixlab_luci_cert_push_synced`, `_push_success`, `_not_after_timestamp_seconds`; Alarm `LuciCertNotSynced`. Die Erneuerung des Zertifikats selbst überwacht `CertExpiring`, einen stillen Timer `TextfileWriterStale`.
+
+### Ein neues Gerät
+
+1. Inventar: ein Dienst `luci-<Host>-web` mit einem `lan`-Endpunkt (dem Namen) und `"hosts": ["<Host>"]`; der Host braucht `sshHostKeys` und eine feste IPv4-Adresse.
+2. `just desec-names` (der Name kommt in grammis Token), `just desec-apply`, `just dns-gen` (der CAA-Pin), `just dns-push`, `just gruffi-dns-apply` (der A-Record).
+3. grammi (Allow-Liste des Kontos), gruffi (Firewall-Regeln) und ursalia ausrollen.
+4. Das Gerät braucht den Installer und den öffentlichen Schlüssel des Runners: ein neues Image (nur für die Access Points: `openwrt/ap/gen-files.sh` legt `/usr/libexec/luci-cert-install` und die `authorized_keys`-Zeile an; `openwrt/gs1900-8hp/gen-files.sh` tut das nicht, Switches brauchen vorerst den manuellen Weg) oder von Hand: `openwrt/luci-cert-install.sh` nach `/usr/libexec/luci-cert-install` kopieren (Modus 755) und `restrict,command="/usr/libexec/luci-cert-install" <Inhalt von hosts/ursalia/luci-cert-push.pub>` in `/root/.ssh/authorized_keys` eintragen.
+5. Prüfen: `systemctl start luci-cert-push` auf ursalia, dann verifiziert `curl -sv https://<Name>/`, und `nixlab_luci_cert_push_synced` ist 1.
+
+### Erste Einrichtung
+
+`just luci-cert-push-setup` erzeugt das Proxy-Passwort und den SSH-Schlüssel und schreibt `hosts/ursalia/luci-cert-push.yaml`, `hosts/ursalia/luci-cert-push.pub` und `hosts/grammi/dns01proxy-luci.yaml`. Solange die erste Datei fehlt, tut das ursalia-Modul nichts. Danach: grammi ausrollen (das Konto), `just dns-gen` und `just dns-push` (der CAA-Pin zuerst), ursalia ausrollen.
+
+Weiter mit: [Netzwerk](#netzwerk).
+
 ## Netzwerk
 
 - **NetBird-Mesh** (`192.0.2.0/24` und `2001:db8:203:0::/64`, Peer-Namen unter `peer.homelab.example`): Control Plane auf grammi, Login über Pocket ID. Private Range (RFC 1918) statt CGNAT, weil tailscaled Pakete aus 100.64/10 verwarf, solange beide Clients parallel liefen; ein Umnummerieren würde heute jeden Peer verschieben.
@@ -1894,7 +1931,7 @@ AdGuard Home auf ursalia (`hosts/ursalia/adguardhome.nix`, seit 2026-11-01) filt
 - **Admin-UI** über `adguard.homelab.example`: Reverse Proxy mit SSO für `homelab_admins`, danach AdGuards eigener Login (Benutzer `admin`). Beides: Den Listener auf ursalia (Port 8096) erreichen außer dem Proxy auch die Admin-Workstations (alle Ports), und AdGuard soll nicht davon abhängen, dass die Policies so eng bleiben – ohne eigenen Login stünde es jedem offen, der den Port direkt anspricht.
 - **Passwort:** Klartext nur in 1Password, ursalia bekommt nur den bcrypt-Hash (`hosts/ursalia/adguardhome.yaml`), den AdGuard beim Start in seine Konfiguration einsetzt. Neues Passwort: `just adguardhome-password`, in 1Password ablegen, committen, ursalia deployen.
 - **Break-Glass** ohne Pocket ID und Proxy: `ssh -L 3020:127.0.0.1:3020 root@ursalia.peer.homelab.example`, dann `http://127.0.0.1:3020` mit dem Passwort aus 1Password.
-- **Ausfall von ursalia im Mesh:** NetBird versucht AdGuard noch etwa eine Minute lang, weicht dann auf das DNS des Geräts aus und kehrt von selbst zurück, sobald AdGuard wieder antwortet (getestet 2026-11-01 mit dem iPhone: AdGuard 2 min gestoppt, Seiten luden weiter, gut 20 s nach dem Neustart wieder bei AdGuard). Ein Ausfall kostet also das Filtern, nicht die Namensauflösung. Im LAN übernimmt gruffi: Er leitet an AdGuard weiter und löst selbst auf, wenn es nicht antwortet (nixlab#105).
+- **Ausfall von ursalia im Mesh:** Die Nameserver-Gruppe hat FFMUC (`5.1.66.255`) als zweiten Server. NetBird fragt ihn, wenn AdGuard fehlschlägt oder nicht innerhalb von 2,5 s antwortet, ein Ausfall kostet also das Filtern, nicht die Namensauflösung. Von selbst weicht NetBird nicht auf das DNS des Geräts aus (macOS-Client 0.85.2, 2026-12-18). Ein ausgefallener Server rückt ans Ende der Liste, ein Client kann also nach der Rückkehr von ursalia ungefiltert bleiben, bis sich seine DNS-Konfiguration ändert oder NetBird neu startet. Im LAN übernimmt gruffi: Er leitet an AdGuard weiter und löst selbst auf, wenn es nicht antwortet (nixlab#105).
 - **gruffi** verteilt sich selbst als DNS-Server und leitet an AdGuard weiter, mit der Client-Adresse als ECS (`openwrt/gruffi/uci.nix`). Für IPv6 hat ursalia eine feste Adresse im ULA des Heimnetzes, `<ULA-/64>::53` auf dem Kabel (aus `sites.home.ipv6Ula` und `ipv6SubnetId` abgeleitet, `hosts/ursalia/adguardhome.nix`). ursalia selbst übernimmt angekündigte DNS-Server weder per DHCPv4 noch per RA/DHCPv6.
 
 #### Namen des Routers: bedingte Weiterleitung
@@ -2384,6 +2421,8 @@ Alle pro Name, unter `services.crowdsecWaf.hosts."<name>"`:
 | `cloud.homelab.example` (OpenCloud) | Block; `no-server-side-scripts` aus auf `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 aus für WebDAV-Methoden, PUT, PATCH und DELETE, CRS 942290 aus auf `/graph/`; POST/PUT/PATCH-Bodies auf `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` ungeprüft | die Sync-Clients nutzen ownClouds Pfade und WebDAV; Uploads mit `proxy_request_buffering off` |
 | `mail.homelab.example` (Stalwart: OAuth-Login, JMAP) und `webmail.homelab.example` (Bulwark) | Detect ab dem ersten Deploy (mit #911), danach Block; webmail: CRS 911100 aus für PUT und DELETE unter `/api/auth/` (Bulwarks Session- und Token-Routen) und auf `/api/plugin-secrets` (Plugin-Zugangsdaten), POST-Bodies unter `/api/plugin-proxy` ungeprüft (Paperless-Uploads, #1169); mail: `no-server-side-scripts` und `foreign-stack-probing` aus auf `/jmap/download/`; POST-Bodies unter `/jmap` ungeprüft | Downloads tragen den Dateinamen des Anhangs im Pfad; Uploads bis 50 MB und Entwürfe mit HTML, das die Out-of-Band-CRS als XSS liest (#853, #695) |
 | `karakeep.homelab.example` (Proxy-Listener von Karakeep) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/v1/` | die REST-API (floccus, Apps) nutzt sie; sechs in einem Sync sperrten die Heimleitung (#544) |
+| `inv.homelab.example` (Proxy-Listener von OpenInvento) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/` | die App ändert und löscht über ihre REST-API |
+| `readeck.homelab.example` (Proxy-Listener von Readeck) | Block, CRS in Band (siehe Hosts); CRS 911100 aus für PATCH und DELETE | Labels, Markierungen und Löschen nutzen sie; die Methoden-Allowlist gilt weiter (#571) |
 | `short.homelab.example`, `fotos.homelab.example`, `grafana.homelab.example` (nur die Pfade öffentlicher Dashboards) | Block | öffentlich, ohne Login, in den Detect-Daten nur Scanner |
 | ACME, MQTT 8883, Home-Assistant-App | nichts zu tun | DNS-01 / tls-alpn, reines TCP, und HA läuft über den NetBird-Proxy, nicht über diese Front Doors |
 
@@ -2432,7 +2471,7 @@ Wie lange „rechtzeitig“ ist: `services.crowdsecWaf.appsecTimeout` (500 ms, d
 
 Die Probe (`services.crowdsecWaf.probe.package`) schickt ihre Anfrage von `127.0.0.2` (`services.crowdsecWaf.probe.address`) mit dem Bouncer-Key des Hosts, den der Writer als systemd-Credential bekommt. CrowdSec versieht seine AppSec-Zähler mit der Absenderadresse der Verbindung (`source`), bei allem, was ein Bouncer weiterreicht, also `127.0.0.1`; vmagent verwirft die Serien mit der Adresse der Probe (`services.crowdsecWaf.probe.metricRelabelConfigs`), die Zähler zeigen also nur Bouncer-Traffic. Die Laufzeit-Histogramme tragen `source` ebenfalls und werden genauso gefiltert. Ohne Key (ein Host vor `just waf-key` oder eine nicht lesbare Key-Datei) öffnet die Probe nur eine TCP-Verbindung; `nixlab_waf_appsec_up` heißt dann „der Port nimmt Verbindungen an“, nicht „AppSec antwortet per HTTP“. Bei nicht lesbarem Key ist `nixlab_waf_appsec_probe_ok` 0. Bis #452 fragte die Probe ohne Key, und CrowdSec loggte einmal pro Minute „missing API key“ als Fehler.
 
-Alarme (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (5 Minuten keine Antwort), `WafAppsecProbeFailed` (antwortet, aber die Anfrage mit Key scheitert 10 Minuten lang: Key gesperrt oder Regeln kaputt), `WafBlocksHigh` (mehr als 100 abgewiesene Requests pro Stunde auf einem Namen), `WafUncheckedHigh` (mehr als 10 ungeprüfte Requests in 15 Minuten auf einem Namen, 30 Minuten lang – ein Neustart-Schub löst ihn nicht aus; für Traefik pro Host aus dem Journal, `hosts/grammi/alerting/journal.nix`). Dashboard: Web & Security, Zeile „AppSec WAF“.
+Alarme (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (5 Minuten keine Antwort), `WafAppsecProbeFailed` (antwortet, aber die Anfrage mit Key scheitert 10 Minuten lang: Key gesperrt oder Regeln kaputt; auch wenn `nixlab_waf_appsec_key_configured` 0 ist, ein Host mit WAF und noch ohne `just waf-key`, bei dem die Probe allein `up=1` meldet), `CrowdsecFirewallBouncerSilent` (kritisch: der Firewall-Bouncer eines CrowdSec-Hosts hat 15 Minuten lang keine angenommene LAPI-Anfrage gestellt, sein Key fehlt also, ist falsch oder widerrufen – auf jedem Host in `cs_info`), `WafBlocksHigh` (mehr als 100 abgewiesene Requests pro Stunde auf einem Namen), `WafUncheckedHigh` (mehr als 10 ungeprüfte Requests in 15 Minuten auf einem Namen, 30 Minuten lang – ein Neustart-Schub löst ihn nicht aus; für Traefik pro Host aus dem Journal, `hosts/grammi/alerting/journal.nix`). Dashboard: Web & Security, Zeile „AppSec WAF“.
 
 ### Hosts
 
@@ -2440,7 +2479,7 @@ Alarme (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (5 Minuten keine 
 | --- | --- | --- |
 | zummi | `auth.homelab.example` | Block (seit 2026-11-08) |
 | aldrin | `short.homelab.example`, `fotos.homelab.example` | Block (#4) |
-| ursalia | `inv.homelab.example` (Proxy-Listener von OpenInvento, vor den öffentlichen Fundseiten-Pfaden) | Block (#503) |
+| ursalia | `inv.homelab.example` (Proxy-Listener von OpenInvento, vor den öffentlichen Fundseiten-Pfaden) | Block (#503); Ausnahme unter `/api/` siehe oben |
 | ursalia | `karakeep.homelab.example` (Proxy-Listener) | Block (Standard des Hosts); Ausnahme unter `/api/v1/` siehe oben |
 | ursalia | `readeck.homelab.example` (Proxy-Listener) | Block, mit Methoden-Allowlist (GET, HEAD, POST, PATCH, DELETE, OPTIONS); CRS in Band im Modus `detect` seit dem Deploy von #571 (Treffer alarmiert, nicht abgewiesen; `block` folgt nach ein, zwei Tagen ohne Fehlalarme; Option `crsInBand`, reine CRS-Treffer füttern keinen Ban) |
 | aldrin | `cloud.homelab.example` | Block (seit 2026-11-30, #4) |
@@ -3079,6 +3118,7 @@ Dienste veröffentlichen und betreiben: Module, Container-Images, Mail.
     - [Neuen Dienst veröffentlichen](#neuen-dienst-veröffentlichen)
     - [Container-Image aktualisieren](#container-image-aktualisieren)
     - [Mail-Sortierung für ein Konto einrichten](#mail-sortierung-für-ein-konto-einrichten)
+    - [Mail-Client per IMAP und SMTP verbinden](#mail-client-per-imap-und-smtp-verbinden)
     - [Mail-Client per JMAP verbinden](#mail-client-per-jmap-verbinden)
     - [Mail bis zu einem Datum zurückstellen](#mail-bis-zu-einem-datum-zurückstellen)
     - [Webmail-Plugins (Bulwark)](#webmail-plugins-bulwark)
@@ -3315,11 +3355,51 @@ Konten: `admin@homelab.example`, `ops@homelab.example`, `mail@personal.example`,
 
 Eine Mail von außen schicken und ihre Header ansehen: `X-Homelab-Transport: tls=TLSv1.3; ip=…`. Stalwarts Log zeigt das Sieve-Ergebnis (`journalctl -u stalwart` auf sunni). Der VM-Test `just test-vm stalwart-sieve` führt dieselben Skripte aus.
 
+Weiter mit: [Mail-Client per IMAP und SMTP verbinden](#mail-client-per-imap-und-smtp-verbinden).
+
+## Mail-Client per IMAP und SMTP verbinden
+
+Stalwart auf sunni bietet Mail-Programmen IMAP und SMTP-Submission an. Diese Seite nennt die Servereinstellungen, sagt, wie ein Gerät ein eigenes App-Passwort bekommt, und listet, was nach der Einrichtung zu prüfen ist. Apps, die JMAP statt IMAP sprechen, brauchen andere Einstellungen: siehe [Mail-Client per JMAP verbinden](#mail-client-per-jmap-verbinden).
+
+### Einstellungen
+
+Die Einstellungen sind für jedes Postfach gleich:
+
+| | Server | Port | Sicherheit | Benutzer |
+| --- | --- | --- | --- | --- |
+| Eingang (IMAP) | `sunni.homelab.example` | 993 | SSL/TLS | die Adresse |
+| Ausgang (SMTP) | `sunni.homelab.example` | 465 | SSL/TLS | die Adresse |
+
+Jede Mail-Domain veröffentlicht SRV-Records für diese beiden Dienste (`hosts/sunni/mail-dns.nix`). Clients, die sie abfragen, brauchen nur die Adresse.
+
+### App-Passwort pro Gerät
+
+Jedes Gerät bekommt ein eigenes App-Passwort. Das Hauptpasswort bleibt in 1Password und kommt in keinen Client; so trifft der Verlust eines Geräts nur ein Geheimnis, das sich widerrufen lässt. Vom Arbeitsplatz aus, wenn der 1Password-Eintrag des Postfachs mit dem Tag `stalwart` vorhanden ist (siehe `just mail-password`):
+
+```bash
+just mail-app-password admin@homelab.example iPhone
+```
+
+Stalwart erzeugt das Geheimnis. Das Rezept legt es direkt in einem neuen 1Password-Login `<Adresse> – <Gerät>` ab (Tresor Private, Tag `stalwart-app`) und gibt es nie aus.
+
+- `just mail-app-passwords <Adresse>` listet die App-Passwörter eines Postfachs, ohne die Geheimnisse.
+- `just mail-app-password-revoke <Adresse> <Gerät oder ID>` widerruft eines und archiviert seinen 1Password-Eintrag. Das gilt für ein verlorenes Gerät oder einen alten Mac.
+- Stalwarts Weboberfläche (nur im Mesh) zeigt sie ebenfalls.
+
+### Gerät einrichten
+
+- Mac: Systemeinstellungen → Internetaccounts → Account hinzufügen → Weiteren Account hinzufügen… → Mail-Account. Wählt Mail andere Einstellungen, in Mail → Einstellungen → Accounts „Verbindungseinstellungen automatisch verwalten“ ausschalten und die Werte oben von Hand eintragen.
+- iPhone: Einstellungen → Apps → Mail → Mail-Accounts → Account hinzufügen → Andere → Mail-Account hinzufügen, Typ IMAP, die Werte oben.
+
+### Prüfen
+
+Von jedem Gerät senden und empfangen. Eine Antwort muss die richtige Absenderadresse zeigen. Gesendet, Entwürfe und Papierkorb müssen in den Ordnern des Servers landen, nicht unter „Auf meinem Mac“ oder „Auf meinem iPhone“.
+
 Weiter mit: [Mail-Client per JMAP verbinden](#mail-client-per-jmap-verbinden).
 
 ## Mail-Client per JMAP verbinden
 
-Stalwart auf sunni spricht JMAP neben IMAP und SMTP. Diese Seite sagt, wo der JMAP-Server liegt, wie ein Client ihn findet, wie er sich anmeldet und was für eine neue App zu ändern ist. Die Fakten stammen aus der Einrichtung der iOS-App Plume (admin/nixlab#1189, admin/nixlab#1195). Die IMAP- und SMTP-Einstellungen stehen in `docs/mail-migration.md`, Abschnitt „5. Clients“.
+Stalwart auf sunni spricht JMAP neben IMAP und SMTP. Diese Seite sagt, wo der JMAP-Server liegt, wie ein Client ihn findet, wie er sich anmeldet und was für eine neue App zu ändern ist. Die Fakten stammen aus der Einrichtung der iOS-App Plume (admin/nixlab#1189, admin/nixlab#1195). Die IMAP- und SMTP-Einstellungen stehen in [Mail-Client per IMAP und SMTP verbinden](#mail-client-per-imap-und-smtp-verbinden).
 
 ### Server
 
@@ -3425,7 +3505,7 @@ Weiter mit: [Webmail-Plugins (Bulwark)](#webmail-plugins-bulwark).
 
 ## Webmail-Plugins (Bulwark)
 
-Bulwark auf sunni betreibt sieben Plugins (admin/nixlab#1169, #1287). Sie stehen in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), nie im Admin-Dashboard von Bulwark, das aus ist. Änderungen gehen über Nix und ein Deploy.
+Bulwark auf sunni betreibt neun Plugins (admin/nixlab#1169, #1287, #1413). Sie stehen in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), nie im Admin-Dashboard von Bulwark, das aus ist. Änderungen gehen über Nix und ein Deploy.
 
 ### Was läuft
 
@@ -3438,8 +3518,21 @@ Bulwark auf sunni betreibt sieben Plugins (admin/nixlab#1169, #1287). Sie stehen
 | timezones | Zeitzonen neben der Uhr; Einstellungen je Nutzer |
 | paperless | Suche, Vorschau und Upload zu Paperless auf ursalia |
 | snooze | legt eine Nachricht bis zu einem Datum beiseite (Ordner `Wiedervorlage`, Schlagwort `snooze-…`); der Job auf sunni holt sie zurück, siehe [Wiedervorlage](#mail-bis-zu-einem-datum-zurückstellen). Das eigene Plugin aus `admin/bulwark-snooze`, gebaut in `hosts/sunni/webmail.nix`, nicht in der Hotfix-Datei |
+| smime | signiert, prüft, verschlüsselt und entschlüsselt S/MIME-Mail im Browser (1.6.0). Privilegiert, nur angeboten: jeder Nutzer schaltet es selbst ein. Siehe [Ende-zu-Ende-Verschlüsselung](#ende-zu-ende-verschlüsselung-smime-openpgp) |
+| pgp-true-end-to-end | dasselbe für OpenPGP (2.1.0, `paulhenry46/pgp-plugin`). Privilegiert, nur angeboten. Siehe [Ende-zu-Ende-Verschlüsselung](#ende-zu-ende-verschlüsselung-smime-openpgp) |
 
-Bewusst nicht: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays. PGP und S/MIME brauchen eine eigene Sandbox-Subdomain und laufen getrennt.
+Bewusst nicht: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays. calendar-true-end-to-end folgt eine Woche nach den beiden oben (admin/nixlab#1413, Entscheidung 2a).
+
+### Ende-zu-Ende-Verschlüsselung (S/MIME, OpenPGP)
+
+Beide Plugins sind privilegiert (`crypto:full`; PGP zusätzlich `email:raw-send`, `http:fetch`, `contacts:write`). Bulwark führt sie in einem Frame auf einer eigenen Origin aus, ihr Code teilt also weder Speicher noch Cookies mit dem Webmail.
+
+- Die Origin ist `plugins.webmail.homelab.example` (`settings.pluginFrameSubdomain = "plugins"`; Bulwark nimmt nur `<Label>.<Webmail-Host>`). Sie hat einen DNS-Alias auf sunni, ein Zertifikat (DNS-01, `acme-names.json`), einen vhost mit der AppSec-WAF in Detect und eine eigene öffentliche Probe. Der vhost proxyt die ganze App wie der Webmail-Name, Login-, JMAP-Proxy- und Session-Routen sind dort also ebenfalls erreichbar; nur `/admin` und `/api/admin` antworten mit 404, außer den signierten Bundles und öffentlichen Einstellungen der Plugins (nur lesend). Die eigene Origin trennt Speicher und Cookies; sie schränkt keine Routen ein.
+- Es läuft nur das signierte Bundle des Admins: kein unsignierter und kein vom Nutzer installierter Weg (`pluginsUploadEnabled = false`).
+- Schlüssel erreichen weder den Server noch das Repo. S/MIME: eine PKCS#12-Datei, mit der Passphrase des Nutzers verschlüsselt, in IndexedDB des Browsers. PGP: der Schlüssel des Nutzers im Browser.
+- Angeboten, nicht erzwungen (Entscheidung 3a): Jeder Nutzer schaltet das Plugin in den Einstellungen ein und importiert ein Zertifikat oder einen Schlüssel.
+- Testzertifikate für den ersten Lauf kommen von einer Wegwerf-CA, nie von einer Lab-CA (Entscheidung 7b). Die öffentliche CA wird nach dem Test gewählt.
+- Reihenfolge beim Ausrollen: zuerst `just desec-apply` (der Token darf dann DNS-01 für den neuen Namen beantworten), `just dns-push`, dann sunni deployen.
 
 ### Aufbau
 
@@ -3494,6 +3587,7 @@ OpenTodo ist eine Local-first-Aufgabenverwaltung: ein Go-Binary mit eingebettete
 | Host-Teil, Entscheidungen, Prüfung, Single Sign-on | `hosts/grammi/opentodo.nix` |
 | Pocket-ID-Client | `terraform/pocket-id/opentodo.tf` |
 | OIDC-Client-Secret (sops, `just opentodo-oidc-secret`) | `hosts/grammi/opentodo-oidc.yaml` |
+| SMTP-Passwort (sops, `just opentodo-smtp-secret`) | `hosts/grammi/opentodo-smtp.yaml` |
 | Name am Reverse Proxy, SSO-Gruppen, Traefik-Port | `hosts/grammi/proxy-services.json` |
 | DNS-Eintrag (CNAME auf `netbird-proxy.homelab.example`) | `dns/generated.js` (`just dns-gen`) |
 | Backup | `hosts/grammi/backup.nix` |
@@ -3519,7 +3613,7 @@ Der Dienst lauscht nur auf `127.0.0.1:7610`. Der NetBird-Reverse-Proxy erreicht 
 4. Prüfen, dass das iOS-Relay aus ist: In den Einstellungen muss die Owner-Einstellung `push.apple_relay` leer sein. Laut Doku schaltet diese Einstellung das Relay ein, nicht die Variable; auf einem laufenden Server ist das noch nicht geprüft.
 5. Das lokale Backup unter Einstellungen, Server, Backups einschalten (siehe [Backup](#backup)).
 
-SMTP über Stalwart folgt in #1398.
+Ausgehende Mail steht unter [Ausgehende Mail](#ausgehende-mail).
 
 ### Single Sign-on
 
@@ -3531,6 +3625,16 @@ OpenTodo meldet Personen mit Pocket ID an, hinter der SSO des Proxys (admin/nixl
 - **Notzugang:** Der Owner behält das Passwortformular unter `/?owner=1`. Ist Pocket ID ausgefallen, `OPENTODO_OIDC_SSO_ONLY = "false"` in `hosts/grammi/opentodo.nix` setzen und deployen: Die Umgebung gewinnt gegen den gespeicherten Schalter.
 - **Owner-Passwort verloren:** `just opentodo-owner-reset-link` führt `opentodo reset-owner-password` auf grammi aus (als Benutzer des Dienstes, in seinem Mount-Namespace) und legt den einmaligen, 24 Stunden gültigen Link im 1Password-Eintrag „OpenTodo owner reset link“ ab, nie auf dem Bildschirm. Öffnen, Passwort setzen, als Login-Eintrag aufheben, den Link-Eintrag löschen.
 - **Secret rotieren:** `tofu apply -replace=pocketid_client.opentodo` in `terraform/pocket-id`, dann `just opentodo-oidc-secret`, committen, grammi deployen.
+
+### Ausgehende Mail
+
+Einladungen, Passwort-Resets und die Wochenübersicht gehen über Stalwart auf sunni hinaus: `sunni.homelab.example`, Port 465, TLS, als eigenes Absenderkonto `opentodo@homelab.example` (nur Senden, `lib/mail.nix`). Der Absender ist `OpenTodo <opentodo@homelab.example>`. Der Host setzt die `OPENTODO_SMTP_*`-Variablen erst, wenn `hosts/grammi/opentodo-smtp.yaml` existiert, weil OpenTodo bei einer unvollständigen Konfiguration beim Start abbricht; bis dahin meldet eine Build-Warnung, dass keine Mail rausgeht.
+
+1. `just mail-app-password opentodo@homelab.example OpenTodo` legt ein App-Passwort auf sunni an und hebt es in 1Password auf.
+2. `just opentodo-smtp-secret` kopiert es nur über Pipes in die sops-Datei. Datei committen, grammi ausrollen.
+3. Als Owner unter Einstellungen, Server, Ausgehende E-Mail „Test-E-Mail senden“ drücken. Das Panel nennt die Stufe, die scheitert; die Felder sind dort schreibgeschützt, weil die Variablen gewinnen.
+
+Das App-Passwort lässt sich einzeln widerrufen (`just mail-app-password-revoke opentodo@homelab.example OpenTodo`), ohne andere Dienste zu berühren. Zum Rotieren widerrufen, ein neues anlegen und das Rezept erneut ausführen.
 
 ### Backup
 
@@ -3568,7 +3672,7 @@ Ein Build aus den Quellen (Go und der npm-Build in `web/`) ersetzt das Release-B
 
 Die OpenTodo-Integration für Home Assistant ([OpenTodoApp/opentodo-homeassistant](https://github.com/OpenTodoApp/opentodo-homeassistant), HACS) macht aus den Listen `todo.`-Entitäten und einen Kalender „Tasks“; die techo5-Shows zeigen sie im eingebauten To-do-Tab und unter Next up auf der Uhr (admin/nixlab#1463).
 
-- **Weg, nur Mesh:** Home Assistant bekommt kein DNS aus dem Mesh, und die SSO des Proxys würde `opentodo.homelab.example` mit ihrer Anmeldeseite beantworten. Deshalb wählt es grammis Mesh-IP auf einem eigenen Traefik-Entrypoint `opentodo-api` an (Port in `hosts/grammi/opentodo-api.json`, 8093), der `/api/` durchlässt und sonst nichts (alles andere ist Traefiks 404). Die NetBird-Policy `home-assistant-opentodo-api` (`terraform/netbird/opentodo-api.tf`) lässt nur die Gruppe `home-assistant` hin, `techo5-opentodo-api` die Gruppe `techo5` für das Add-on der Shows `techo5-opentodo`, das je Show ein eigenes API-Token nutzt; die Admin-Arbeitsplätze erreichen ohnehin jeden Port auf grammi (`admin-to-servers`). Klartext-HTTP im WireGuard-Tunnel; am Reverse Proxy gibt es keinen Bypass-Pfad, die API bleibt aus dem Internet heraus.
+- **Weg, nur Mesh:** Home Assistant bekommt kein DNS aus dem Mesh, und die SSO des Proxys würde `opentodo.homelab.example` mit ihrer Anmeldeseite beantworten. Deshalb wählt es grammis Mesh-IP auf einem eigenen Traefik-Entrypoint `opentodo-api` an (Port in `hosts/grammi/opentodo-api.json`, 8093), der `/api/` und `/healthz` durchlässt (die Integration prüft es vor dem Token) und sonst nichts (alles andere ist Traefiks 404). Die NetBird-Policy `home-assistant-opentodo-api` (`terraform/netbird/opentodo-api.tf`) lässt nur die Gruppe `home-assistant` hin, `techo5-opentodo-api` die Gruppe `techo5` für das Add-on der Shows `techo5-opentodo`, das je Show ein eigenes API-Token nutzt; die Admin-Arbeitsplätze erreichen ohnehin jeden Port auf grammi (`admin-to-servers`). Klartext-HTTP im WireGuard-Tunnel; am Reverse Proxy gibt es keinen Bypass-Pfad, die API bleibt aus dem Internet heraus.
 - **Adresse:** `tofu output opentodo_api_address` (`http://<grammi Mesh-IP>:8093`), die Server-URL der Integration.
 - **Host-Prüfung:** nicht nötig. `OPENTODO_BASE_URL` weist nur Schreibzugriffe mit Cookie von einer Browserseite unter anderem Namen ab (`Origin`); die Integration schickt einen Bearer-Token ohne `Origin`.
 - **Token:** ein OpenTodo-API-Token „Home Assistant“ mit Full access, damit ein Tipp auf der Show die Aufgabe erledigt (entschieden 2026-12-14). Er liegt nur in 1Password und in Home Assistant, nie auf den Shows.
@@ -3628,7 +3732,11 @@ OpenTodo läuft mit SSO-only (`OPENTODO_OIDC_SSO_ONLY=true`, siehe [Single Sign-
 2. Zuerst OpenTodo sichern, wenn der Deploy es mit aktualisiert (seine Migrationen gehen nur vorwärts), dann grammi deployen.
 3. `just netbird-apply` für den Proxy-Dienst.
 4. `just opentodofamily-setup-code` legt den Setup-Code des laufenden Starts in 1Password ab (Eintrag „OpenTodoFamily setup code“, Tresor Private), nie auf dem Bildschirm. Ein Neustart erzeugt einen neuen.
-5. Den Namen öffnen, über den Proxy anmelden, den Code eingeben. Der Owner meldet sich mit dem OpenTodo-Passwort an und wählt den Workspace.
+5. In OpenTodo legt der Owner einen Workspace für das Zuhause an (Settings, Workspaces, New workspace) und lädt per E-Mail ein, wer dort wohnt. OpenTodoFamily bietet nur einen Workspace an, der dem Owner gehört, nie den persönlichen Standard-Workspace; ohne einen meldet es „You do not own a workspace yet“. Ohne ausgehende E-Mail erscheint die Einladung nur in den Benachrichtigungen des Mitglieds (die Glocke neben seinem Namen), wo es sie annimmt.
+6. Den Namen öffnen, über den Proxy anmelden, den Code eingeben. Der Owner meldet sich mit dem OpenTodo-Passwort an und wählt den Workspace. Den Code bald nach Schritt 4 eingeben: Ein Neustart dazwischen (das nächtliche Upgrade, eine sops-Änderung) macht ihn ungültig.
+7. Home, Add, With an account nimmt die Mitglieder auf; es fragt nach dem OpenTodo-Passwort des Owners. Bietet 1Password einen Login an, den es für `opentodofamily.homelab.example` gespeichert hat, ist das nicht das OpenTodo-Passwort („The password is not right.“): den OpenTodo-Login des Owners nehmen.
+
+Melden OpenTodo oder OpenTodoFamily nach Ablauf der SSO-Sitzung des Proxys, sie erreichen den Server nicht, einmal am Cache vorbei neu laden (Umschalt+Cmd+R oder ein privates Fenster). Der Service Worker der App beantwortet die Adresse mit `?session_token=` aus seinem Cache, sodass der Proxy sein Cookie nie setzt.
 
 ### Backup
 
@@ -3693,7 +3801,7 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 | `cloud` | OpenCloud | aldrin | öffentlich (nginx), Login über Pocket ID; nicht hinter dem Reverse Proxy, dessen SSO würde die Sync-Clients aufhalten |
 | `short.homelab.example` | Kurz-URL-Dienst (Chhoto URL) | aldrin | öffentlich (nginx), Codes ohne Login, Verwaltung unter `/admin/manage/` über Pocket ID |
 | `mealie` | Mealie | grammi | Reverse Proxy + SSO, API für die techo5-Shows im Mesh ([Anleitung](#mealie-rezepte-auf-einer-techo5-show)); `rezepte` leitet bis zum Ende des Übergangs dorthin weiter (#603) |
-| `traccar` | Traccar | grammi | Reverse Proxy + SSO; Geräte-Eingang für Teltonika-Tracker direkt öffentlich unter `teltonika-obd.homelab.example:5027` (TLS) |
+| `traccar` | Traccar | grammi | nur Mesh (die App Traccar Manager kommt nicht durch das SSO des Proxys); Geräte-Eingang für Teltonika-Tracker direkt öffentlich unter `teltonika-obd.homelab.example:5027` (TLS) |
 | `grist` | Grist | grammi | Reverse Proxy + SSO |
 | `opentodo` | OpenTodo | grammi | Reverse Proxy + SSO, [Anleitung](#opentodo-betreiben-und-aktualisieren); Nummer `*031` in der Übersicht von #603 |
 | `opentodofamily` | OpenTodoFamily | grammi | Reverse Proxy + SSO, [Anleitung](#opentodofamily-betreiben); Nummer `*032` in der Übersicht von #603 |
@@ -4287,6 +4395,8 @@ gusto wurde bewusst schlank aufgesetzt (2026-10-21): keine App-Liste aus der alt
 
 Projektregel: Konfiguration liegt unter `~/.config/<tool>`, wo immer das Tool es unterstützt – zsh (`ZDOTDIR=~/.config/zsh`), git (`~/.config/git/config`), Ghostty, tmux, direnv. Ein Tool ohne XDG-Unterstützung behält die echte Datei am klassischen Ort und bekommt einen Link `~/.config/<tool>` darauf, z. B. `~/.config/ssh → ~/.ssh`. Daten landen in `~/.local/share`, Zustand (zsh-Verlauf) in `~/.local/state`. Seit 2026-12-12 gilt die strengere Regel aus den [Konventionen](#konventionen-1): XDG ist verbindlich, der Link ist nur der Ausweg für Tools, die sich nicht umlenken lassen.
 
+Dokumentierte Ausnahme, HyprMac (2026-12-17, [#1433](https://github.com/admin/nixlab/issues/1433)): HyprMac legt seinen Ordner fest auf `~/Library/Application Support/HyprMac` (`ConfigStore.configDir`, geprüft gegen main bei 40df20a, v0.30.1); es gibt keine Umgebungsvariable, kein Flag und keinen defaults-Schlüssel, und auch `state.json` liegt dort. Das Upstream-Issue [zacharytgray/HyprMac#134](https://github.com/zacharytgray/HyprMac/issues/134) bittet um eine wählbare Trennung von Konfiguration und Zustand (`$XDG_STATE_HOME` oder ein defaults-Schlüssel); bis zur Antwort bleibt der Ordner. Ausweg: Der ganze Ordner darf ein Link sein, z. B. der echte Ordner unter `$XDG_CONFIG_HOME/hyprmac` und `~/Library/Application Support/HyprMac` zeigt darauf. Links auf einzelne Dateien gehen nur für `config.json` und `monitor-config.json`, nicht für `state.json` und `layout-snapshots.json`, weil HyprMac sie atomar neu schreibt und der Link dabei verloren geht.
+
 Der `PATH` bekommt genau ein persönliches Verzeichnis, `~/.local/bin`: `GOBIN` zeigt dorthin, `CARGO_INSTALL_ROOT` ist `~/.local`, und `uv tool install` nutzt es von sich aus. `GOPATH` und `CARGO_HOME` liegen unter `~/.local/share`. Kein `~/go/bin`, `~/.cargo/bin` oder pnpm-Pfad mehr.
 
 git: Name `admin`, Standardadresse `mail@personal.example`; für alles unter `~/Projects/homelab/` schaltet ein `includeIf gitdir:` auf `admin@homelab.example` um.
@@ -4338,7 +4448,7 @@ Drei gemietete VMs tragen die öffentlichen Dienste, ursalia, tummi und zorlock 
 | ursalia | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Paperless-ngx 3 + paperless-gpt (`dokumente`), HealthLog (`healthlog`), Immich (`fotos`), Karakeep (`karakeep`), Readeck (`readeck`), Atuin-Sync (`atuin`), OpenInvento (`inv`), Bambuddy (`bambuddy`), AdGuard Home (`dns`, `adguard`), ph-intercept (`intercept`), Doku-Site (`doku`), Samba für den Scanner, Routing-Peer ins Heim-LAN, Build-Host für cuckoosegg und remote-collector, ESPHome-Build-Server für Home Assistant (nur Heim-LAN, Port 6055), Claude-Code-Brücke zum NanoKVM Go+ (nur bei Bedarf) | LUKS + btrfs via disko, TPM-Unlock, Secure Boot (lanzaboote), nur Kabel (kein WLAN seit 2026-11-02; die AX211 bleibt für Bluetooth), eigene CrowdSec-Engine nur für die NetBird-Proxy-Listener mit öffentlichen Pfaden (#503) |
 | tummi | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Dateien kopieren und sortieren: 8 TB auf `/data`, SMB-Freigabe „Daten“ im Mesh, ganz `/data` gesichert nach Garage auf aldrin; die Tests des KI-Agenten (VM-Tests, Container, VMs – Benutzer `agent-test`, siehe [gusto](#agent-gate)) | Aufbau wie ursalia (disko, TPM-Unlock, Secure Boot), WLAN mit Kabel als Fallback, keine Dienste nach außen |
 | cuckoosegg | NixOS, VM auf dem Hackspace-Proxmox | NetBird-Routing-Peer in die Hackspace-Netze | Gruppe `hackspace-devices` statt `servers`, kein Repo/Deploy-Key, wird per Push deployed; Legacy-BIOS mit GRUB (Stand der Prüfung vom 2026-11-17), kein Secure Boot (#418) |
-| remote-collector | NixOS, Bare Metal (Acer Veriton N4680GT) am Remote-Standort | Syslog und Metriken von Omada-Router und Synology der Remote, bleiben auf der Box: eigenes VictoriaMetrics, VictoriaLogs, Grafana (#622) | Aufbau wie tummi (disko, TPM-Entsperrung, Secure Boot mit lanzaboote), dazu SSH im initrd als Entsperr-Rückfall; NetBird-Gruppe `remote-appliances`, erreicht nichts im Mesh; kein Repo/Deploy-Key, wird von ursalia gepusht; nichts geht an grammi |
+| remote-collector | NixOS, Bare Metal (Acer Veriton N4680GT) am Remote-Standort | Syslog und Metriken von Omada-Router und Synology der Remote, bleiben auf der Box: eigenes VictoriaMetrics, VictoriaLogs, Grafana (#622) | Aufbau wie tummi (disko, TPM-Entsperrung, Secure Boot mit lanzaboote), dazu SSH im initrd als Entsperr-Rückfall; NetBird-Gruppe `remote-appliances`, erreicht nichts im Mesh; kein Repo/Deploy-Key, wird von ursalia gepusht; nichts geht an grammi, eigenes Disk-Alerting an ntfy.sh ([Monitoring](#remote-collector-eigenes-alerting), #804) |
 | zorlock | macOS + nix-darwin, Mac mini M6 | Ollama auf der Apple-GPU (`ollama`), genutzt von paperless-gpt | Von `modules/*.nix` nur `hotfixes.nix` (über `profiles/darwin.nix`) und `dns01-names.nix`, dazu `modules/darwin/*` (CAA-Prüfung, restic, Homebrew-Regeln, Systemtöne, Linux-Builder-VM nur bei Bedarf); FileVault-Unlock nach Reboot per LAN-SSH |
 | gusto | macOS + nix-darwin + home-manager, MacBook Pro | Admin-Workstation: Deploys, Secrets, Tofu, Doku | Laptop, sshd nur für den Forced-Command-Schlüssel des Agenten, nicht überwacht; Secrets nur die Zugangsdaten der MCP-Server der Claude-App (`mcp.yaml`); Apps als Homebrew-Casks, NetBird als offizielle App – siehe [gusto](#gusto--die-admin-workstation) und [macOS-Hosts](#macos-hosts) |
 
@@ -4942,1497 +5052,1527 @@ Jeder Abschnitt mit allen Feldern – **fett** sind Pflichtfelder, verschachtelt
 
 <figure class="nx-diagram nx-diagram-wide">
 <svg
- viewBox="0.00 0.00 1389.00 1466.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 1462.46)">
+ viewBox="0.00 0.00 1389.00 1527.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 1522.61)">
 <title>inventory</title>
 <g id="node1" class="node">
 <title>contracts</title>
-<polygon fill="#f1efe8" stroke="none" points="1243.75,-779.96 1110.75,-779.96 1110.75,-547.46 1243.75,-547.46 1243.75,-779.96"/>
-<polygon fill="#f1efe8" stroke="none" points="1110.75,-547.46 1110.75,-779.96 1243.75,-779.96 1243.75,-547.46 1110.75,-547.46"/>
+<polygon fill="#f1efe8" stroke="none" points="1243.75,-845.11 1110.75,-845.11 1110.75,-612.61 1243.75,-612.61 1243.75,-845.11"/>
+<polygon fill="#f1efe8" stroke="none" points="1110.75,-612.61 1110.75,-845.11 1243.75,-845.11 1243.75,-612.61 1110.75,-612.61"/>
 <g id="a_node1_0"><a data-target="contracts" tabindex="0" role="link"><title>contracts</title>
-<polygon fill="#d3d1c7" stroke="none" points="1110.75,-760.71 1110.75,-779.96 1243.75,-779.96 1243.75,-760.71 1110.75,-760.71"/>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-760.71 1110.75,-779.96 1243.75,-779.96 1243.75,-760.71 1110.75,-760.71"/>
-<text xml:space="preserve" text-anchor="start" x="1155.88" y="-767.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">contracts</text>
+<polygon fill="#d3d1c7" stroke="none" points="1110.75,-825.86 1110.75,-845.11 1243.75,-845.11 1243.75,-825.86 1110.75,-825.86"/>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-825.86 1110.75,-845.11 1243.75,-845.11 1243.75,-825.86 1110.75,-825.86"/>
+<text xml:space="preserve" text-anchor="start" x="1155.88" y="-832.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
 <g id="a_node1_1"><a data-target="contracts-cost" tabindex="0" role="link"><title>contracts.cost</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-741.46 1110.75,-760.71 1183.25,-760.71 1183.25,-741.46 1110.75,-741.46"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-748.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-806.61 1110.75,-825.86 1183.25,-825.86 1183.25,-806.61 1110.75,-806.61"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-813.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost</text>
 </a>
 </g>
 <g id="a_node1_2"><a data-target="contracts-cost" tabindex="0" role="link"><title>contracts.cost</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-741.46 1183.25,-760.71 1243.75,-760.71 1243.75,-741.46 1183.25,-741.46"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-748.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-806.61 1183.25,-825.86 1243.75,-825.86 1243.75,-806.61 1183.25,-806.61"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-813.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
 <g id="a_node1_3"><a data-target="contracts-cost-amount" tabindex="0" role="link"><title>contracts.cost.amount</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-722.21 1110.75,-741.46 1183.25,-741.46 1183.25,-722.21 1110.75,-722.21"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-728.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.amount</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-787.36 1110.75,-806.61 1183.25,-806.61 1183.25,-787.36 1110.75,-787.36"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-794.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.amount</text>
 </a>
 </g>
 <g id="a_node1_4"><a data-target="contracts-cost-amount" tabindex="0" role="link"><title>contracts.cost.amount</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-722.21 1183.25,-741.46 1243.75,-741.46 1243.75,-722.21 1183.25,-722.21"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-729.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-787.36 1183.25,-806.61 1243.75,-806.61 1243.75,-787.36 1183.25,-787.36"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-794.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
 <g id="a_node1_5"><a data-target="contracts-cost-currency" tabindex="0" role="link"><title>contracts.cost.currency</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-702.96 1110.75,-722.21 1183.25,-722.21 1183.25,-702.96 1110.75,-702.96"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-709.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.currency</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-768.11 1110.75,-787.36 1183.25,-787.36 1183.25,-768.11 1110.75,-768.11"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-774.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.currency</text>
 </a>
 </g>
 <g id="a_node1_6"><a data-target="contracts-cost-currency" tabindex="0" role="link"><title>contracts.cost.currency</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-702.96 1183.25,-722.21 1243.75,-722.21 1243.75,-702.96 1183.25,-702.96"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-709.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-768.11 1183.25,-787.36 1243.75,-787.36 1243.75,-768.11 1183.25,-768.11"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-775.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node1_7"><a data-target="contracts-cost-duemonth" tabindex="0" role="link"><title>contracts.cost.dueMonth</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-683.71 1110.75,-702.96 1183.25,-702.96 1183.25,-683.71 1110.75,-683.71"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-690.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost.dueMonth</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-748.86 1110.75,-768.11 1183.25,-768.11 1183.25,-748.86 1110.75,-748.86"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-755.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost.dueMonth</text>
 </a>
 </g>
 <g id="a_node1_8"><a data-target="contracts-cost-duemonth" tabindex="0" role="link"><title>contracts.cost.dueMonth</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-683.71 1183.25,-702.96 1243.75,-702.96 1243.75,-683.71 1183.25,-683.71"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-690.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-748.86 1183.25,-768.11 1243.75,-768.11 1243.75,-748.86 1183.25,-748.86"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-755.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
 <g id="a_node1_9"><a data-target="contracts-cost-period" tabindex="0" role="link"><title>contracts.cost.period</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-664.46 1110.75,-683.71 1183.25,-683.71 1183.25,-664.46 1110.75,-664.46"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-671.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.period</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-729.61 1110.75,-748.86 1183.25,-748.86 1183.25,-729.61 1110.75,-729.61"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-736.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.period</text>
 </a>
 </g>
 <g id="a_node1_10"><a data-target="contracts-cost-period" tabindex="0" role="link"><title>contracts.cost.period</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-664.46 1183.25,-683.71 1243.75,-683.71 1243.75,-664.46 1183.25,-664.46"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-671.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-729.61 1183.25,-748.86 1243.75,-748.86 1243.75,-729.61 1183.25,-729.61"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-736.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node1_11"><a data-target="contracts-note" tabindex="0" role="link"><title>contracts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-645.21 1110.75,-664.46 1183.25,-664.46 1183.25,-645.21 1110.75,-645.21"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-652.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-710.36 1110.75,-729.61 1183.25,-729.61 1183.25,-710.36 1110.75,-710.36"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-717.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
 <g id="a_node1_12"><a data-target="contracts-note" tabindex="0" role="link"><title>contracts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-645.21 1183.25,-664.46 1243.75,-664.46 1243.75,-645.21 1183.25,-645.21"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-652.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-710.36 1183.25,-729.61 1243.75,-729.61 1243.75,-710.36 1183.25,-710.36"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-717.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_13"><a data-target="contracts-notice" tabindex="0" role="link"><title>contracts.notice</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-625.96 1110.75,-645.21 1183.25,-645.21 1183.25,-625.96 1110.75,-625.96"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-632.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">notice</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-691.11 1110.75,-710.36 1183.25,-710.36 1183.25,-691.11 1110.75,-691.11"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-698.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">notice</text>
 </a>
 </g>
 <g id="a_node1_14"><a data-target="contracts-notice" tabindex="0" role="link"><title>contracts.notice</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-625.96 1183.25,-645.21 1243.75,-645.21 1243.75,-625.96 1183.25,-625.96"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-632.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-691.11 1183.25,-710.36 1243.75,-710.36 1243.75,-691.11 1183.25,-691.11"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-698.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_15"><a data-target="contracts-product" tabindex="0" role="link"><title>contracts.product</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-606.71 1110.75,-625.96 1183.25,-625.96 1183.25,-606.71 1110.75,-606.71"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-613.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">product</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-671.86 1110.75,-691.11 1183.25,-691.11 1183.25,-671.86 1110.75,-671.86"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-678.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">product</text>
 </a>
 </g>
 <g id="a_node1_16"><a data-target="contracts-product" tabindex="0" role="link"><title>contracts.product</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-606.71 1183.25,-625.96 1243.75,-625.96 1243.75,-606.71 1183.25,-606.71"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-613.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-671.86 1183.25,-691.11 1243.75,-691.11 1243.75,-671.86 1183.25,-671.86"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-678.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_17"><a data-target="contracts-provider" tabindex="0" role="link"><title>contracts.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-585.96 1110.75,-606.71 1183.25,-606.71 1183.25,-585.96 1110.75,-585.96"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-593.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">provider</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-651.11 1110.75,-671.86 1183.25,-671.86 1183.25,-651.11 1110.75,-651.11"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-658.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
 <g id="a_node1_18"><a data-target="contracts-provider" tabindex="0" role="link"><title>contracts.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-585.96 1183.25,-606.71 1243.75,-606.71 1243.75,-585.96 1183.25,-585.96"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-592.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-651.11 1183.25,-671.86 1243.75,-671.86 1243.75,-651.11 1183.25,-651.11"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-658.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
 <g id="a_node1_19"><a data-target="contracts-renews" tabindex="0" role="link"><title>contracts.renews</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-566.71 1110.75,-585.96 1183.25,-585.96 1183.25,-566.71 1110.75,-566.71"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-573.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">renews</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-631.86 1110.75,-651.11 1183.25,-651.11 1183.25,-631.86 1110.75,-631.86"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-638.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">renews</text>
 </a>
 </g>
 <g id="a_node1_20"><a data-target="contracts-renews" tabindex="0" role="link"><title>contracts.renews</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-566.71 1183.25,-585.96 1243.75,-585.96 1243.75,-566.71 1183.25,-566.71"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-573.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-631.86 1183.25,-651.11 1243.75,-651.11 1243.75,-631.86 1183.25,-631.86"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-638.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_21"><a data-target="contracts-since" tabindex="0" role="link"><title>contracts.since</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-547.46 1110.75,-566.71 1183.25,-566.71 1183.25,-547.46 1110.75,-547.46"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-554.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">since</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-612.61 1110.75,-631.86 1183.25,-631.86 1183.25,-612.61 1110.75,-612.61"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-619.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">since</text>
 </a>
 </g>
 <g id="a_node1_22"><a data-target="contracts-since" tabindex="0" role="link"><title>contracts.since</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-547.46 1183.25,-566.71 1243.75,-566.71 1243.75,-547.46 1183.25,-547.46"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-554.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-612.61 1183.25,-631.86 1243.75,-631.86 1243.75,-612.61 1183.25,-612.61"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-619.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="node6" class="node">
 <title>providers</title>
-<polygon fill="#f1efe8" stroke="none" points="1381,-324.83 1308.75,-324.83 1308.75,-228.58 1381,-228.58 1381,-324.83"/>
-<polygon fill="#f1efe8" stroke="none" points="1308.75,-228.58 1308.75,-324.83 1381,-324.83 1381,-228.58 1308.75,-228.58"/>
+<polygon fill="#f1efe8" stroke="none" points="1381,-443.99 1308.75,-443.99 1308.75,-347.74 1381,-347.74 1381,-443.99"/>
+<polygon fill="#f1efe8" stroke="none" points="1308.75,-347.74 1308.75,-443.99 1381,-443.99 1381,-347.74 1308.75,-347.74"/>
 <g id="a_node6_23"><a data-target="providers" tabindex="0" role="link"><title>providers</title>
-<polygon fill="#d3d1c7" stroke="none" points="1308.75,-305.58 1308.75,-324.83 1381,-324.83 1381,-305.58 1308.75,-305.58"/>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-305.58 1308.75,-324.83 1381,-324.83 1381,-305.58 1308.75,-305.58"/>
-<text xml:space="preserve" text-anchor="start" x="1322.75" y="-312.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">providers</text>
+<polygon fill="#d3d1c7" stroke="none" points="1308.75,-424.74 1308.75,-443.99 1381,-443.99 1381,-424.74 1308.75,-424.74"/>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-424.74 1308.75,-443.99 1381,-443.99 1381,-424.74 1308.75,-424.74"/>
+<text xml:space="preserve" text-anchor="start" x="1322.75" y="-431.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">providers</text>
 </a>
 </g>
 <g id="a_node6_24"><a data-target="providers-contact" tabindex="0" role="link"><title>providers.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-286.33 1308.75,-305.58 1349,-305.58 1349,-286.33 1308.75,-286.33"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-293.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-405.49 1308.75,-424.74 1349,-424.74 1349,-405.49 1308.75,-405.49"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-412.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
 </a>
 </g>
 <g id="a_node6_25"><a data-target="providers-contact" tabindex="0" role="link"><title>providers.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-286.33 1349,-305.58 1381,-305.58 1381,-286.33 1349,-286.33"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-293.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-405.49 1349,-424.74 1381,-424.74 1381,-405.49 1349,-405.49"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-412.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node6_26"><a data-target="providers-name" tabindex="0" role="link"><title>providers.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-267.08 1308.75,-286.33 1349,-286.33 1349,-267.08 1308.75,-267.08"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-273.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-386.24 1308.75,-405.49 1349,-405.49 1349,-386.24 1308.75,-386.24"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-392.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
 <g id="a_node6_27"><a data-target="providers-name" tabindex="0" role="link"><title>providers.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-267.08 1349,-286.33 1381,-286.33 1381,-267.08 1349,-267.08"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-274.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-386.24 1349,-405.49 1381,-405.49 1381,-386.24 1349,-386.24"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-393.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node6_28"><a data-target="providers-note" tabindex="0" role="link"><title>providers.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-247.83 1308.75,-267.08 1349,-267.08 1349,-247.83 1308.75,-247.83"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-254.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-366.99 1308.75,-386.24 1349,-386.24 1349,-366.99 1308.75,-366.99"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-373.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
 <g id="a_node6_29"><a data-target="providers-note" tabindex="0" role="link"><title>providers.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-247.83 1349,-267.08 1381,-267.08 1381,-247.83 1349,-247.83"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-254.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-366.99 1349,-386.24 1381,-386.24 1381,-366.99 1349,-366.99"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-373.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node6_30"><a data-target="providers-url" tabindex="0" role="link"><title>providers.url</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-228.58 1308.75,-247.83 1349,-247.83 1349,-228.58 1308.75,-228.58"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-235.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">url</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-347.74 1308.75,-366.99 1349,-366.99 1349,-347.74 1308.75,-347.74"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-354.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">url</text>
 </a>
 </g>
 <g id="a_node6_31"><a data-target="providers-url" tabindex="0" role="link"><title>providers.url</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-228.58 1349,-247.83 1381,-247.83 1381,-228.58 1349,-228.58"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-235.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-347.74 1349,-366.99 1381,-366.99 1381,-347.74 1349,-347.74"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-354.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="edge1" class="edge">
 <title>contracts:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M1243.75,-596.33C1369.36,-596.33 1188.23,-326.62 1301.26,-315.56"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.19,-317.66 1307.09,-315.28 1301,-313.47 1301.19,-317.66"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M1243.75,-661.49C1346.08,-661.49 1210.95,-445.75 1301.23,-434.8"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.22,-436.9 1307.09,-434.46 1300.98,-432.71 1301.22,-436.9"/>
 </g>
 <g id="node2" class="node">
 <title>hosts</title>
-<polygon fill="#f1efe8" stroke="none" points="474.25,-1043.71 239.25,-1043.71 239.25,-67.71 474.25,-67.71 474.25,-1043.71"/>
-<polygon fill="#f1efe8" stroke="none" points="239.25,-67.71 239.25,-1043.71 474.25,-1043.71 474.25,-67.71 239.25,-67.71"/>
+<polygon fill="#f1efe8" stroke="none" points="474.25,-1103.49 239.25,-1103.49 239.25,-68.24 474.25,-68.24 474.25,-1103.49"/>
+<polygon fill="#f1efe8" stroke="none" points="239.25,-68.24 239.25,-1103.49 474.25,-1103.49 474.25,-68.24 239.25,-68.24"/>
 <g id="a_node2_32"><a data-target="hosts" tabindex="0" role="link"><title>hosts</title>
-<polygon fill="#d3d1c7" stroke="none" points="239.25,-1024.46 239.25,-1043.71 474.25,-1043.71 474.25,-1024.46 239.25,-1024.46"/>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-1024.46 239.25,-1043.71 474.25,-1043.71 474.25,-1024.46 239.25,-1024.46"/>
-<text xml:space="preserve" text-anchor="start" x="344" y="-1031.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">hosts</text>
+<polygon fill="#d3d1c7" stroke="none" points="239.25,-1084.24 239.25,-1103.49 474.25,-1103.49 474.25,-1084.24 239.25,-1084.24"/>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-1084.24 239.25,-1103.49 474.25,-1103.49 474.25,-1084.24 239.25,-1084.24"/>
+<text xml:space="preserve" text-anchor="start" x="344" y="-1090.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">hosts</text>
 </a>
 </g>
 <g id="a_node2_33"><a data-target="hosts-availability" tabindex="0" role="link"><title>hosts.availability</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-1005.21 239.25,-1024.46 404,-1024.46 404,-1005.21 239.25,-1005.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-1012.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">availability</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-1064.99 239.25,-1084.24 404,-1084.24 404,-1064.99 239.25,-1064.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-1071.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">availability</text>
 </a>
 </g>
 <g id="a_node2_34"><a data-target="hosts-availability" tabindex="0" role="link"><title>hosts.availability</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-1005.21 404,-1024.46 474.25,-1024.46 474.25,-1005.21 404,-1005.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-1012.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-1064.99 404,-1084.24 474.25,-1084.24 474.25,-1064.99 404,-1064.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-1071.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_35"><a data-target="hosts-contracts" tabindex="0" role="link"><title>hosts.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-984.46 239.25,-1005.21 404,-1005.21 404,-984.46 239.25,-984.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-992.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-1044.24 239.25,-1064.99 404,-1064.99 404,-1044.24 239.25,-1044.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-1051.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
 <g id="a_node2_36"><a data-target="hosts-contracts" tabindex="0" role="link"><title>hosts.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-984.46 404,-1005.21 474.25,-1005.21 474.25,-984.46 404,-984.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-991.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-1044.24 404,-1064.99 474.25,-1064.99 474.25,-1044.24 404,-1044.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-1051.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
 </a>
 </g>
 <g id="a_node2_37"><a data-target="hosts-criticality" tabindex="0" role="link"><title>hosts.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-965.21 239.25,-984.46 404,-984.46 404,-965.21 239.25,-965.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-972.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-1024.99 239.25,-1044.24 404,-1044.24 404,-1024.99 239.25,-1024.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-1031.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
 </a>
 </g>
 <g id="a_node2_38"><a data-target="hosts-criticality" tabindex="0" role="link"><title>hosts.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-965.21 404,-984.46 474.25,-984.46 474.25,-965.21 404,-965.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-972.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-1024.99 404,-1044.24 474.25,-1044.24 474.25,-1024.99 404,-1024.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-1031.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_39"><a data-target="hosts-description" tabindex="0" role="link"><title>hosts.description</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-945.96 239.25,-965.21 404,-965.21 404,-945.96 239.25,-945.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-952.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">description</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-1005.74 239.25,-1024.99 404,-1024.99 404,-1005.74 239.25,-1005.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-1012.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">description</text>
 </a>
 </g>
 <g id="a_node2_40"><a data-target="hosts-description" tabindex="0" role="link"><title>hosts.description</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-945.96 404,-965.21 474.25,-965.21 474.25,-945.96 404,-945.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-952.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-1005.74 404,-1024.99 474.25,-1024.99 474.25,-1005.74 404,-1005.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-1012.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_41"><a data-target="hosts-dnsgroup" tabindex="0" role="link"><title>hosts.dnsGroup</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-926.71 239.25,-945.96 404,-945.96 404,-926.71 239.25,-926.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-933.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dnsGroup</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-986.49 239.25,-1005.74 404,-1005.74 404,-986.49 239.25,-986.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-993.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dnsGroup</text>
 </a>
 </g>
 <g id="a_node2_42"><a data-target="hosts-dnsgroup" tabindex="0" role="link"><title>hosts.dnsGroup</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-926.71 404,-945.96 474.25,-945.96 474.25,-926.71 404,-926.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-933.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-986.49 404,-1005.74 474.25,-1005.74 474.25,-986.49 404,-986.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-993.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_43"><a data-target="hosts-inside" tabindex="0" role="link"><title>hosts.inside</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-905.96 239.25,-926.71 404,-926.71 404,-905.96 239.25,-905.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-913.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">inside</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-965.74 239.25,-986.49 404,-986.49 404,-965.74 239.25,-965.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-973.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">inside</text>
 </a>
 </g>
 <g id="a_node2_44"><a data-target="hosts-inside" tabindex="0" role="link"><title>hosts.inside</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-905.96 404,-926.71 474.25,-926.71 474.25,-905.96 404,-905.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-912.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-965.74 404,-986.49 474.25,-986.49 474.25,-965.74 404,-965.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-972.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
 <g id="a_node2_45"><a data-target="hosts-interfaces" tabindex="0" role="link"><title>hosts.interfaces</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-886.71 239.25,-905.96 404,-905.96 404,-886.71 239.25,-886.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-893.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-946.49 239.25,-965.74 404,-965.74 404,-946.49 239.25,-946.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-953.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces</text>
 </a>
 </g>
 <g id="a_node2_46"><a data-target="hosts-interfaces" tabindex="0" role="link"><title>hosts.interfaces</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-886.71 404,-905.96 474.25,-905.96 474.25,-886.71 404,-886.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-893.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">{name: object}</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-946.49 404,-965.74 474.25,-965.74 474.25,-946.49 404,-946.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-953.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">{name: object}</text>
 </a>
 </g>
 <g id="a_node2_47"><a data-target="hosts-interfaces-name-connector" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.connector</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-867.46 239.25,-886.71 404,-886.71 404,-867.46 239.25,-867.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-874.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.connector</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-927.24 239.25,-946.49 404,-946.49 404,-927.24 239.25,-927.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-934.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.connector</text>
 </a>
 </g>
 <g id="a_node2_48"><a data-target="hosts-interfaces-name-connector" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.connector</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-867.46 404,-886.71 474.25,-886.71 474.25,-867.46 404,-867.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-874.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-927.24 404,-946.49 474.25,-946.49 474.25,-927.24 404,-927.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-934.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_49"><a data-target="hosts-interfaces-name-dhcpv6duid" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.dhcpv6Duid</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-848.21 239.25,-867.46 404,-867.46 404,-848.21 239.25,-848.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-855.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.dhcpv6Duid</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-907.99 239.25,-927.24 404,-927.24 404,-907.99 239.25,-907.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-914.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.dhcpv6Duid</text>
 </a>
 </g>
 <g id="a_node2_50"><a data-target="hosts-interfaces-name-dhcpv6duid" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.dhcpv6Duid</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-848.21 404,-867.46 474.25,-867.46 474.25,-848.21 404,-848.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-855.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-907.99 404,-927.24 474.25,-927.24 474.25,-907.99 404,-907.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-914.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_51"><a data-target="hosts-interfaces-name-ipv4" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-828.96 239.25,-848.21 404,-848.21 404,-828.96 239.25,-828.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-835.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-888.74 239.25,-907.99 404,-907.99 404,-888.74 239.25,-888.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-895.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4</text>
 </a>
 </g>
 <g id="a_node2_52"><a data-target="hosts-interfaces-name-ipv4" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-828.96 404,-848.21 474.25,-848.21 474.25,-828.96 404,-828.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-835.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-888.74 404,-907.99 474.25,-907.99 474.25,-888.74 404,-888.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-895.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
 <g id="a_node2_53"><a data-target="hosts-interfaces-name-ipv4-address" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.address</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-809.71 239.25,-828.96 404,-828.96 404,-809.71 239.25,-809.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-816.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.address</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-869.49 239.25,-888.74 404,-888.74 404,-869.49 239.25,-869.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-876.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.address</text>
 </a>
 </g>
 <g id="a_node2_54"><a data-target="hosts-interfaces-name-ipv4-address" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.address</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-809.71 404,-828.96 474.25,-828.96 474.25,-809.71 404,-809.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-816.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-869.49 404,-888.74 474.25,-888.74 474.25,-869.49 404,-869.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-876.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_55"><a data-target="hosts-interfaces-name-ipv4-mode" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.mode</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-790.46 239.25,-809.71 404,-809.71 404,-790.46 239.25,-790.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-797.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.mode</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-850.24 239.25,-869.49 404,-869.49 404,-850.24 239.25,-850.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-856.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.mode</text>
 </a>
 </g>
 <g id="a_node2_56"><a data-target="hosts-interfaces-name-ipv4-mode" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.mode</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-790.46 404,-809.71 474.25,-809.71 474.25,-790.46 404,-790.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-797.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-850.24 404,-869.49 474.25,-869.49 474.25,-850.24 404,-850.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-857.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_57"><a data-target="hosts-interfaces-name-linklocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.linkLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-771.21 239.25,-790.46 404,-790.46 404,-771.21 239.25,-771.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-778.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.linkLocal</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-830.99 239.25,-850.24 404,-850.24 404,-830.99 239.25,-830.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-837.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.linkLocal</text>
 </a>
 </g>
 <g id="a_node2_58"><a data-target="hosts-interfaces-name-linklocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.linkLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-771.21 404,-790.46 474.25,-790.46 474.25,-771.21 404,-771.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-778.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-830.99 404,-850.24 474.25,-850.24 474.25,-830.99 404,-830.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-837.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_59"><a data-target="hosts-interfaces-name-mac" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.mac</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-751.96 239.25,-771.21 404,-771.21 404,-751.96 239.25,-751.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-758.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.mac</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-811.74 239.25,-830.99 404,-830.99 404,-811.74 239.25,-811.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-818.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.mac</text>
 </a>
 </g>
 <g id="a_node2_60"><a data-target="hosts-interfaces-name-mac" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.mac</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-751.96 404,-771.21 474.25,-771.21 474.25,-751.96 404,-751.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-758.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-811.74 404,-830.99 474.25,-830.99 474.25,-811.74 404,-811.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-818.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_61"><a data-target="hosts-interfaces-name-maclocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.macLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-732.71 239.25,-751.96 404,-751.96 404,-732.71 239.25,-732.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-739.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.macLocal</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-792.49 239.25,-811.74 404,-811.74 404,-792.49 239.25,-792.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-799.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.macLocal</text>
 </a>
 </g>
 <g id="a_node2_62"><a data-target="hosts-interfaces-name-maclocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.macLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-732.71 404,-751.96 474.25,-751.96 474.25,-732.71 404,-732.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-739.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-792.49 404,-811.74 474.25,-811.74 474.25,-792.49 404,-792.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-799.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
 <g id="a_node2_63"><a data-target="hosts-interfaces-name-medium" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-713.46 239.25,-732.71 404,-732.71 404,-713.46 239.25,-713.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-720.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.medium</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-773.24 239.25,-792.49 404,-792.49 404,-773.24 239.25,-773.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-780.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.medium</text>
 </a>
 </g>
 <g id="a_node2_64"><a data-target="hosts-interfaces-name-medium" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-713.46 404,-732.71 474.25,-732.71 474.25,-713.46 404,-713.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-720.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-773.24 404,-792.49 474.25,-792.49 474.25,-773.24 404,-773.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-780.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_65"><a data-target="hosts-interfaces-name-module" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-694.21 239.25,-713.46 404,-713.46 404,-694.21 239.25,-694.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-701.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-753.99 239.25,-773.24 404,-773.24 404,-753.99 239.25,-753.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-760.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module</text>
 </a>
 </g>
 <g id="a_node2_66"><a data-target="hosts-interfaces-name-module" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-694.21 404,-713.46 474.25,-713.46 474.25,-694.21 404,-694.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-701.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-753.99 404,-773.24 474.25,-773.24 474.25,-753.99 404,-753.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-760.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
 <g id="a_node2_67"><a data-target="hosts-interfaces-name-module-kind" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-674.96 239.25,-694.21 404,-694.21 404,-674.96 239.25,-674.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-681.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.kind</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-734.74 239.25,-753.99 404,-753.99 404,-734.74 239.25,-734.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-741.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.kind</text>
 </a>
 </g>
 <g id="a_node2_68"><a data-target="hosts-interfaces-name-module-kind" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-674.96 404,-694.21 474.25,-694.21 474.25,-674.96 404,-674.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-681.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-734.74 404,-753.99 474.25,-753.99 474.25,-734.74 404,-734.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-741.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_69"><a data-target="hosts-interfaces-name-module-standard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.standard</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-655.71 239.25,-674.96 404,-674.96 404,-655.71 239.25,-655.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-662.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.standard</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-715.49 239.25,-734.74 404,-734.74 404,-715.49 239.25,-715.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-722.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.standard</text>
 </a>
 </g>
 <g id="a_node2_70"><a data-target="hosts-interfaces-name-module-standard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.standard</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-655.71 404,-674.96 474.25,-674.96 474.25,-655.71 404,-655.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-662.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-715.49 404,-734.74 474.25,-734.74 474.25,-715.49 404,-715.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-722.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_71"><a data-target="hosts-interfaces-name-network" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.network</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-634.96 239.25,-655.71 404,-655.71 404,-634.96 239.25,-634.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-642.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.network</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-694.74 239.25,-715.49 404,-715.49 404,-694.74 239.25,-694.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-702.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.network</text>
 </a>
 </g>
 <g id="a_node2_72"><a data-target="hosts-interfaces-name-network" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.network</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-634.96 404,-655.71 474.25,-655.71 474.25,-634.96 404,-634.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-641.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ networks</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-694.74 404,-715.49 474.25,-715.49 474.25,-694.74 404,-694.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-701.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ networks</text>
 </a>
 </g>
 <g id="a_node2_73"><a data-target="hosts-interfaces-name-note" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-615.71 239.25,-634.96 404,-634.96 404,-615.71 239.25,-615.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-622.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.note</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-675.49 239.25,-694.74 404,-694.74 404,-675.49 239.25,-675.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-682.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.note</text>
 </a>
 </g>
 <g id="a_node2_74"><a data-target="hosts-interfaces-name-note" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-615.71 404,-634.96 474.25,-634.96 474.25,-615.71 404,-615.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-622.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-675.49 404,-694.74 474.25,-694.74 474.25,-675.49 404,-675.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-682.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_75"><a data-target="hosts-interfaces-name-speed" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.speed</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-596.46 239.25,-615.71 404,-615.71 404,-596.46 239.25,-596.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-603.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.speed</text>
+<g id="a_node2_75"><a data-target="hosts-interfaces-name-peer" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-656.24 239.25,-675.49 404,-675.49 404,-656.24 239.25,-656.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-663.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer</text>
 </a>
 </g>
-<g id="a_node2_76"><a data-target="hosts-interfaces-name-speed" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.speed</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-596.46 404,-615.71 474.25,-615.71 474.25,-596.46 404,-596.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-603.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_76"><a data-target="hosts-interfaces-name-peer" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-656.24 404,-675.49 474.25,-675.49 474.25,-656.24 404,-656.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-663.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node2_77"><a data-target="hosts-interfaces-name-wifistandard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.wifiStandard</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-577.21 239.25,-596.46 404,-596.46 404,-577.21 239.25,-577.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-584.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.wifiStandard</text>
+<g id="a_node2_77"><a data-target="hosts-interfaces-name-peer-host" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.host</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-635.49 239.25,-656.24 404,-656.24 404,-635.49 239.25,-635.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-642.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer.host</text>
 </a>
 </g>
-<g id="a_node2_78"><a data-target="hosts-interfaces-name-wifistandard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.wifiStandard</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-577.21 404,-596.46 474.25,-596.46 474.25,-577.21 404,-577.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-584.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_78"><a data-target="hosts-interfaces-name-peer-host" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.host</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-635.49 404,-656.24 474.25,-656.24 474.25,-635.49 404,-635.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-642.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
-<g id="a_node2_79"><a data-target="hosts-ipv6ulaonhost" tabindex="0" role="link"><title>hosts.ipv6UlaOnHost</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-557.96 239.25,-577.21 404,-577.21 404,-557.96 239.25,-557.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-564.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6UlaOnHost</text>
+<g id="a_node2_79"><a data-target="hosts-interfaces-name-peer-interface" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.interface</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-616.24 239.25,-635.49 404,-635.49 404,-616.24 239.25,-616.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-622.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer.interface</text>
 </a>
 </g>
-<g id="a_node2_80"><a data-target="hosts-ipv6ulaonhost" tabindex="0" role="link"><title>hosts.ipv6UlaOnHost</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-557.96 404,-577.21 474.25,-577.21 474.25,-557.96 404,-557.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-564.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node2_80"><a data-target="hosts-interfaces-name-peer-interface" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.interface</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-616.24 404,-635.49 474.25,-635.49 474.25,-616.24 404,-616.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-623.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_81"><a data-target="hosts-kind" tabindex="0" role="link"><title>hosts.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-538.71 239.25,-557.96 404,-557.96 404,-538.71 239.25,-538.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-545.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
+<g id="a_node2_81"><a data-target="hosts-interfaces-name-speed" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.speed</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-596.99 239.25,-616.24 404,-616.24 404,-596.99 239.25,-596.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-603.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.speed</text>
 </a>
 </g>
-<g id="a_node2_82"><a data-target="hosts-kind" tabindex="0" role="link"><title>hosts.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-538.71 404,-557.96 474.25,-557.96 474.25,-538.71 404,-538.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-545.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_82"><a data-target="hosts-interfaces-name-speed" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.speed</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-596.99 404,-616.24 474.25,-616.24 474.25,-596.99 404,-596.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-603.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node2_83"><a data-target="hosts-managed" tabindex="0" role="link"><title>hosts.managed</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-519.46 239.25,-538.71 404,-538.71 404,-519.46 239.25,-519.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-526.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">managed</text>
+<g id="a_node2_83"><a data-target="hosts-interfaces-name-wifistandard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.wifiStandard</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-577.74 239.25,-596.99 404,-596.99 404,-577.74 239.25,-577.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-584.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.wifiStandard</text>
 </a>
 </g>
-<g id="a_node2_84"><a data-target="hosts-managed" tabindex="0" role="link"><title>hosts.managed</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-519.46 404,-538.71 474.25,-538.71 474.25,-519.46 404,-519.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-526.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node2_84"><a data-target="hosts-interfaces-name-wifistandard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.wifiStandard</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-577.74 404,-596.99 474.25,-596.99 474.25,-577.74 404,-577.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-584.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node2_85"><a data-target="hosts-manages" tabindex="0" role="link"><title>hosts.manages</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-498.71 239.25,-519.46 404,-519.46 404,-498.71 239.25,-498.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-506.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">manages</text>
+<g id="a_node2_85"><a data-target="hosts-ipv6ulaonhost" tabindex="0" role="link"><title>hosts.ipv6UlaOnHost</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-558.49 239.25,-577.74 404,-577.74 404,-558.49 239.25,-558.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-565.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6UlaOnHost</text>
 </a>
 </g>
-<g id="a_node2_86"><a data-target="hosts-manages" tabindex="0" role="link"><title>hosts.manages</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-498.71 404,-519.46 474.25,-519.46 474.25,-498.71 404,-498.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-505.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
+<g id="a_node2_86"><a data-target="hosts-ipv6ulaonhost" tabindex="0" role="link"><title>hosts.ipv6UlaOnHost</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-558.49 404,-577.74 474.25,-577.74 474.25,-558.49 404,-558.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-565.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node2_87"><a data-target="hosts-model" tabindex="0" role="link"><title>hosts.model</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-479.46 239.25,-498.71 404,-498.71 404,-479.46 239.25,-479.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-486.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">model</text>
+<g id="a_node2_87"><a data-target="hosts-kind" tabindex="0" role="link"><title>hosts.kind</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-539.24 239.25,-558.49 404,-558.49 404,-539.24 239.25,-539.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-545.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
 </a>
 </g>
-<g id="a_node2_88"><a data-target="hosts-model" tabindex="0" role="link"><title>hosts.model</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-479.46 404,-498.71 474.25,-498.71 474.25,-479.46 404,-479.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-486.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_88"><a data-target="hosts-kind" tabindex="0" role="link"><title>hosts.kind</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-539.24 404,-558.49 474.25,-558.49 474.25,-539.24 404,-539.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-546.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node2_89"><a data-target="hosts-mute" tabindex="0" role="link"><title>hosts.mute</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-460.21 239.25,-479.46 404,-479.46 404,-460.21 239.25,-460.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-467.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">mute</text>
+<g id="a_node2_89"><a data-target="hosts-managed" tabindex="0" role="link"><title>hosts.managed</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-519.99 239.25,-539.24 404,-539.24 404,-519.99 239.25,-519.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-526.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">managed</text>
 </a>
 </g>
-<g id="a_node2_90"><a data-target="hosts-mute" tabindex="0" role="link"><title>hosts.mute</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-460.21 404,-479.46 474.25,-479.46 474.25,-460.21 404,-460.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-467.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node2_90"><a data-target="hosts-managed" tabindex="0" role="link"><title>hosts.managed</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-519.99 404,-539.24 474.25,-539.24 474.25,-519.99 404,-519.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-526.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node2_91"><a data-target="hosts-mute-reason" tabindex="0" role="link"><title>hosts.mute.reason</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-440.96 239.25,-460.21 404,-460.21 404,-440.96 239.25,-440.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-447.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">mute.reason</text>
+<g id="a_node2_91"><a data-target="hosts-manages" tabindex="0" role="link"><title>hosts.manages</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-499.24 239.25,-519.99 404,-519.99 404,-499.24 239.25,-499.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-506.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">manages</text>
 </a>
 </g>
-<g id="a_node2_92"><a data-target="hosts-mute-reason" tabindex="0" role="link"><title>hosts.mute.reason</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-440.96 404,-460.21 474.25,-460.21 474.25,-440.96 404,-440.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-447.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_92"><a data-target="hosts-manages" tabindex="0" role="link"><title>hosts.manages</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-499.24 404,-519.99 474.25,-519.99 474.25,-499.24 404,-499.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-506.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
 </a>
 </g>
-<g id="a_node2_93"><a data-target="hosts-mute-until" tabindex="0" role="link"><title>hosts.mute.until</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-421.71 239.25,-440.96 404,-440.96 404,-421.71 239.25,-421.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-428.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">mute.until</text>
+<g id="a_node2_93"><a data-target="hosts-model" tabindex="0" role="link"><title>hosts.model</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-479.99 239.25,-499.24 404,-499.24 404,-479.99 239.25,-479.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-486.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">model</text>
 </a>
 </g>
-<g id="a_node2_94"><a data-target="hosts-mute-until" tabindex="0" role="link"><title>hosts.mute.until</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-421.71 404,-440.96 474.25,-440.96 474.25,-421.71 404,-421.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-428.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_94"><a data-target="hosts-model" tabindex="0" role="link"><title>hosts.model</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-479.99 404,-499.24 474.25,-499.24 474.25,-479.99 404,-479.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-486.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_95"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-402.46 239.25,-421.71 404,-421.71 404,-402.46 239.25,-402.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-409.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node2_95"><a data-target="hosts-mute" tabindex="0" role="link"><title>hosts.mute</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-460.74 239.25,-479.99 404,-479.99 404,-460.74 239.25,-460.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-467.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">mute</text>
 </a>
 </g>
-<g id="a_node2_96"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-402.46 404,-421.71 474.25,-421.71 474.25,-402.46 404,-402.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-409.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_96"><a data-target="hosts-mute" tabindex="0" role="link"><title>hosts.mute</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-460.74 404,-479.99 474.25,-479.99 474.25,-460.74 404,-460.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-467.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node2_97"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-383.21 239.25,-402.46 404,-402.46 404,-383.21 239.25,-383.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-390.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">osFamily</text>
+<g id="a_node2_97"><a data-target="hosts-mute-reason" tabindex="0" role="link"><title>hosts.mute.reason</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-441.49 239.25,-460.74 404,-460.74 404,-441.49 239.25,-441.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-448.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">mute.reason</text>
 </a>
 </g>
-<g id="a_node2_98"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-383.21 404,-402.46 474.25,-402.46 474.25,-383.21 404,-383.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-390.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_98"><a data-target="hosts-mute-reason" tabindex="0" role="link"><title>hosts.mute.reason</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-441.49 404,-460.74 474.25,-460.74 474.25,-441.49 404,-441.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-448.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_99"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-362.46 239.25,-383.21 404,-383.21 404,-362.46 239.25,-362.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-369.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owner</text>
+<g id="a_node2_99"><a data-target="hosts-mute-until" tabindex="0" role="link"><title>hosts.mute.until</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-422.24 239.25,-441.49 404,-441.49 404,-422.24 239.25,-422.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-428.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">mute.until</text>
 </a>
 </g>
-<g id="a_node2_100"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-362.46 404,-383.21 474.25,-383.21 474.25,-362.46 404,-362.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-369.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ owners</text>
+<g id="a_node2_100"><a data-target="hosts-mute-until" tabindex="0" role="link"><title>hosts.mute.until</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-422.24 404,-441.49 474.25,-441.49 474.25,-422.24 404,-422.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-429.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_101"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-341.71 239.25,-362.46 404,-362.46 404,-341.71 239.25,-341.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-349.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">power</text>
+<g id="a_node2_101"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-402.99 239.25,-422.24 404,-422.24 404,-402.99 239.25,-402.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-409.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node2_102"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-341.71 404,-362.46 474.25,-362.46 474.25,-341.71 404,-341.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-348.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<g id="a_node2_102"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-402.99 404,-422.24 474.25,-422.24 474.25,-402.99 404,-402.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-409.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_103"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-322.46 239.25,-341.71 404,-341.71 404,-322.46 239.25,-322.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-329.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">productId</text>
+<g id="a_node2_103"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-383.74 239.25,-402.99 404,-402.99 404,-383.74 239.25,-383.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-390.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">osFamily</text>
 </a>
 </g>
-<g id="a_node2_104"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-322.46 404,-341.71 474.25,-341.71 474.25,-322.46 404,-322.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-329.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_104"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-383.74 404,-402.99 474.25,-402.99 474.25,-383.74 404,-383.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-390.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node2_105"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-301.71 239.25,-322.46 404,-322.46 404,-301.71 239.25,-301.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-309.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">runsOn</text>
+<g id="a_node2_105"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-362.99 239.25,-383.74 404,-383.74 404,-362.99 239.25,-362.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-370.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owner</text>
 </a>
 </g>
-<g id="a_node2_106"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-301.71 404,-322.46 474.25,-322.46 474.25,-301.71 404,-301.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-308.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<g id="a_node2_106"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-362.99 404,-383.74 474.25,-383.74 474.25,-362.99 404,-362.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-369.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ owners</text>
 </a>
 </g>
-<g id="a_node2_107"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-282.46 239.25,-301.71 404,-301.71 404,-282.46 239.25,-282.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-289.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">serial</text>
+<g id="a_node2_107"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-342.24 239.25,-362.99 404,-362.99 404,-342.24 239.25,-342.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-349.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">power</text>
 </a>
 </g>
-<g id="a_node2_108"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-282.46 404,-301.71 474.25,-301.71 474.25,-282.46 404,-282.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-289.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_108"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-342.24 404,-362.99 474.25,-362.99 474.25,-342.24 404,-342.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-349.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
-<g id="a_node2_109"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-261.71 239.25,-282.46 404,-282.46 404,-261.71 239.25,-261.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-269.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">site</text>
+<g id="a_node2_109"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-322.99 239.25,-342.24 404,-342.24 404,-322.99 239.25,-322.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-329.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">productId</text>
 </a>
 </g>
-<g id="a_node2_110"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-261.71 404,-282.46 474.25,-282.46 474.25,-261.71 404,-261.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-268.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
+<g id="a_node2_110"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-322.99 404,-342.24 474.25,-342.24 474.25,-322.99 404,-322.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-329.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_111"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-242.46 239.25,-261.71 404,-261.71 404,-242.46 239.25,-242.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-249.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">sshHostKeys</text>
+<g id="a_node2_111"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-302.24 239.25,-322.99 404,-322.99 404,-302.24 239.25,-302.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-309.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">runsOn</text>
 </a>
 </g>
-<g id="a_node2_112"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-242.46 404,-261.71 474.25,-261.71 474.25,-242.46 404,-242.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-249.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[string]</text>
+<g id="a_node2_112"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-302.24 404,-322.99 474.25,-322.99 474.25,-302.24 404,-302.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-309.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
-<g id="a_node2_113"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-223.21 239.25,-242.46 404,-242.46 404,-223.21 239.25,-223.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-230.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock</text>
+<g id="a_node2_113"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-282.99 239.25,-302.24 404,-302.24 404,-282.99 239.25,-282.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-289.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">serial</text>
 </a>
 </g>
-<g id="a_node2_114"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-223.21 404,-242.46 474.25,-242.46 474.25,-223.21 404,-223.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-230.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node2_114"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-282.99 404,-302.24 474.25,-302.24 474.25,-282.99 404,-282.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-289.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_115"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-203.96 239.25,-223.21 404,-223.21 404,-203.96 239.25,-203.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-210.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.fallback</text>
+<g id="a_node2_115"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-262.24 239.25,-282.99 404,-282.99 404,-262.24 239.25,-262.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-269.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">site</text>
 </a>
 </g>
-<g id="a_node2_116"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-203.96 404,-223.21 474.25,-223.21 474.25,-203.96 404,-203.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-210.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_116"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-262.24 404,-282.99 474.25,-282.99 474.25,-262.24 404,-262.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-269.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
 </a>
 </g>
-<g id="a_node2_117"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-184.71 239.25,-203.96 404,-203.96 404,-184.71 239.25,-184.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-191.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">unlock.methods</text>
+<g id="a_node2_117"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-242.99 239.25,-262.24 404,-262.24 404,-242.99 239.25,-242.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-249.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">sshHostKeys</text>
 </a>
 </g>
-<g id="a_node2_118"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-184.71 404,-203.96 474.25,-203.96 474.25,-184.71 404,-184.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-191.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[enum]</text>
+<g id="a_node2_118"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-242.99 404,-262.24 474.25,-262.24 474.25,-242.99 404,-242.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-249.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[string]</text>
 </a>
 </g>
-<g id="a_node2_119"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-163.96 239.25,-184.71 404,-184.71 404,-163.96 239.25,-163.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-171.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.tang</text>
+<g id="a_node2_119"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-223.74 239.25,-242.99 404,-242.99 404,-223.74 239.25,-223.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-230.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock</text>
 </a>
 </g>
-<g id="a_node2_120"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-163.96 404,-184.71 474.25,-184.71 474.25,-163.96 404,-163.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-170.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
+<g id="a_node2_120"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-223.74 404,-242.99 474.25,-242.99 474.25,-223.74 404,-223.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-230.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node2_121"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-144.71 239.25,-163.96 404,-163.96 404,-144.71 239.25,-144.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-151.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.threshold</text>
+<g id="a_node2_121"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-204.49 239.25,-223.74 404,-223.74 404,-204.49 239.25,-204.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-211.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.fallback</text>
 </a>
 </g>
-<g id="a_node2_122"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-144.71 404,-163.96 474.25,-163.96 474.25,-144.71 404,-144.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-151.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node2_122"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-204.49 404,-223.74 474.25,-223.74 474.25,-204.49 404,-204.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-211.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node2_123"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-125.46 239.25,-144.71 404,-144.71 404,-125.46 239.25,-125.46"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-132.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vendor</text>
+<g id="a_node2_123"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-185.24 239.25,-204.49 404,-204.49 404,-185.24 239.25,-185.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-191.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">unlock.methods</text>
 </a>
 </g>
-<g id="a_node2_124"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-125.46 404,-144.71 474.25,-144.71 474.25,-125.46 404,-125.46"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-132.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_124"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-185.24 404,-204.49 474.25,-204.49 474.25,-185.24 404,-185.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-192.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[enum]</text>
 </a>
 </g>
-<g id="a_node2_125"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-106.21 239.25,-125.46 404,-125.46 404,-106.21 239.25,-106.21"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-113.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web</text>
+<g id="a_node2_125"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-164.49 239.25,-185.24 404,-185.24 404,-164.49 239.25,-164.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-172.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.tang</text>
 </a>
 </g>
-<g id="a_node2_126"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-106.21 404,-125.46 474.25,-125.46 474.25,-106.21 404,-106.21"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-113.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node2_126"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-164.49 404,-185.24 474.25,-185.24 474.25,-164.49 404,-164.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-171.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
 </a>
 </g>
-<g id="a_node2_127"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-86.96 239.25,-106.21 404,-106.21 404,-86.96 239.25,-86.96"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-93.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.gap</text>
+<g id="a_node2_127"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-145.24 239.25,-164.49 404,-164.49 404,-145.24 239.25,-145.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-152.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.threshold</text>
 </a>
 </g>
-<g id="a_node2_128"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-86.96 404,-106.21 474.25,-106.21 474.25,-86.96 404,-86.96"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-93.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_128"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-145.24 404,-164.49 474.25,-164.49 474.25,-145.24 404,-145.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-152.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node2_129"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-67.71 239.25,-86.96 404,-86.96 404,-67.71 239.25,-67.71"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-74.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.http</text>
+<g id="a_node2_129"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-125.99 239.25,-145.24 404,-145.24 404,-125.99 239.25,-125.99"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-132.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vendor</text>
 </a>
 </g>
-<g id="a_node2_130"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-67.71 404,-86.96 474.25,-86.96 474.25,-67.71 404,-67.71"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-74.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_130"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-125.99 404,-145.24 474.25,-145.24 474.25,-125.99 404,-125.99"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-132.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+</a>
+</g>
+<g id="a_node2_131"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-106.74 239.25,-125.99 404,-125.99 404,-106.74 239.25,-106.74"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-113.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web</text>
+</a>
+</g>
+<g id="a_node2_132"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-106.74 404,-125.99 474.25,-125.99 474.25,-106.74 404,-106.74"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-113.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+</a>
+</g>
+<g id="a_node2_133"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-87.49 239.25,-106.74 404,-106.74 404,-87.49 239.25,-87.49"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-94.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.gap</text>
+</a>
+</g>
+<g id="a_node2_134"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-87.49 404,-106.74 474.25,-106.74 474.25,-87.49 404,-87.49"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-94.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+</a>
+</g>
+<g id="a_node2_135"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-68.24 239.25,-87.49 404,-87.49 404,-68.24 239.25,-68.24"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-75.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.http</text>
+</a>
+</g>
+<g id="a_node2_136"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-68.24 404,-87.49 474.25,-87.49 474.25,-68.24 404,-68.24"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-75.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 </g>
 <g id="edge2" class="edge">
 <title>hosts:e&#45;&gt;contracts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-994.83C771.73,-994.83 810.16,-774.04 1103.33,-770.38"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.1,-772.48 1109.09,-770.34 1103.07,-768.28 1103.1,-772.48"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-1054.61C770.95,-1054.61 810.92,-839.11 1103.35,-835.53"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.1,-837.64 1109.09,-835.5 1103.07,-833.44 1103.1,-837.64"/>
 </g>
 <g id="node3" class="node">
 <title>networks</title>
-<polygon fill="#f1efe8" stroke="none" points="660.25,-709.71 539.25,-709.71 539.25,-475.71 660.25,-475.71 660.25,-709.71"/>
-<polygon fill="#f1efe8" stroke="none" points="539.25,-475.71 539.25,-709.71 660.25,-709.71 660.25,-475.71 539.25,-475.71"/>
-<g id="a_node3_131"><a data-target="networks" tabindex="0" role="link"><title>networks</title>
-<polygon fill="#d3d1c7" stroke="none" points="539.25,-690.46 539.25,-709.71 660.25,-709.71 660.25,-690.46 539.25,-690.46"/>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-690.46 539.25,-709.71 660.25,-709.71 660.25,-690.46 539.25,-690.46"/>
-<text xml:space="preserve" text-anchor="start" x="578.75" y="-697.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">networks</text>
+<polygon fill="#f1efe8" stroke="none" points="660.25,-789.86 539.25,-789.86 539.25,-555.86 660.25,-555.86 660.25,-789.86"/>
+<polygon fill="#f1efe8" stroke="none" points="539.25,-555.86 539.25,-789.86 660.25,-789.86 660.25,-555.86 539.25,-555.86"/>
+<g id="a_node3_137"><a data-target="networks" tabindex="0" role="link"><title>networks</title>
+<polygon fill="#d3d1c7" stroke="none" points="539.25,-770.61 539.25,-789.86 660.25,-789.86 660.25,-770.61 539.25,-770.61"/>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-770.61 539.25,-789.86 660.25,-789.86 660.25,-770.61 539.25,-770.61"/>
+<text xml:space="preserve" text-anchor="start" x="578.75" y="-777.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">networks</text>
 </a>
 </g>
-<g id="a_node3_132"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-671.21 539.25,-690.46 615.5,-690.46 615.5,-671.21 539.25,-671.21"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-678.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpPool</text>
+<g id="a_node3_138"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-751.36 539.25,-770.61 615.5,-770.61 615.5,-751.36 539.25,-751.36"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-758.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpPool</text>
 </a>
 </g>
-<g id="a_node3_133"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-671.21 615.5,-690.46 660.25,-690.46 660.25,-671.21 615.5,-671.21"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-678.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node3_139"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-751.36 615.5,-770.61 660.25,-770.61 660.25,-751.36 615.5,-751.36"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-758.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node3_134"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-651.96 539.25,-671.21 615.5,-671.21 615.5,-651.96 539.25,-651.96"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-658.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.end</text>
+<g id="a_node3_140"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-732.11 539.25,-751.36 615.5,-751.36 615.5,-732.11 539.25,-732.11"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-738.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.end</text>
 </a>
 </g>
-<g id="a_node3_135"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-651.96 615.5,-671.21 660.25,-671.21 660.25,-651.96 615.5,-651.96"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-658.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_141"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-732.11 615.5,-751.36 660.25,-751.36 660.25,-732.11 615.5,-732.11"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-739.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_136"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-632.71 539.25,-651.96 615.5,-651.96 615.5,-632.71 539.25,-632.71"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-639.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.start</text>
+<g id="a_node3_142"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-712.86 539.25,-732.11 615.5,-732.11 615.5,-712.86 539.25,-712.86"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-719.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.start</text>
 </a>
 </g>
-<g id="a_node3_137"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-632.71 615.5,-651.96 660.25,-651.96 660.25,-632.71 615.5,-632.71"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-639.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_143"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-712.86 615.5,-732.11 660.25,-732.11 660.25,-712.86 615.5,-712.86"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-719.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_138"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-611.96 539.25,-632.71 615.5,-632.71 615.5,-611.96 539.25,-611.96"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-619.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpServer</text>
+<g id="a_node3_144"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-692.11 539.25,-712.86 615.5,-712.86 615.5,-692.11 539.25,-692.11"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-699.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpServer</text>
 </a>
 </g>
-<g id="a_node3_139"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-611.96 615.5,-632.71 660.25,-632.71 660.25,-611.96 615.5,-611.96"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-618.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<g id="a_node3_145"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-692.11 615.5,-712.86 660.25,-712.86 660.25,-692.11 615.5,-692.11"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-699.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
-<g id="a_node3_140"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-592.71 539.25,-611.96 615.5,-611.96 615.5,-592.71 539.25,-592.71"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-599.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
+<g id="a_node3_146"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-672.86 539.25,-692.11 615.5,-692.11 615.5,-672.86 539.25,-672.86"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-679.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
 </a>
 </g>
-<g id="a_node3_141"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-592.71 615.5,-611.96 660.25,-611.96 660.25,-592.71 615.5,-592.71"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-599.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_147"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-672.86 615.5,-692.11 660.25,-692.11 660.25,-672.86 615.5,-672.86"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-679.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_142"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-573.46 539.25,-592.71 615.5,-592.71 615.5,-573.46 539.25,-573.46"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-580.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
+<g id="a_node3_148"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-653.61 539.25,-672.86 615.5,-672.86 615.5,-653.61 539.25,-653.61"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-660.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
 </a>
 </g>
-<g id="a_node3_143"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-573.46 615.5,-592.71 660.25,-592.71 660.25,-573.46 615.5,-573.46"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-580.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_149"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-653.61 615.5,-672.86 660.25,-672.86 660.25,-653.61 615.5,-653.61"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-660.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_144"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-554.21 539.25,-573.46 615.5,-573.46 615.5,-554.21 539.25,-554.21"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-561.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6SubnetId</text>
+<g id="a_node3_150"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-634.36 539.25,-653.61 615.5,-653.61 615.5,-634.36 539.25,-634.36"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-641.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6SubnetId</text>
 </a>
 </g>
-<g id="a_node3_145"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-554.21 615.5,-573.46 660.25,-573.46 660.25,-554.21 615.5,-554.21"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-561.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node3_151"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-634.36 615.5,-653.61 660.25,-653.61 660.25,-634.36 615.5,-634.36"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-641.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node3_146"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-534.96 539.25,-554.21 615.5,-554.21 615.5,-534.96 539.25,-534.96"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-541.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node3_152"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-615.11 539.25,-634.36 615.5,-634.36 615.5,-615.11 539.25,-615.11"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-621.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node3_147"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-534.96 615.5,-554.21 660.25,-554.21 660.25,-534.96 615.5,-534.96"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-541.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_153"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-615.11 615.5,-634.36 660.25,-634.36 660.25,-615.11 615.5,-615.11"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-622.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_148"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-515.71 539.25,-534.96 615.5,-534.96 615.5,-515.71 539.25,-515.71"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-522.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node3_154"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-595.86 539.25,-615.11 615.5,-615.11 615.5,-595.86 539.25,-595.86"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-602.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node3_149"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-515.71 615.5,-534.96 660.25,-534.96 660.25,-515.71 615.5,-515.71"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-522.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_155"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-595.86 615.5,-615.11 660.25,-615.11 660.25,-595.86 615.5,-595.86"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-602.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_150"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-494.96 539.25,-515.71 615.5,-515.71 615.5,-494.96 539.25,-494.96"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-502.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">site</text>
+<g id="a_node3_156"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-575.11 539.25,-595.86 615.5,-595.86 615.5,-575.11 539.25,-575.11"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-582.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">site</text>
 </a>
 </g>
-<g id="a_node3_151"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-494.96 615.5,-515.71 660.25,-515.71 660.25,-494.96 615.5,-494.96"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-501.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
+<g id="a_node3_157"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-575.11 615.5,-595.86 660.25,-595.86 660.25,-575.11 615.5,-575.11"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-582.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
 </a>
 </g>
-<g id="a_node3_152"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-475.71 539.25,-494.96 615.5,-494.96 615.5,-475.71 539.25,-475.71"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-482.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vlan</text>
+<g id="a_node3_158"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-555.86 539.25,-575.11 615.5,-575.11 615.5,-555.86 539.25,-555.86"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-562.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vlan</text>
 </a>
 </g>
-<g id="a_node3_153"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-475.71 615.5,-494.96 660.25,-494.96 660.25,-475.71 615.5,-475.71"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-482.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node3_159"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-555.86 615.5,-575.11 660.25,-575.11 660.25,-555.86 615.5,-555.86"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-562.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
 </g>
 <g id="edge3" class="edge">
 <title>hosts:e&#45;&gt;networks:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-645.33C509.37,-645.33 502.72,-692.65 531.97,-699.31"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="531.41,-701.36 537.59,-699.91 531.85,-697.18 531.41,-701.36"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-705.11C515.64,-705.11 497.75,-771.14 531.73,-779.4"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="531.4,-781.47 537.6,-780.05 531.87,-777.3 531.4,-781.47"/>
 </g>
 <g id="node5" class="node">
 <title>owners</title>
-<polygon fill="#f1efe8" stroke="none" points="635.88,-384.21 563.62,-384.21 563.62,-307.21 635.88,-307.21 635.88,-384.21"/>
-<polygon fill="#f1efe8" stroke="none" points="563.62,-307.21 563.62,-384.21 635.88,-384.21 635.88,-307.21 563.62,-307.21"/>
-<g id="a_node5_154"><a data-target="owners" tabindex="0" role="link"><title>owners</title>
-<polygon fill="#d3d1c7" stroke="none" points="563.62,-364.96 563.62,-384.21 635.88,-384.21 635.88,-364.96 563.62,-364.96"/>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-364.96 563.62,-384.21 635.88,-384.21 635.88,-364.96 563.62,-364.96"/>
-<text xml:space="preserve" text-anchor="start" x="582.88" y="-371.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owners</text>
+<polygon fill="#f1efe8" stroke="none" points="635.88,-384.36 563.62,-384.36 563.62,-307.36 635.88,-307.36 635.88,-384.36"/>
+<polygon fill="#f1efe8" stroke="none" points="563.62,-307.36 563.62,-384.36 635.88,-384.36 635.88,-307.36 563.62,-307.36"/>
+<g id="a_node5_160"><a data-target="owners" tabindex="0" role="link"><title>owners</title>
+<polygon fill="#d3d1c7" stroke="none" points="563.62,-365.11 563.62,-384.36 635.88,-384.36 635.88,-365.11 563.62,-365.11"/>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-365.11 563.62,-384.36 635.88,-384.36 635.88,-365.11 563.62,-365.11"/>
+<text xml:space="preserve" text-anchor="start" x="582.88" y="-371.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owners</text>
 </a>
 </g>
-<g id="a_node5_155"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-345.71 563.62,-364.96 603.88,-364.96 603.88,-345.71 563.62,-345.71"/>
-<text xml:space="preserve" text-anchor="start" x="567.62" y="-352.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
+<g id="a_node5_161"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-345.86 563.62,-365.11 603.88,-365.11 603.88,-345.86 563.62,-345.86"/>
+<text xml:space="preserve" text-anchor="start" x="567.62" y="-352.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
 </a>
 </g>
-<g id="a_node5_156"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="603.88,-345.71 603.88,-364.96 635.88,-364.96 635.88,-345.71 603.88,-345.71"/>
-<text xml:space="preserve" text-anchor="start" x="607.88" y="-352.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node5_162"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
+<polygon fill="none" stroke="#b4b2a9" points="603.88,-345.86 603.88,-365.11 635.88,-365.11 635.88,-345.86 603.88,-345.86"/>
+<text xml:space="preserve" text-anchor="start" x="607.88" y="-352.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node5_157"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-326.46 563.62,-345.71 603.88,-345.71 603.88,-326.46 563.62,-326.46"/>
-<text xml:space="preserve" text-anchor="start" x="567.62" y="-333.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node5_163"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-326.61 563.62,-345.86 603.88,-345.86 603.88,-326.61 563.62,-326.61"/>
+<text xml:space="preserve" text-anchor="start" x="567.62" y="-333.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node5_158"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="603.88,-326.46 603.88,-345.71 635.88,-345.71 635.88,-326.46 603.88,-326.46"/>
-<text xml:space="preserve" text-anchor="start" x="607.88" y="-333.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node5_164"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="603.88,-326.61 603.88,-345.86 635.88,-345.86 635.88,-326.61 603.88,-326.61"/>
+<text xml:space="preserve" text-anchor="start" x="607.88" y="-333.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node5_159"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-307.21 563.62,-326.46 603.88,-326.46 603.88,-307.21 563.62,-307.21"/>
-<text xml:space="preserve" text-anchor="start" x="567.62" y="-314.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node5_165"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-307.36 563.62,-326.61 603.88,-326.61 603.88,-307.36 563.62,-307.36"/>
+<text xml:space="preserve" text-anchor="start" x="567.62" y="-314.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node5_160"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="603.88,-307.21 603.88,-326.46 635.88,-326.46 635.88,-307.21 603.88,-307.21"/>
-<text xml:space="preserve" text-anchor="start" x="607.88" y="-314.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node5_166"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="603.88,-307.36 603.88,-326.61 635.88,-326.61 635.88,-307.36 603.88,-307.36"/>
+<text xml:space="preserve" text-anchor="start" x="607.88" y="-314.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="edge4" class="edge">
 <title>hosts:e&#45;&gt;owners:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-372.83C510.93,-372.83 521.91,-374.36 555.17,-374.56"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="554.95,-376.66 560.96,-374.58 554.97,-372.46 554.95,-376.66"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-373.36C510.92,-373.36 521.91,-374.56 555.17,-374.72"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="554.96,-376.82 560.96,-374.74 554.97,-372.62 554.96,-376.82"/>
 </g>
 <g id="node8" class="node">
 <title>sites</title>
-<polygon fill="#f1efe8" stroke="none" points="828.25,-515.58 725.25,-515.58 725.25,-377.83 828.25,-377.83 828.25,-515.58"/>
-<polygon fill="#f1efe8" stroke="none" points="725.25,-377.83 725.25,-515.58 828.25,-515.58 828.25,-377.83 725.25,-377.83"/>
-<g id="a_node8_161"><a data-target="sites" tabindex="0" role="link"><title>sites</title>
-<polygon fill="#d3d1c7" stroke="none" points="725.25,-496.33 725.25,-515.58 828.25,-515.58 828.25,-496.33 725.25,-496.33"/>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-496.33 725.25,-515.58 828.25,-515.58 828.25,-496.33 725.25,-496.33"/>
-<text xml:space="preserve" text-anchor="start" x="765.88" y="-503.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">sites</text>
+<polygon fill="#f1efe8" stroke="none" points="828.25,-595.74 725.25,-595.74 725.25,-457.99 828.25,-457.99 828.25,-595.74"/>
+<polygon fill="#f1efe8" stroke="none" points="725.25,-457.99 725.25,-595.74 828.25,-595.74 828.25,-457.99 725.25,-457.99"/>
+<g id="a_node8_167"><a data-target="sites" tabindex="0" role="link"><title>sites</title>
+<polygon fill="#d3d1c7" stroke="none" points="725.25,-576.49 725.25,-595.74 828.25,-595.74 828.25,-576.49 725.25,-576.49"/>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-576.49 725.25,-595.74 828.25,-595.74 828.25,-576.49 725.25,-576.49"/>
+<text xml:space="preserve" text-anchor="start" x="765.88" y="-583.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">sites</text>
 </a>
 </g>
-<g id="a_node8_162"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-477.08 725.25,-496.33 767.75,-496.33 767.75,-477.08 725.25,-477.08"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-483.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">city</text>
+<g id="a_node8_168"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-557.24 725.25,-576.49 767.75,-576.49 767.75,-557.24 725.25,-557.24"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-563.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">city</text>
 </a>
 </g>
-<g id="a_node8_163"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-477.08 767.75,-496.33 828.25,-496.33 828.25,-477.08 767.75,-477.08"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-484.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node8_169"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-557.24 767.75,-576.49 828.25,-576.49 828.25,-557.24 767.75,-557.24"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-564.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node8_164"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-457.83 725.25,-477.08 767.75,-477.08 767.75,-457.83 725.25,-457.83"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-464.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Ula</text>
+<g id="a_node8_170"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-537.99 725.25,-557.24 767.75,-557.24 767.75,-537.99 725.25,-537.99"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-544.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Ula</text>
 </a>
 </g>
-<g id="a_node8_165"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-457.83 767.75,-477.08 828.25,-477.08 828.25,-457.83 767.75,-457.83"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-464.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node8_171"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-537.99 767.75,-557.24 828.25,-557.24 828.25,-537.99 767.75,-537.99"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-544.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node8_166"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-438.58 725.25,-457.83 767.75,-457.83 767.75,-438.58 725.25,-438.58"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-445.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
+<g id="a_node8_172"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-518.74 725.25,-537.99 767.75,-537.99 767.75,-518.74 725.25,-518.74"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-525.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
 </a>
 </g>
-<g id="a_node8_167"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-438.58 767.75,-457.83 828.25,-457.83 828.25,-438.58 767.75,-438.58"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-445.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node8_173"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-518.74 767.75,-537.99 828.25,-537.99 828.25,-518.74 767.75,-518.74"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-525.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node8_168"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-419.33 725.25,-438.58 767.75,-438.58 767.75,-419.33 725.25,-419.33"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-426.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node8_174"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-499.49 725.25,-518.74 767.75,-518.74 767.75,-499.49 725.25,-499.49"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-506.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node8_169"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-419.33 767.75,-438.58 828.25,-438.58 828.25,-419.33 767.75,-419.33"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-426.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node8_175"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-499.49 767.75,-518.74 828.25,-518.74 828.25,-499.49 767.75,-499.49"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-506.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node8_170"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-398.58 725.25,-419.33 767.75,-419.33 767.75,-398.58 725.25,-398.58"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-406.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
+<g id="a_node8_176"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-478.74 725.25,-499.49 767.75,-499.49 767.75,-478.74 725.25,-478.74"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-486.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
-<g id="a_node8_171"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-398.58 767.75,-419.33 828.25,-419.33 828.25,-398.58 767.75,-398.58"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-405.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<g id="a_node8_177"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-478.74 767.75,-499.49 828.25,-499.49 828.25,-478.74 767.75,-478.74"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-485.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
-<g id="a_node8_172"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-377.83 725.25,-398.58 767.75,-398.58 767.75,-377.83 725.25,-377.83"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-385.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
+<g id="a_node8_178"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-457.99 725.25,-478.74 767.75,-478.74 767.75,-457.99 725.25,-457.99"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-465.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
 </a>
 </g>
-<g id="a_node8_173"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-377.83 767.75,-398.58 828.25,-398.58 828.25,-377.83 767.75,-377.83"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-384.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ uplinks]</text>
+<g id="a_node8_179"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-457.99 767.75,-478.74 828.25,-478.74 828.25,-457.99 767.75,-457.99"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-464.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ uplinks]</text>
 </a>
 </g>
 </g>
 <g id="edge5" class="edge">
 <title>hosts:e&#45;&gt;sites:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-272.08C557.64,-272.08 596.5,-242.95 660.25,-296.71 732.66,-357.77 633.57,-498.01 717.71,-505.63"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.5,-507.73 723.59,-505.88 717.68,-503.53 717.5,-507.73"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-272.61C557.62,-272.61 598.67,-240.67 660.25,-296.86 755.68,-383.95 599.8,-578.33 717.86,-585.89"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.52,-587.98 723.59,-586.06 717.65,-583.78 717.52,-587.98"/>
 </g>
 <g id="edge6" class="edge">
 <title>networks:e&#45;&gt;hosts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M661.25,-622.33C700.09,-622.33 675.1,-673.82 660.25,-709.71 630.81,-780.86 579.06,-767.8 539.25,-833.71 492.16,-911.65 563.76,-1027.54 481.55,-1033.81"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="481.83,-1031.7 475.91,-1034.02 481.99,-1035.9 481.83,-1031.7"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M661.25,-702.49C700.09,-702.49 677.43,-755.04 660.25,-789.86 630,-851.18 578.05,-828.56 539.25,-884.86 485.56,-962.78 566.85,-1086.85 481.82,-1093.58"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="481.83,-1091.48 475.91,-1093.8 481.99,-1095.67 481.83,-1091.48"/>
 </g>
 <g id="edge7" class="edge">
 <title>networks:e&#45;&gt;sites:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M660.25,-505.33C686.43,-505.33 694.82,-505.84 717.66,-505.94"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.58,-508.04 723.59,-505.95 717.59,-503.84 717.58,-508.04"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M660.25,-585.49C686.43,-585.49 694.82,-586 717.66,-586.1"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.58,-588.2 723.59,-586.11 717.59,-584 717.58,-588.2"/>
 </g>
 <g id="node4" class="node">
 <title>overlays</title>
-<polygon fill="#f1efe8" stroke="none" points="125.88,-1458.46 48.38,-1458.46 48.38,-1342.96 125.88,-1342.96 125.88,-1458.46"/>
-<polygon fill="#f1efe8" stroke="none" points="48.38,-1342.96 48.38,-1458.46 125.88,-1458.46 125.88,-1342.96 48.38,-1342.96"/>
-<g id="a_node4_174"><a data-target="overlays" tabindex="0" role="link"><title>overlays</title>
-<polygon fill="#d3d1c7" stroke="none" points="48.38,-1439.21 48.38,-1458.46 125.88,-1458.46 125.88,-1439.21 48.38,-1439.21"/>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1439.21 48.38,-1458.46 125.88,-1458.46 125.88,-1439.21 48.38,-1439.21"/>
-<text xml:space="preserve" text-anchor="start" x="67.62" y="-1445.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">overlays</text>
+<polygon fill="#f1efe8" stroke="none" points="125.88,-1518.61 48.38,-1518.61 48.38,-1403.11 125.88,-1403.11 125.88,-1518.61"/>
+<polygon fill="#f1efe8" stroke="none" points="48.38,-1403.11 48.38,-1518.61 125.88,-1518.61 125.88,-1403.11 48.38,-1403.11"/>
+<g id="a_node4_180"><a data-target="overlays" tabindex="0" role="link"><title>overlays</title>
+<polygon fill="#d3d1c7" stroke="none" points="48.38,-1499.36 48.38,-1518.61 125.88,-1518.61 125.88,-1499.36 48.38,-1499.36"/>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1499.36 48.38,-1518.61 125.88,-1518.61 125.88,-1499.36 48.38,-1499.36"/>
+<text xml:space="preserve" text-anchor="start" x="67.62" y="-1506.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">overlays</text>
 </a>
 </g>
-<g id="a_node4_175"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1419.96 48.38,-1439.21 93.88,-1439.21 93.88,-1419.96 48.38,-1419.96"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1426.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">ipv4</text>
+<g id="a_node4_181"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1480.11 48.38,-1499.36 93.88,-1499.36 93.88,-1480.11 48.38,-1480.11"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1486.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">ipv4</text>
 </a>
 </g>
-<g id="a_node4_176"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1419.96 93.88,-1439.21 125.88,-1439.21 125.88,-1419.96 93.88,-1419.96"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1426.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_182"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1480.11 93.88,-1499.36 125.88,-1499.36 125.88,-1480.11 93.88,-1480.11"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1487.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_177"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1400.71 48.38,-1419.96 93.88,-1419.96 93.88,-1400.71 48.38,-1400.71"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1407.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
+<g id="a_node4_183"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1460.86 48.38,-1480.11 93.88,-1480.11 93.88,-1460.86 48.38,-1460.86"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1467.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
 </a>
 </g>
-<g id="a_node4_178"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1400.71 93.88,-1419.96 125.88,-1419.96 125.88,-1400.71 93.88,-1400.71"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1407.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_184"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1460.86 93.88,-1480.11 125.88,-1480.11 125.88,-1460.86 93.88,-1460.86"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1467.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_179"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1381.46 48.38,-1400.71 93.88,-1400.71 93.88,-1381.46 48.38,-1381.46"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1388.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node4_185"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1441.61 48.38,-1460.86 93.88,-1460.86 93.88,-1441.61 48.38,-1441.61"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1448.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node4_180"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1381.46 93.88,-1400.71 125.88,-1400.71 125.88,-1381.46 93.88,-1381.46"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1388.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_186"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1441.61 93.88,-1460.86 125.88,-1460.86 125.88,-1441.61 93.88,-1441.61"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1448.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_181"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1362.21 48.38,-1381.46 93.88,-1381.46 93.88,-1362.21 48.38,-1362.21"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1369.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node4_187"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1422.36 48.38,-1441.61 93.88,-1441.61 93.88,-1422.36 48.38,-1422.36"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1429.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node4_182"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1362.21 93.88,-1381.46 125.88,-1381.46 125.88,-1362.21 93.88,-1362.21"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1369.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_188"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1422.36 93.88,-1441.61 125.88,-1441.61 125.88,-1422.36 93.88,-1422.36"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1429.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_183"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1342.96 48.38,-1362.21 93.88,-1362.21 93.88,-1342.96 48.38,-1342.96"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1349.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
+<g id="a_node4_189"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1403.11 48.38,-1422.36 93.88,-1422.36 93.88,-1403.11 48.38,-1403.11"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1410.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
 </a>
 </g>
-<g id="a_node4_184"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1342.96 93.88,-1362.21 125.88,-1362.21 125.88,-1342.96 93.88,-1342.96"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1349.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_190"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1403.11 93.88,-1422.36 125.88,-1422.36 125.88,-1403.11 93.88,-1403.11"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1410.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="node7" class="node">
 <title>services</title>
-<polygon fill="#f1efe8" stroke="none" points="174.25,-1320.71 0,-1320.71 0,-732.71 174.25,-732.71 174.25,-1320.71"/>
-<polygon fill="#f1efe8" stroke="none" points="0,-732.71 0,-1320.71 174.25,-1320.71 174.25,-732.71 0,-732.71"/>
-<g id="a_node7_185"><a data-target="services" tabindex="0" role="link"><title>services</title>
-<polygon fill="#d3d1c7" stroke="none" points="0,-1301.46 0,-1320.71 174.25,-1320.71 174.25,-1301.46 0,-1301.46"/>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1301.46 0,-1320.71 174.25,-1320.71 174.25,-1301.46 0,-1301.46"/>
-<text xml:space="preserve" text-anchor="start" x="68" y="-1308.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">services</text>
+<polygon fill="#f1efe8" stroke="none" points="174.25,-1380.86 0,-1380.86 0,-792.86 174.25,-792.86 174.25,-1380.86"/>
+<polygon fill="#f1efe8" stroke="none" points="0,-792.86 0,-1380.86 174.25,-1380.86 174.25,-792.86 0,-792.86"/>
+<g id="a_node7_191"><a data-target="services" tabindex="0" role="link"><title>services</title>
+<polygon fill="#d3d1c7" stroke="none" points="0,-1361.61 0,-1380.86 174.25,-1380.86 174.25,-1361.61 0,-1361.61"/>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1361.61 0,-1380.86 174.25,-1380.86 174.25,-1361.61 0,-1361.61"/>
+<text xml:space="preserve" text-anchor="start" x="68" y="-1368.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">services</text>
 </a>
 </g>
-<g id="a_node7_186"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1282.21 0,-1301.46 107,-1301.46 107,-1282.21 0,-1282.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1289.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup</text>
+<g id="a_node7_192"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1342.36 0,-1361.61 107,-1361.61 107,-1342.36 0,-1342.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1349.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup</text>
 </a>
 </g>
-<g id="a_node7_187"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1282.21 107,-1301.46 174.25,-1301.46 174.25,-1282.21 107,-1282.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1289.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
+<g id="a_node7_193"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1342.36 107,-1361.61 174.25,-1361.61 174.25,-1342.36 107,-1342.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1349.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
 </a>
 </g>
-<g id="a_node7_188"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1262.96 0,-1282.21 107,-1282.21 107,-1262.96 0,-1262.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1269.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].interval</text>
+<g id="a_node7_194"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1323.11 0,-1342.36 107,-1342.36 107,-1323.11 0,-1323.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1330.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].interval</text>
 </a>
 </g>
-<g id="a_node7_189"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1262.96 107,-1282.21 174.25,-1282.21 174.25,-1262.96 107,-1262.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1269.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_195"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1323.11 107,-1342.36 174.25,-1342.36 174.25,-1323.11 107,-1323.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1330.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_190"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1243.71 0,-1262.96 107,-1262.96 107,-1243.71 0,-1243.71"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1250.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep</text>
+<g id="a_node7_196"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1303.86 0,-1323.11 107,-1323.11 107,-1303.86 0,-1303.86"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1310.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep</text>
 </a>
 </g>
-<g id="a_node7_191"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1243.71 107,-1262.96 174.25,-1262.96 174.25,-1243.71 107,-1243.71"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1250.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node7_197"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1303.86 107,-1323.11 174.25,-1323.11 174.25,-1303.86 107,-1303.86"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1310.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node7_192"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1224.46 0,-1243.71 107,-1243.71 107,-1224.46 0,-1224.46"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1231.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.all</text>
+<g id="a_node7_198"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1284.61 0,-1303.86 107,-1303.86 107,-1284.61 0,-1284.61"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1291.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.all</text>
 </a>
 </g>
-<g id="a_node7_193"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1224.46 107,-1243.71 174.25,-1243.71 174.25,-1224.46 107,-1224.46"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1231.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node7_199"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1284.61 107,-1303.86 174.25,-1303.86 174.25,-1284.61 107,-1284.61"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1291.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node7_194"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1205.21 0,-1224.46 107,-1224.46 107,-1205.21 0,-1205.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1212.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.daily</text>
+<g id="a_node7_200"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1265.36 0,-1284.61 107,-1284.61 107,-1265.36 0,-1265.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1272.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.daily</text>
 </a>
 </g>
-<g id="a_node7_195"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1205.21 107,-1224.46 174.25,-1224.46 174.25,-1205.21 107,-1205.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1212.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_201"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1265.36 107,-1284.61 174.25,-1284.61 174.25,-1265.36 107,-1265.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1272.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_196"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1185.96 0,-1205.21 107,-1205.21 107,-1185.96 0,-1185.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1192.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.last</text>
+<g id="a_node7_202"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1246.11 0,-1265.36 107,-1265.36 107,-1246.11 0,-1246.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1253.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.last</text>
 </a>
 </g>
-<g id="a_node7_197"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1185.96 107,-1205.21 174.25,-1205.21 174.25,-1185.96 107,-1185.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1192.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_203"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1246.11 107,-1265.36 174.25,-1265.36 174.25,-1246.11 107,-1246.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1253.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_198"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1166.71 0,-1185.96 107,-1185.96 107,-1166.71 0,-1166.71"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1173.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.monthly</text>
+<g id="a_node7_204"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1226.86 0,-1246.11 107,-1246.11 107,-1226.86 0,-1226.86"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1233.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.monthly</text>
 </a>
 </g>
-<g id="a_node7_199"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1166.71 107,-1185.96 174.25,-1185.96 174.25,-1166.71 107,-1166.71"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1173.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_205"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1226.86 107,-1246.11 174.25,-1246.11 174.25,-1226.86 107,-1226.86"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1233.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_200"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1147.46 0,-1166.71 107,-1166.71 107,-1147.46 0,-1147.46"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1154.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.weekly</text>
+<g id="a_node7_206"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1207.61 0,-1226.86 107,-1226.86 107,-1207.61 0,-1207.61"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1214.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.weekly</text>
 </a>
 </g>
-<g id="a_node7_201"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1147.46 107,-1166.71 174.25,-1166.71 174.25,-1147.46 107,-1147.46"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1154.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_207"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1207.61 107,-1226.86 174.25,-1226.86 174.25,-1207.61 107,-1207.61"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1214.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_202"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1128.21 0,-1147.46 107,-1147.46 107,-1128.21 0,-1128.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1134.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">backup[].method</text>
+<g id="a_node7_208"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1188.36 0,-1207.61 107,-1207.61 107,-1188.36 0,-1188.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1195.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">backup[].method</text>
 </a>
 </g>
-<g id="a_node7_203"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1128.21 107,-1147.46 174.25,-1147.46 174.25,-1128.21 107,-1128.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1135.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_209"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1188.36 107,-1207.61 174.25,-1207.61 174.25,-1188.36 107,-1188.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1195.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_204"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1108.96 0,-1128.21 107,-1128.21 107,-1108.96 0,-1108.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1115.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].note</text>
+<g id="a_node7_210"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1169.11 0,-1188.36 107,-1188.36 107,-1169.11 0,-1169.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1176.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].note</text>
 </a>
 </g>
-<g id="a_node7_205"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1108.96 107,-1128.21 174.25,-1128.21 174.25,-1108.96 107,-1108.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1115.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_211"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1169.11 107,-1188.36 174.25,-1188.36 174.25,-1169.11 107,-1169.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1176.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_206"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1088.21 0,-1108.96 107,-1108.96 107,-1088.21 0,-1088.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1095.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].to</text>
+<g id="a_node7_212"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1148.36 0,-1169.11 107,-1169.11 107,-1148.36 0,-1148.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1156.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].to</text>
 </a>
 </g>
-<g id="a_node7_207"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1088.21 107,-1108.96 174.25,-1108.96 174.25,-1088.21 107,-1088.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1095.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
+<g id="a_node7_213"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1148.36 107,-1169.11 174.25,-1169.11 174.25,-1148.36 107,-1148.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1155.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
 </a>
 </g>
-<g id="a_node7_208"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1067.46 0,-1088.21 107,-1088.21 107,-1067.46 0,-1067.46"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1075.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
+<g id="a_node7_214"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1127.61 0,-1148.36 107,-1148.36 107,-1127.61 0,-1127.61"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1135.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
-<g id="a_node7_209"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1067.46 107,-1088.21 174.25,-1088.21 174.25,-1067.46 107,-1067.46"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1074.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
+<g id="a_node7_215"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1127.61 107,-1148.36 174.25,-1148.36 174.25,-1127.61 107,-1127.61"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1134.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
 </a>
 </g>
-<g id="a_node7_210"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1048.21 0,-1067.46 107,-1067.46 107,-1048.21 0,-1048.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1055.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
+<g id="a_node7_216"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1108.36 0,-1127.61 107,-1127.61 107,-1108.36 0,-1108.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1115.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
 </a>
 </g>
-<g id="a_node7_211"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1048.21 107,-1067.46 174.25,-1067.46 174.25,-1048.21 107,-1048.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1055.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_217"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1108.36 107,-1127.61 174.25,-1127.61 174.25,-1108.36 107,-1108.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1115.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_212"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1028.96 0,-1048.21 107,-1048.21 107,-1028.96 0,-1028.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1035.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">data</text>
+<g id="a_node7_218"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1089.11 0,-1108.36 107,-1108.36 107,-1089.11 0,-1089.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1095.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">data</text>
 </a>
 </g>
-<g id="a_node7_213"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1028.96 107,-1048.21 174.25,-1048.21 174.25,-1028.96 107,-1028.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1035.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_219"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1089.11 107,-1108.36 174.25,-1108.36 174.25,-1089.11 107,-1089.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1096.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_214"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1008.21 0,-1028.96 107,-1028.96 107,-1008.21 0,-1008.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1015.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dependsOn</text>
+<g id="a_node7_220"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1068.36 0,-1089.11 107,-1089.11 107,-1068.36 0,-1068.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1076.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dependsOn</text>
 </a>
 </g>
-<g id="a_node7_215"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1008.21 107,-1028.96 174.25,-1028.96 174.25,-1008.21 107,-1008.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1015.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
+<g id="a_node7_221"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1068.36 107,-1089.11 174.25,-1089.11 174.25,-1068.36 107,-1068.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1075.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
 </a>
 </g>
-<g id="a_node7_216"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-988.96 0,-1008.21 107,-1008.21 107,-988.96 0,-988.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-995.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints</text>
+<g id="a_node7_222"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1049.11 0,-1068.36 107,-1068.36 107,-1049.11 0,-1049.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1056.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints</text>
 </a>
 </g>
-<g id="a_node7_217"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-988.96 107,-1008.21 174.25,-1008.21 174.25,-988.96 107,-988.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-995.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
+<g id="a_node7_223"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1049.11 107,-1068.36 174.25,-1068.36 174.25,-1049.11 107,-1049.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1056.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
 </a>
 </g>
-<g id="a_node7_218"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-969.71 0,-988.96 107,-988.96 107,-969.71 0,-969.71"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-976.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].exposure</text>
+<g id="a_node7_224"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1029.86 0,-1049.11 107,-1049.11 107,-1029.86 0,-1029.86"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1036.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].exposure</text>
 </a>
 </g>
-<g id="a_node7_219"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-969.71 107,-988.96 174.25,-988.96 174.25,-969.71 107,-969.71"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-976.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_225"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1029.86 107,-1049.11 174.25,-1049.11 174.25,-1029.86 107,-1029.86"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1036.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_220"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-950.46 0,-969.71 107,-969.71 107,-950.46 0,-950.46"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-957.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].fqdn</text>
+<g id="a_node7_226"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1010.61 0,-1029.86 107,-1029.86 107,-1010.61 0,-1010.61"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1017.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].fqdn</text>
 </a>
 </g>
-<g id="a_node7_221"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-950.46 107,-969.71 174.25,-969.71 174.25,-950.46 107,-950.46"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-957.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_227"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1010.61 107,-1029.86 174.25,-1029.86 174.25,-1010.61 107,-1010.61"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1017.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_222"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-931.21 0,-950.46 107,-950.46 107,-931.21 0,-931.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-938.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].note</text>
+<g id="a_node7_228"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-991.36 0,-1010.61 107,-1010.61 107,-991.36 0,-991.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-998.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].note</text>
 </a>
 </g>
-<g id="a_node7_223"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-931.21 107,-950.46 174.25,-950.46 174.25,-931.21 107,-931.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-938.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_229"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-991.36 107,-1010.61 174.25,-1010.61 174.25,-991.36 107,-991.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-998.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_224"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-911.96 0,-931.21 107,-931.21 107,-911.96 0,-911.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-918.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].port</text>
+<g id="a_node7_230"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-972.11 0,-991.36 107,-991.36 107,-972.11 0,-972.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-979.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].port</text>
 </a>
 </g>
-<g id="a_node7_225"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-911.96 107,-931.21 174.25,-931.21 174.25,-911.96 107,-911.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-918.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_231"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-972.11 107,-991.36 174.25,-991.36 174.25,-972.11 107,-972.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-979.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_226"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-891.21 0,-911.96 107,-911.96 107,-891.21 0,-891.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-898.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].via</text>
+<g id="a_node7_232"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-951.36 0,-972.11 107,-972.11 107,-951.36 0,-951.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-959.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].via</text>
 </a>
 </g>
-<g id="a_node7_227"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-891.21 107,-911.96 174.25,-911.96 174.25,-891.21 107,-891.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-898.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
+<g id="a_node7_233"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-951.36 107,-972.11 174.25,-972.11 174.25,-951.36 107,-951.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-958.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
 </a>
 </g>
-<g id="a_node7_228"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-870.46 0,-891.21 107,-891.21 107,-870.46 0,-870.46"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-878.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">hosts</text>
+<g id="a_node7_234"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-930.61 0,-951.36 107,-951.36 107,-930.61 0,-930.61"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-938.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">hosts</text>
 </a>
 </g>
-<g id="a_node7_229"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-870.46 107,-891.21 174.25,-891.21 174.25,-870.46 107,-870.46"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-877.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
+<g id="a_node7_235"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-930.61 107,-951.36 174.25,-951.36 174.25,-930.61 107,-930.61"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-937.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
 </a>
 </g>
-<g id="a_node7_230"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-851.21 0,-870.46 107,-870.46 107,-851.21 0,-851.21"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-857.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node7_236"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-911.36 0,-930.61 107,-930.61 107,-911.36 0,-911.36"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-918.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node7_231"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-851.21 107,-870.46 174.25,-870.46 174.25,-851.21 107,-851.21"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-858.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_237"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-911.36 107,-930.61 174.25,-930.61 174.25,-911.36 107,-911.36"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-918.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_232"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-831.96 0,-851.21 107,-851.21 107,-831.96 0,-831.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-838.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node7_238"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-892.11 0,-911.36 107,-911.36 107,-892.11 0,-892.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-899.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node7_233"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-831.96 107,-851.21 174.25,-851.21 174.25,-831.96 107,-831.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-838.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_239"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-892.11 107,-911.36 174.25,-911.36 174.25,-892.11 107,-892.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-899.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_234"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-812.71 0,-831.96 107,-831.96 107,-812.71 0,-812.71"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-819.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">package</text>
+<g id="a_node7_240"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-872.86 0,-892.11 107,-892.11 107,-872.86 0,-872.86"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-879.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">package</text>
 </a>
 </g>
-<g id="a_node7_235"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-812.71 107,-831.96 174.25,-831.96 174.25,-812.71 107,-812.71"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-819.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_241"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-872.86 107,-892.11 174.25,-892.11 174.25,-872.86 107,-872.86"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-879.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_236"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-791.96 0,-812.71 107,-812.71 107,-791.96 0,-791.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-799.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
+<g id="a_node7_242"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-852.11 0,-872.86 107,-872.86 107,-852.11 0,-852.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-859.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
-<g id="a_node7_237"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-791.96 107,-812.71 174.25,-812.71 174.25,-791.96 107,-791.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-798.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<g id="a_node7_243"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-852.11 107,-872.86 174.25,-872.86 174.25,-852.11 107,-852.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-859.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
-<g id="a_node7_238"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-772.71 0,-791.96 107,-791.96 107,-772.71 0,-772.71"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-779.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
+<g id="a_node7_244"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-832.86 0,-852.11 107,-852.11 107,-832.86 0,-832.86"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-839.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
 </a>
 </g>
-<g id="a_node7_239"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-772.71 107,-791.96 174.25,-791.96 174.25,-772.71 107,-772.71"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-779.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_245"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-832.86 107,-852.11 174.25,-852.11 174.25,-832.86 107,-832.86"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-839.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_240"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-751.96 0,-772.71 107,-772.71 107,-751.96 0,-751.96"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-759.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">uses</text>
+<g id="a_node7_246"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-812.11 0,-832.86 107,-832.86 107,-812.11 0,-812.11"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-819.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">uses</text>
 </a>
 </g>
-<g id="a_node7_241"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-751.96 107,-772.71 174.25,-772.71 174.25,-751.96 107,-751.96"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-758.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
+<g id="a_node7_247"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-812.11 107,-832.86 174.25,-832.86 174.25,-812.11 107,-812.11"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-819.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
 </a>
 </g>
-<g id="a_node7_242"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-732.71 0,-751.96 107,-751.96 107,-732.71 0,-732.71"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-739.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">version</text>
+<g id="a_node7_248"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-792.86 0,-812.11 107,-812.11 107,-792.86 0,-792.86"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-799.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">version</text>
 </a>
 </g>
-<g id="a_node7_243"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-732.71 107,-751.96 174.25,-751.96 174.25,-732.71 107,-732.71"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-739.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_249"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-792.86 107,-812.11 174.25,-812.11 174.25,-792.86 107,-792.86"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-799.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="edge8" class="edge">
 <title>services:e&#45;&gt;contracts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-1077.83C362.92,-1077.83 410.08,-1077.71 598.75,-1077.71 598.75,-1077.71 598.75,-1077.71 777.75,-1077.71 825.94,-1077.71 1040.77,-796.18 1103.28,-771.98"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.72,-774.04 1109.12,-770.69 1102.81,-769.94 1103.72,-774.04"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-1137.99C362.92,-1137.99 410.08,-1137.86 598.75,-1137.86 598.75,-1137.86 598.75,-1137.86 777.75,-1137.86 825.58,-1137.86 1041.08,-860.92 1103.32,-837.12"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.71,-839.18 1109.12,-835.85 1102.81,-835.08 1103.71,-839.18"/>
 </g>
 <g id="edge9" class="edge">
 <title>services:e&#45;&gt;hosts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-880.83C245.49,-880.83 171.21,-1022.92 231.65,-1033.46"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="231.44,-1035.55 237.59,-1033.95 231.78,-1031.37 231.44,-1035.55"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-940.99C245.34,-940.99 171.34,-1082.73 231.66,-1093.25"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="231.44,-1095.34 237.59,-1093.73 231.78,-1091.15 231.44,-1095.34"/>
 </g>
 <g id="edge10" class="edge">
 <title>services:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-802.33C340.57,-802.33 120.29,-172.95 239.25,-56.71 353.76,55.19 438.65,-33.71 598.75,-33.71 598.75,-33.71 598.75,-33.71 970.5,-33.71 1099.67,-33.71 1152.66,-41.12 1243.75,-132.71 1302.57,-191.85 1227.62,-307.67 1301.16,-314.86"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301,-316.95 1307.09,-315.13 1301.19,-312.75 1301,-316.95"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-862.49C264.05,-862.49 175.22,-119.84 239.25,-56.86 353.4,55.4 438.65,-33.86 598.75,-33.86 598.75,-33.86 598.75,-33.86 970.5,-33.86 1115.68,-33.86 1157.26,-96.25 1243.75,-212.86 1303.32,-293.18 1211.06,-427.34 1301.32,-434.1"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.01,-436.19 1307.09,-434.3 1301.17,-431.99 1301.01,-436.19"/>
 </g>
 <g id="edge11" class="edge">
 <title>sites:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-408.96C924.92,-408.96 950.52,-426.3 1045.75,-409.71 1165.6,-388.83 1183.83,-318.19 1301.24,-315.3"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.11,-317.4 1307.09,-315.23 1301.06,-313.2 1301.11,-317.4"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-489.11C857.14,-489.11 864.36,-489.7 893.25,-489.86 961.03,-490.26 978.34,-496.9 1045.75,-489.86 1162.02,-477.73 1188.18,-436.2 1301.18,-434.42"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.1,-436.52 1307.09,-434.38 1301.07,-432.32 1301.1,-436.52"/>
 </g>
 <g id="node9" class="node">
 <title>uplinks</title>
-<polygon fill="#f1efe8" stroke="none" points="1045.75,-398.58 893.25,-398.58 893.25,-106.83 1045.75,-106.83 1045.75,-398.58"/>
-<polygon fill="#f1efe8" stroke="none" points="893.25,-106.83 893.25,-398.58 1045.75,-398.58 1045.75,-106.83 893.25,-106.83"/>
-<g id="a_node9_244"><a data-target="uplinks" tabindex="0" role="link"><title>uplinks</title>
-<polygon fill="#d3d1c7" stroke="none" points="893.25,-379.33 893.25,-398.58 1045.75,-398.58 1045.75,-379.33 893.25,-379.33"/>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-379.33 893.25,-398.58 1045.75,-398.58 1045.75,-379.33 893.25,-379.33"/>
-<text xml:space="preserve" text-anchor="start" x="952.25" y="-386.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
+<polygon fill="#f1efe8" stroke="none" points="1045.75,-478.74 893.25,-478.74 893.25,-186.99 1045.75,-186.99 1045.75,-478.74"/>
+<polygon fill="#f1efe8" stroke="none" points="893.25,-186.99 893.25,-478.74 1045.75,-478.74 1045.75,-186.99 893.25,-186.99"/>
+<g id="a_node9_250"><a data-target="uplinks" tabindex="0" role="link"><title>uplinks</title>
+<polygon fill="#d3d1c7" stroke="none" points="893.25,-459.49 893.25,-478.74 1045.75,-478.74 1045.75,-459.49 893.25,-459.49"/>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-459.49 893.25,-478.74 1045.75,-478.74 1045.75,-459.49 893.25,-459.49"/>
+<text xml:space="preserve" text-anchor="start" x="952.25" y="-466.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
 </a>
 </g>
-<g id="a_node9_245"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-360.08 893.25,-379.33 978.5,-379.33 978.5,-360.08 893.25,-360.08"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-367.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">asn</text>
+<g id="a_node9_251"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-440.24 893.25,-459.49 978.5,-459.49 978.5,-440.24 893.25,-440.24"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-447.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">asn</text>
 </a>
 </g>
-<g id="a_node9_246"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-360.08 978.5,-379.33 1045.75,-379.33 1045.75,-360.08 978.5,-360.08"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-367.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_252"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-440.24 978.5,-459.49 1045.75,-459.49 1045.75,-440.24 978.5,-440.24"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-447.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_247"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-340.83 893.25,-360.08 978.5,-360.08 978.5,-340.83 893.25,-340.83"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-347.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">bandwidth</text>
+<g id="a_node9_253"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-420.99 893.25,-440.24 978.5,-440.24 978.5,-420.99 893.25,-420.99"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-427.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">bandwidth</text>
 </a>
 </g>
-<g id="a_node9_248"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-340.83 978.5,-360.08 1045.75,-360.08 1045.75,-340.83 978.5,-340.83"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-347.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node9_254"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-420.99 978.5,-440.24 1045.75,-440.24 1045.75,-420.99 978.5,-420.99"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-427.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node9_249"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-321.58 893.25,-340.83 978.5,-340.83 978.5,-321.58 893.25,-321.58"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-328.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.down</text>
+<g id="a_node9_255"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-401.74 893.25,-420.99 978.5,-420.99 978.5,-401.74 893.25,-401.74"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-408.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.down</text>
 </a>
 </g>
-<g id="a_node9_250"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-321.58 978.5,-340.83 1045.75,-340.83 1045.75,-321.58 978.5,-321.58"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-328.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_256"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-401.74 978.5,-420.99 1045.75,-420.99 1045.75,-401.74 978.5,-401.74"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-408.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_251"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-302.33 893.25,-321.58 978.5,-321.58 978.5,-302.33 893.25,-302.33"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-309.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.up</text>
+<g id="a_node9_257"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-382.49 893.25,-401.74 978.5,-401.74 978.5,-382.49 893.25,-382.49"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-389.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.up</text>
 </a>
 </g>
-<g id="a_node9_252"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-302.33 978.5,-321.58 1045.75,-321.58 1045.75,-302.33 978.5,-302.33"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-309.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_258"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-382.49 978.5,-401.74 1045.75,-401.74 1045.75,-382.49 978.5,-382.49"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-389.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_253"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-281.58 893.25,-302.33 978.5,-302.33 978.5,-281.58 893.25,-281.58"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-289.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
+<g id="a_node9_259"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-361.74 893.25,-382.49 978.5,-382.49 978.5,-361.74 893.25,-361.74"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-369.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
-<g id="a_node9_254"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-281.58 978.5,-302.33 1045.75,-302.33 1045.75,-281.58 978.5,-281.58"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-288.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
+<g id="a_node9_260"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-361.74 978.5,-382.49 1045.75,-382.49 1045.75,-361.74 978.5,-361.74"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-368.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
 </a>
 </g>
-<g id="a_node9_255"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-262.33 893.25,-281.58 978.5,-281.58 978.5,-262.33 893.25,-262.33"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-269.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dyndnsName</text>
+<g id="a_node9_261"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-342.49 893.25,-361.74 978.5,-361.74 978.5,-342.49 893.25,-342.49"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-349.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dyndnsName</text>
 </a>
 </g>
-<g id="a_node9_256"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-262.33 978.5,-281.58 1045.75,-281.58 1045.75,-262.33 978.5,-262.33"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-269.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node9_262"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-342.49 978.5,-361.74 1045.75,-361.74 1045.75,-342.49 978.5,-342.49"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-349.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node9_257"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-243.08 893.25,-262.33 978.5,-262.33 978.5,-243.08 893.25,-243.08"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-250.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
+<g id="a_node9_263"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-323.24 893.25,-342.49 978.5,-342.49 978.5,-323.24 893.25,-323.24"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-330.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
 </a>
 </g>
-<g id="a_node9_258"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-243.08 978.5,-262.33 1045.75,-262.33 1045.75,-243.08 978.5,-243.08"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-250.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node9_264"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-323.24 978.5,-342.49 1045.75,-342.49 1045.75,-323.24 978.5,-323.24"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-330.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node9_259"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-223.83 893.25,-243.08 978.5,-243.08 978.5,-223.83 893.25,-223.83"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-230.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4Static</text>
+<g id="a_node9_265"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-303.99 893.25,-323.24 978.5,-323.24 978.5,-303.99 893.25,-303.99"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-310.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4Static</text>
 </a>
 </g>
-<g id="a_node9_260"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-223.83 978.5,-243.08 1045.75,-243.08 1045.75,-223.83 978.5,-223.83"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-230.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node9_266"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-303.99 978.5,-323.24 1045.75,-323.24 1045.75,-303.99 978.5,-303.99"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-310.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node9_261"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-204.58 893.25,-223.83 978.5,-223.83 978.5,-204.58 893.25,-204.58"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-211.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
+<g id="a_node9_267"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-284.74 893.25,-303.99 978.5,-303.99 978.5,-284.74 893.25,-284.74"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-291.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
 </a>
 </g>
-<g id="a_node9_262"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-204.58 978.5,-223.83 1045.75,-223.83 1045.75,-204.58 978.5,-204.58"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-211.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node9_268"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-284.74 978.5,-303.99 1045.75,-303.99 1045.75,-284.74 978.5,-284.74"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-291.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node9_263"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-185.33 893.25,-204.58 978.5,-204.58 978.5,-185.33 893.25,-185.33"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-192.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6PrefixLength</text>
+<g id="a_node9_269"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-265.49 893.25,-284.74 978.5,-284.74 978.5,-265.49 893.25,-265.49"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-272.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6PrefixLength</text>
 </a>
 </g>
-<g id="a_node9_264"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-185.33 978.5,-204.58 1045.75,-204.58 1045.75,-185.33 978.5,-185.33"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-192.33" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_270"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-265.49 978.5,-284.74 1045.75,-284.74 1045.75,-265.49 978.5,-265.49"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-272.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_265"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-166.08 893.25,-185.33 978.5,-185.33 978.5,-166.08 893.25,-166.08"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-173.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Static</text>
+<g id="a_node9_271"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-246.24 893.25,-265.49 978.5,-265.49 978.5,-246.24 893.25,-246.24"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-253.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Static</text>
 </a>
 </g>
-<g id="a_node9_266"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-166.08 978.5,-185.33 1045.75,-185.33 1045.75,-166.08 978.5,-166.08"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-173.08" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node9_272"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-246.24 978.5,-265.49 1045.75,-265.49 1045.75,-246.24 978.5,-246.24"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-253.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node9_267"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-146.83 893.25,-166.08 978.5,-166.08 978.5,-146.83 893.25,-146.83"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-153.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">medium</text>
+<g id="a_node9_273"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-226.99 893.25,-246.24 978.5,-246.24 978.5,-226.99 893.25,-226.99"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-233.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">medium</text>
 </a>
 </g>
-<g id="a_node9_268"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-146.83 978.5,-166.08 1045.75,-166.08 1045.75,-146.83 978.5,-146.83"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-153.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node9_274"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-226.99 978.5,-246.24 1045.75,-246.24 1045.75,-226.99 978.5,-226.99"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-233.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node9_269"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-127.58 893.25,-146.83 978.5,-146.83 978.5,-127.58 893.25,-127.58"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-134.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node9_275"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-207.74 893.25,-226.99 978.5,-226.99 978.5,-207.74 893.25,-207.74"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-214.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node9_270"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-127.58 978.5,-146.83 1045.75,-146.83 1045.75,-127.58 978.5,-127.58"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-134.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node9_276"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-207.74 978.5,-226.99 1045.75,-226.99 1045.75,-207.74 978.5,-207.74"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-214.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node9_271"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-106.83 893.25,-127.58 978.5,-127.58 978.5,-106.83 893.25,-106.83"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-114.58" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
+<g id="a_node9_277"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-186.99 893.25,-207.74 978.5,-207.74 978.5,-186.99 893.25,-186.99"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-194.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
-<g id="a_node9_272"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-106.83 978.5,-127.58 1045.75,-127.58 1045.75,-106.83 978.5,-106.83"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-113.83" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<g id="a_node9_278"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-186.99 978.5,-207.74 1045.75,-207.74 1045.75,-186.99 978.5,-186.99"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-193.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
 </g>
 <g id="edge12" class="edge">
 <title>sites:e&#45;&gt;uplinks:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-388.21C854.43,-388.21 862.82,-388.82 885.66,-388.94"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="885.58,-391.04 891.59,-388.95 885.59,-386.84 885.58,-391.04"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-468.36C854.43,-468.36 862.82,-468.98 885.66,-469.1"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="885.58,-471.2 891.59,-469.11 885.59,-467 885.58,-471.2"/>
 </g>
 <g id="edge13" class="edge">
 <title>uplinks:e&#45;&gt;contracts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-291.96C1257.7,-291.96 904.99,-758.72 1103.15,-770.12"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.03,-772.22 1109.09,-770.28 1103.15,-768.02 1103.03,-772.22"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-372.11C1251.07,-372.11 911.61,-823.8 1103.1,-835.27"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.03,-837.37 1109.09,-835.44 1103.15,-833.17 1103.03,-837.37"/>
 </g>
 <g id="edge14" class="edge">
 <title>uplinks:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-117.21C1189.49,-117.21 1163.43,-308.31 1301.2,-315.02"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.04,-317.12 1307.09,-315.17 1301.14,-312.92 1301.04,-317.12"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-197.36C1200.64,-197.36 1152.97,-427.02 1301.53,-434.19"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.04,-436.28 1307.09,-434.32 1301.14,-432.08 1301.04,-436.28"/>
 </g>
 </g>
 </svg>
@@ -6812,6 +6952,9 @@ Jedes Gerät mit einer Adresse, die zählt – von diesem Flake verwaltet oder n
 | <span id="hosts-interfaces-name-module-standard"></span>`interfaces.<name>.module.standard` | eins von `1000base-bx` `1000base-lx` `1000base-sx` `1000base-t` `10gbase-bx` `10gbase-er` `10gbase-lr` `10gbase-lrm` `10gbase-sr` `10gbase-t` `2.5gbase-t` `25gbase-lr` `25gbase-sr` |  | Only a transceiver (not dac/aoc): the standard printed on it, e.g. 10gbase-sr. |
 | <span id="hosts-interfaces-name-network"></span>`interfaces.<name>.network` | ID aus [networks](#networks-1) |  | The network this interface is in. |
 | <span id="hosts-interfaces-name-note"></span>`interfaces.<name>.note` | String |  | Free text: anything worth knowing that has no field of its own. |
+| <span id="hosts-interfaces-name-peer"></span>`interfaces.<name>.peer` | Objekt |  | Only ethernet: what the cable connects to. Both ends name each other. The slower of the two speeds is what the link is expected to negotiate (derived: expectedSpeed). |
+| <span id="hosts-interfaces-name-peer-host"></span>`interfaces.<name>.peer.host` | ID aus [hosts](#hosts-2) | Pflicht | The host at the other end of the cable. |
+| <span id="hosts-interfaces-name-peer-interface"></span>`interfaces.<name>.peer.interface` | String: an interface name | Pflicht | That host's interface at the other end of the cable. |
 | <span id="hosts-interfaces-name-speed"></span>`interfaces.<name>.speed` | eins von `10` `100` `1000` `2500` `5000` `10000` `25000` `40000` `100000` |  | Only ethernet: the most this interface can do, in Mbit/s (2500 = 2.5G) - with what sits in its cage, not what the link partner negotiates. |
 | <span id="hosts-interfaces-name-wifistandard"></span>`interfaces.<name>.wifiStandard` | eins von `wifi4` `wifi5` `wifi6` `wifi6e` `wifi7` |  | Only wifi: the newest Wi-Fi generation the interface supports. |
 | <span id="hosts-ipv6ulaonhost"></span>`ipv6UlaOnHost` | Boolean |  | The host sets the ipv6UlaAddress of its interfaces itself, in a network that hands out no DHCPv6 address (gusto: a launchd daemon, nixlab#1229). gruffi then answers the host's lan names with that address too (AAAA, ULA only). Without it, only the server network's hosts get AAAA records (#221). |
@@ -6855,6 +6998,13 @@ Jedes Gerät mit einer Adresse, die zählt – von diesem Flake verwaltet oder n
       "criticality": "core",
       "interfaces": {
         "lan": {
+          "medium": "ethernet",
+          "speed": 1000,
+          "connector": "rj45",
+          "peer": {
+            "host": "nas",
+            "interface": "eno1"
+          },
           "network": "lan",
           "ipv4": {
             "mode": "static",
@@ -6891,6 +7041,10 @@ Jedes Gerät mit einer Adresse, die zählt – von diesem Flake verwaltet oder n
           "module": {
             "kind": "mm",
             "standard": "10gbase-sr"
+          },
+          "peer": {
+            "host": "router",
+            "interface": "lan"
           },
           "linkLocal": "eui64",
           "network": "lan",
@@ -7344,6 +7498,13 @@ Ein gültiges Inventar mit allen Abschnitten – die Quelle der Beispiele oben, 
       "criticality": "core",
       "interfaces": {
         "lan": {
+          "medium": "ethernet",
+          "speed": 1000,
+          "connector": "rj45",
+          "peer": {
+            "host": "nas",
+            "interface": "eno1"
+          },
           "network": "lan",
           "ipv4": {
             "mode": "static",
@@ -7380,6 +7541,10 @@ Ein gültiges Inventar mit allen Abschnitten – die Quelle der Beispiele oben, 
           "module": {
             "kind": "mm",
             "standard": "10gbase-sr"
+          },
+          "peer": {
+            "host": "router",
+            "interface": "lan"
           },
           "linkLocal": "eui64",
           "network": "lan",
@@ -7705,6 +7870,7 @@ gusto ist das MacBook Pro, von dem aus alles in diesem Repo läuft: Deploys, Sec
 | `hosts/gusto/ssh.nix` | `~/.ssh/config` und `~/.ssh/pub/` |
 | `hosts/gusto/mcp.nix`, `mcp.yaml` | Die MCP-Server der Claude-App: `mcp-run` und ihre Einträge in den Konfigs von Claude; ihre Zugangsdaten (sops) |
 | `hosts/gusto/claude-skills.nix`, `claude-skills/` | Claude-Code-Skills, verlinkt nach `~/.claude/skills/<name>`, damit jede Session auf gusto sie hat: `upstream-scan` („prüfe upstream“: Reaktionen auf Issues, PRs und Kommentare außerhalb von admin/*, Forenthreads, Releases; Skripte und Threadliste in `scripts/upstream-scan`, gemeinsam mit Kiro; Ergebnis in `~/.local/state/upstream-scan`). Von Hand angelegte Skills in `~/.claude/skills` bleiben |
+| `hosts/gusto/kiro-settings.nix` | Benachrichtigungs- und Terminaltitel-Einstellungen der Kiro CLI ([#1483](https://github.com/admin/nixlab/issues/1483)): Jeder Switch mischt `chat.enableNotifications = true`, `chat.notificationMethod = "auto"` und `chat.terminalTitle = true` mit `jq` in `~/.kiro/settings/cli.json` und lässt jeden anderen Schlüssel unverändert; die Datei bleibt für `kiro-cli settings` beschreibbar, und ein zweiter Switch ändert nichts. `~/.kiro` ist eine dokumentierte XDG-Ausnahme: Es ist der Pfad, den kiro-cli liest |
 | `hosts/gusto/sketchybar.nix` | SketchyBar statt der Menüleiste: Items, Plugin-Skripte, HyprMacs Status-Export |
 | `pkgs/sketchybar-menus.nix` | `menus`, der Helfer, der die Menüs der aktiven App für SketchyBar auflistet und öffnet ([von Felix Kratz](https://github.com/FelixKratz/dotfiles/blob/b098d399f45f4d6209fdfaa4324919560d4f555e/.config/sketchybar/helpers/menus/menus.c), GPL-3.0) |
 | `pkgs/sketchybar-event-providers.nix` | `cpu_load` und `network_load`, die alle zwei Sekunden die CPU-Last und die Raten einer Schnittstelle an SketchyBar schicken ([von Felix Kratz](https://github.com/FelixKratz/dotfiles/tree/b098d399f45f4d6209fdfaa4324919560d4f555e/.config/sketchybar/helpers/event_providers), GPL-3.0) |
@@ -7874,9 +8040,9 @@ Die öffentlichen Namen tragen `HostKeyAlias <host>.peer.homelab.example`, werde
 Ein KI-Coding-Agent arbeitet an einem Checkout auf dem Arbeits-Mac und hat weder Nix noch Zugang zum Lab. Für Evaluation, Builds, `nix fmt` und lesende Fragen an die Hosts nutzt er gusto über einen SSH-Schlüssel, dessen Zeile in `authorized_keys` `restrict,command="…/agent-gate" <Schlüssel>` lautet: Was der Client auch verlangt, `agent-gate` führt einen Befehl aus einer festen Liste aus oder lehnt ab. Das Gate selbst – Dispatcher, Wortprüfung, eingebaute Befehle, Grenzen, Protokoll – ist das Modul `agent-gate` des Inputs [nixos-agent-gate](https://github.com/tioan/nixos-agent-gate/blob/v0.1.0/README.md) und steht in dessen README; `hosts/gusto/agent-gate.nix` enthält den Schlüssel, `from=`, die Fetch-Einstellungen und die Lab-Befehle.
 
 - **Schlüssel**: ein Secure-Enclave-Schlüssel auf dem Arbeits-Mac (`sc_auth create-ctk-identity -k p-256-ne -t none`, Typ `sk-ecdsa-sha2-nistp256@openssh.com`), nicht exportierbar, aber von jedem Prozess dieses Benutzers ohne Touch ID oder Apple Watch nutzbar. `-t bio` funktioniert nicht: Die Signaturen, die Apples Provider dafür erzeugt, bestehen die Prüfung nicht (getestet am 2026-11-24 auf macOS 27.2, mit sshd und `ssh-keygen -Y verify`). Öffentlicher Teil: `hosts/gusto/agent-gate.pub`.
-- **Befehle**: die eingebauten (`selftest`, `sync <name>`, `fetch <name> <branch> [repo]`, `clean <name>`, `cleanall`; was sie prüfen und ablehnen, steht in der README des Moduls) und die des Labs in `hosts/gusto/agent-gate.nix`. Der Absender von `sync` auf einem Mac: `git ls-files -z | COPYFILE_DISABLE=1 tar -czf - --no-mac-metadata --no-xattrs --null -T - | ssh gusto-agent sync <name>`, sonst legt macOS `._*`-Dateien dazu, die das Gate verwirft. `fetch` gibt es, weil die eigene Sicherheitsschicht des Agenten einen Upload ablehnt (admin/nixlab#617): Ohne `repo` holt gusto aus admin/nixlab mit einem lesenden Deploy-Key (`github-agent-gate`), mit `repo` aus einem öffentlichen Repository auf der Liste des Gates (`nixos-agent-gate`, `nixos-testbed`), per HTTPS. Die Lab-Befehle: `check <name>` (`nix flake check`, aarch64-darwin), `xcheck <name> <check> […]` (die genannten `checks.x86_64-linux` des Baums, mindestens einer, gebaut auf tummi als nicht vertrauenswürdiger Benutzer `agent-test` – für jeden Baum, aus seinem Justfile läuft nichts; die Auswertung läuft auf gusto als admin und holt die Inputs aus der `flake.lock` des Baums, wie bei `check` und `vmtest`), `fmt <name>` (`nix fmt`, gibt den Diff aus), `testbed <name> <app> [combo …]` (die Kombinationen des Teststands aus `legacyPackages.x86_64-linux.testbed.<app>` des Baums, alle oder die genannten, auf tummi als `agent-test` gebaut wie bei `xcheck`; [Teststand](#eine-app-gegen-oidc-provider-proxies-und-datenbanken-testen)), `vmtest <name> [check …]` (`just test-vm`, baut auf ursalia; `vmtest <name> tummi [check …]` baut stattdessen auf tummi), `ctest <name> <host> <container> [port [segment …]]` (das in `hosts/<host>/container-images.json` des Baums gepinnte Image, per Digest, als Smoke-Test auf tummi: Zustand, HTTP-Status von `/<segment>/…`, neueste Logzeilen), `vm start <name> <id> <host>`, `vm stop <id>`, `vm list`, `vm <id> version|failed|active <unit>|container <name>|journal <unit>|http <port> [segment …]|console` (eine Wegwerf-VM eines NixOS-Hosts auf tummi, siehe unten), `tummi status|clean`, `host <host> version|failed|active <unit>|container <name>` (lesende Fragen an die NixOS-Hosts; `container gw-remote` fragt `container@gw-remote.service` ab), `query` und `query_range <Zeitraum> <Schritt>` (stdin: ein PromQL-/MetricsQL-Ausdruck für VictoriaMetrics, Zeitraum und Schritt wie `30m`, `6h`, `7d`), `alerts` (aktuelle Alarme von vmalert), `journal <host> <unit>` (die neuesten 200 Zeilen der letzten 7 Tage aus VictoriaLogs, nur für Units auf der Allowlist in `hosts/grammi/agent-read.nix`). Jedes Argument ist ein einfaches Wort.
+- **Befehle**: die eingebauten (`selftest`, `sync <name>`, `fetch <name> <branch> [repo]`, `clean <name>`, `cleanall`; was sie prüfen und ablehnen, steht in der README des Moduls) und die des Labs in `hosts/gusto/agent-gate.nix`. Der Absender von `sync` auf einem Mac: `git ls-files -z | COPYFILE_DISABLE=1 tar -czf - --no-mac-metadata --no-xattrs --null -T - | ssh gusto-agent sync <name>`, sonst legt macOS `._*`-Dateien dazu, die das Gate verwirft. `fetch` gibt es, weil die eigene Sicherheitsschicht des Agenten einen Upload ablehnt (admin/nixlab#617): Ohne `repo` holt gusto aus admin/nixlab mit einem lesenden Deploy-Key (`github-agent-gate`), mit `repo` aus einem öffentlichen Repository auf der Liste des Gates (`nixos-agent-gate`, `nixos-testbed`), per HTTPS. Die Lab-Befehle: `check <name>` (`nix flake check`, aarch64-darwin), `xcheck <name> <check> […]` (die genannten `checks.x86_64-linux` des Baums, mindestens einer, gebaut auf tummi als nicht vertrauenswürdiger Benutzer `agent-test` – für jeden Baum), `fmt <name>` (der Formatter der Konfiguration, die gusto fährt, nicht der des Baums; gibt den Diff aus), `testbed <name> <app> [combo …]` (die Kombinationen des Teststands aus `legacyPackages.x86_64-linux.testbed.<app>` des Baums, alle oder die genannten, auf tummi als `agent-test` gebaut wie bei `xcheck`; [Teststand](#eine-app-gegen-oidc-provider-proxies-und-datenbanken-testen)), `vmtest <name> [check …]` (die VM-Tests des Baums, alle aus `lib.vmTests` oder die genannten, auf ursalia gebaut; das Justfile des Baums läuft nicht; `vmtest <name> tummi [check …]` baut stattdessen auf tummi), `ctest <name> <host> <container> [port [segment …]]` (das in `hosts/<host>/container-images.json` des Baums gepinnte Image, per Digest, als Smoke-Test auf tummi: Zustand, HTTP-Status von `/<segment>/…`, neueste Logzeilen), `vm start <name> <id> <host>`, `vm stop <id>`, `vm list`, `vm <id> version|failed|active <unit>|container <name>|journal <unit>|http <port> [segment …]|console` (eine Wegwerf-VM eines NixOS-Hosts auf tummi, siehe unten), `tummi status|clean`, `host <host> version|failed|active <unit>|container <name>` (lesende Fragen an die NixOS-Hosts; `container gw-remote` fragt `container@gw-remote.service` ab), `query` und `query_range <Zeitraum> <Schritt>` (stdin: ein PromQL-/MetricsQL-Ausdruck für VictoriaMetrics, Zeitraum und Schritt wie `30m`, `6h`, `7d`), `alerts` (aktuelle Alarme von vmalert), `journal <host> <unit>` (die neuesten 200 Zeilen der letzten 7 Tage aus VictoriaLogs, nur für Units auf der Allowlist in `hosts/grammi/agent-read.nix`). Jedes Argument ist ein einfaches Wort.
 - **Protokoll**: `~/.local/state/agent-gate/gate.log`, eine Zeile pro Aufruf; die Bäume und Fetch-Mirrors liegen in `~/.cache/agent-gate`.
-- **Grenze**: Wer den Schlüssel nutzen kann, kann gusto einen beliebigen Baum bauen lassen – Codeausführung als admin innerhalb von Nix' Sandbox und Builds auf ursalia. Der Schutz des Schlüssels ist die Grenze – er lässt sich nicht kopieren, aber nichts fragt, bevor er signiert; die Befehlsliste begrenzt Fehler, nicht den Inhaber des Schlüssels.
+- **Grenze**: Wer den Schlüssel nutzen kann, kann gusto einen beliebigen Baum bauen lassen, aber kein Programm des Baums läuft als admin (admin/nixlab#1720): Nix wertet ihn nur in einem `sandbox-exec`-Käfig aus, der den Nix-Store, das System und `~/.cache/agent-gate` lesen darf, mit leerer Umgebung, eigenem HOME und ohne Agent-Socket, und Builds auf tummi und ursalia bekommen nur die entstandenen `.drv`-Dateien. Was bleibt: Derivationen bauen auf gusto die Nix-Build-Benutzer mit `sandbox = false` (macOS-Standard), also mit gustos Netz; die Auswertung darf Flake-Inputs von jeder URL holen, die gusto erreicht; auf ursalia baut `root`, ein vertrauenswürdiger Client. Der Schutz des Schlüssels bleibt eine Grenze - er lässt sich nicht kopieren, aber nichts fragt, bevor er signiert.
 - **`from=`** (admin/nixlab#1229): die reservierte IPv4-Adresse des Arbeits-Macs und der ULA-`/64` seines Netzes, beide aus dem Inventar (`hosts.work-mac`). Keine einzelne IPv6-Adresse: macOS sendet von temporären Adressen, und der delegierte Präfix wechselt. Der Agent verbindet sich mit `gusto-agent.homelab.example`; gruffi beantwortet den Namen mit gustos IPv4- und ULA-Adresse (`fd12:3456:789a:c1::10`, `ipv6UlaOnHost`, auf `en0` gesetzt vom launchd-Daemon `agent-gate-ula`, solange gusto zu Hause ist), also sendet der Arbeits-Mac über IPv6 von einer ULA-Adresse; `gusto.local` landete auf Link-Local, und das weist `from=` ab. Ein Arbeits-Mac, der standardmäßig einen anderen Resolver fragt (den DNS des Arbeitgebers, kein NetBird), löst den Namen nicht auf; gruffi fragt er nur für `lan`. Sein Eintrag für `gusto-agent` in `~/.ssh/config` hat dann `HostName gusto.lan`; sein `HostKeyAlias` bleibt, so wird weiter der schon festgehaltene Hostschlüssel geprüft (getestet 2026-12-14). Ohne Vorgabe nimmt ssh zuerst den A-Eintrag (RFC 6724 stellt IPv4 vor eine ULA) und fällt nicht auf IPv6 zurück, wenn der Schlüssel abgewiesen wird: Der Arbeits-Mac muss seine reservierte Adresse haben, bevor `from=` greift. Solange beide Macs in home-private sind, ist das eine zusätzliche Hürde, keine Grenze: Ein Gerät im selben Segment kann eine Absenderadresse fälschen. Ein Umzug des Arbeits-Macs in ein eigenes Segment ist eine Änderung im Inventar.
 - **Host-Fragen** nutzen über `~/.ssh/config` den 1Password-Agenten; 1Password kann auf gusto um eine Freigabe bitten.
 - **Tests auf tummi** (`vmtest … tummi`, `ctest`, `vm`, `tummi`) gehen weiter an den Benutzer `agent-test` dort (`ssh agent-test`, Schlüssel `agent-test (tummi)` aus 1Password, öffentlicher Teil `hosts/gusto/ssh/agent-test.pub`; Schlüsselzeile `restrict,from="<Mesh-Bereiche>",command="…/agent-test"`). agent-test (das Modul `agent-test` des Inputs `nixos-agent-gate`, Lab-Werte in `hosts/tummi/agent-test.nix`) prüft jedes Wort erneut und protokolliert jede Anfrage (`journalctl -t agent-test` auf tummi). VM-Tests bauen im nix-daemon von tummi als *nicht vertrauenswürdiger* Client. Container und VMs laufen rootless als dieser Benutzer; sein Verkehr erreicht nur das Internet (keine privaten oder CGNAT-Bereiche, kein Mesh, kein LAN, keine eigene Adresse von tummi, kein IPv6), `/data` ist ihm per ACL verschlossen. Grenzen: 8 von 16 Threads und 24 GB für alles des Benutzers und für den nix-daemon, ein 100-GB-Scratch-Image für Home, Podman-Speicher und VM-Disks, ein Container-Test zur Zeit (und keiner, solange ein VM-Test baut), höchstens zwei VMs, jede stoppt nach 2 h. Die VMs (`lib.agentVms.<host>`: das Modul `agent-vm` des Inputs und `modules/agent-vm-lab.nix`) sind die Konfiguration des Hosts ohne Secrets: ein neuer Host-Schlüssel, also entschlüsselt sops-nix nichts und Units, die ein Secret brauchen, scheitern – erwartet; kein Secure Boot, LUKS, Watchdog, NetBird und kein nächtlicher Pull. `tummi clean` stoppt alle VMs und leert den Scratch. Dieselben Regeln gelten für die Build-Benutzer des nix-daemon (Gruppe nixbld): Ein Fixed-Output-Build läuft im Netz von tummi, sein Hash wird erst danach geprüft. Bleibt zu beachten: Container und VMs gehen mit der Adresse der Heimleitung raus – ein Test gegen die öffentlichen vhosts des Labs kann die Heimleitung in CrowdSec sperren lassen (ausgenommen sind nur die Rausch-Szenarien); DNS über resolved löst auch interne Namen auf.
@@ -8067,7 +8233,7 @@ Alle LAN-Ports hängen in einer Bridge `br-lan` mit VLAN-Filter; jedes Netz ist 
   - Hersteller-Gruppen seit 2026-12-10 (Entscheidungen 11a–16a), eine je Hersteller, eine Herstellerdomain deckt ihre Subdomains ab, anfangs alle im Modus `observe`: `awair` (3× Awair Element, `awair.is`), `hue` (`meethue.com`), `nuki` (`nuki.io`), `oepl` (`api.open-meteo.com`; seit der Prüfung dieser Umstellung auch `github.com` und `release-assets.githubusercontent.com`, wo der Access Point seine Updates holt), `tibber` (`iot.tibber.com` und sein AWS-IoT-Host), `reolink` (2×, `reolink.com`), `techo` (Techo 8 desk panel, `github.com`, `release-assets.githubusercontent.com`, `feeds.meteoalarm.org`) und für Entscheidung 5 `xiaomi` (2 Futterautomaten, 2 Trinkbrunnen, `io.mi.com`), `dreame` (`dreame.tech` und ein Aliyun-MQTT-Host), `dreo` (`dreo-cloud.com`).
   - `awair`, `oepl` und `tibber` stehen nach der Auswertung vom 2026-12-14 auf `block` (nixlab#105, dort Entscheidung 1a): In den vier Tagen seit 2026-12-10 hatte keine der drei in den letzten 24 h eine neue Verbindung außerhalb ihrer Allowlist (awair 527 und tibber 4, alle in einzelnen Schüben am 2026-12-11; oepl 9 Verbindungen am 2026-12-14, eine Update-Prüfung bei GitHub und ein HTTP-Download von Cloudflare um 19:46-19:50 CET, darum kam GitHub auf ihre Allowlist). `reolink` bleibt `observe` (Entscheidung 2a): Der Fernzugriff der App läuft über UDP-Relays, die keine Allowlist abdeckt. Die übrigen Gruppen bleiben `observe`, bis sie ausgewertet sind; `xiaomi`, `dreame` und `dreo` warten auf Entscheidung 5.
   - `dnsmasq-full` (nftset) statt `dnsmasq` seit 2026-11-17 (`config.seed`).
-- **IPv6 pro Host** (nixlab#221, bisher das Servernetz, `v6Zones` in `uci.nix`): Jeder Host behält eine Interface-ID in der ULA und im /64 des delegierten Präfixes (`ipv6Iid` im Inventar). EUI-64, wo der Host sie selbst bildet, `::<letztes IPv4-Oktett>` per DHCPv6 (`hostid`, M-Flag in der Zone), wo nicht (macOS). Ein dnsmasq-`dynamic-host` pro Host liefert A und AAAA aus den aktuellen Präfixen der Bridge, die Einträge folgen also einem neuen Telekom-Präfix von selbst (`extraconftext`, dafür gibt es noch keine uci-Option); die LAN-Namen der Dienste sind CNAMEs auf ihren Host. Die Regeln pro Host prüfen nur die ID (`dest_ip '::<id>/-64'`), eine Regel für ULA und globale Adresse. Home Assistant wurde mit `ha network update end0 --ipv6-method auto --ipv6-addr-gen-mode eui64` auf EUI-64 umgestellt (ohne `--ipv6-method` lehnt der Supervisor ab: „method 'manual' requires at least an address“).
+- **IPv6 pro Host** (nixlab#221, bisher Server- und IoT-Netz, `v6Zones` in `uci.nix`; im IoT-Netz hat nur nanokvm-go eine ID, und Regeln von einem Host wie ursalia zu einem Ziel mit ID prüfen die Quelle per MAC): Jeder Host behält eine Interface-ID in der ULA und im /64 des delegierten Präfixes (`ipv6Iid` im Inventar). EUI-64, wo der Host sie selbst bildet, `::<letztes IPv4-Oktett>` per DHCPv6 (`hostid`, M-Flag in der Zone), wo nicht (macOS). Ein dnsmasq-`dynamic-host` pro Host liefert A und AAAA aus den aktuellen Präfixen der Bridge, die Einträge folgen also einem neuen Telekom-Präfix von selbst (`extraconftext`, dafür gibt es noch keine uci-Option); die LAN-Namen der Dienste sind CNAMEs auf ihren Host. Die Regeln pro Host prüfen nur die ID (`dest_ip '::<id>/-64'`), eine Regel für ULA und globale Adresse. Home Assistant wurde mit `ha network update end0 --ipv6-method auto --ipv6-addr-gen-mode eui64` auf EUI-64 umgestellt (ohne `--ipv6-method` lehnt der Supervisor ab: „method 'manual' requires at least an address“).
 - **Firewall** (fw4): Zonen = Netze; die Weiterleitungen und Einzelregeln stehen in `uci.nix` und folgen der Matrix in `docs/plan-heimnetze.md`. mgmt darf ins WAN (Entscheidung 5a vom Flash-Tag).
 - **PPPoE** auf `lan2.7`, IPv6 per DHCPv6-PD (/56); SQM (cake) auf `pppoe-wan`. Ein Ersatz über den RUTX50, nur IPv4, ist geplant und nicht eingerichtet: [Backup-Uplink](#backup-uplink).
 - **Offload:** Flow-Offloading nur in Software. Hardware-Offloading (PPE) ist seit dem 2026-11-07 aus, wie in der GL-Firmware: Flows in der PPE liefen an cake auf `pppoe-wan` und an den Netdev-Zählern (node-exporter, Panel) vorbei, und 300/150 Mbit/s braucht sie nicht. `bridger` (Gerätepaket des GL-BE14000, legt Bridge-Flows zwischen den beiden Switches und dem WLAN in die PPE) ist aus demselben Grund seit dem 2026-11-07 live gestoppt und deaktiviert. `config.seed` lässt es weg; im Image fehlt es erst ab dem nächsten Build, `inner.sh` bricht ab, falls es doch ausgewählt bleibt. Die CPU bridget 2,8 Gbit/s in Software, die Clients haben höchstens 2,5G.
@@ -8153,7 +8319,7 @@ nixlab#1445, Entscheidung 3a in nixlab#1412: Ist die Telekom-Leitung (PPPoE `wan
 Am Gerät wird nichts dauerhaft von Hand geändert – Änderungen gehen in `uci.nix` (oder ins Inventory), dann:
 
 1. `nix develop -c openwrt/gruffi/build.sh` – Build auf ursalia (braucht 1Password für sops).
-2. `nix develop -c openwrt/gruffi/dryrun.sh` – führt das `90-gruffi` des letzten Builds in einer OpenWrt-x86-VM auf ursalia aus (QEMU/KVM ohne Netzwerkkarte und ohne Watchdog-Gerät, die Clients als Namespaces in der VM an veth-Ports in gruffis Namen) und prüft pro Netz: DHCPv4-Lease (Pool, Router, DNS), die erste Reservierung, das RA (ULA-Präfix, DNS) mit `rdisc6`, IPv6 pro Host (M-Flag, hostids, AAAA aus der ULA und aus einem nach dem Start von dnsmasq hinzugefügten Ersatz für das delegierte Präfix, CNAMEs, fw4-Regeln nach Interface-ID), dazu `fw4 check`, die Zahl der DHCP-Bereiche, den Modem-Zugriff pro Zone, dass nur ursalia den Port des Node Exporters erreicht, und DNS (Einstellungen von `agh` und `main`, kein DHCP in `agh`, die Sets der DNS-Gruppen, die Weiterleitung nach MAC, pro Netz die Weiterleitungen an `agh` samt Ausnahme für ursalia und eine Antwort über den Rückfall auf `main`). Mit `--checkout --failover` (das Failover ist standardmäßig aus, ein Lauf ohne `--failover` überspringt es; es braucht einen eigenen Lauf, einmal) kommt zuletzt der Failover (nixlab#1445): Alle Prüfungen davor laufen mit laufendem mwan3 und ausgestecktem Backup-Port. Dann wird wan ein statischer Ersatz auf `lan2.7` und der RUTX50 ein Namespace am Port des Backups, beide beantworten die Tracking-Ziele. Geprüft werden die Einstellungen von mwan3, `wan` aktiv mit `wanb` als Reserve, der Failover, wenn die Leitung hinter einem Link ohne Ausfall nicht mehr antwortet, der Failback, die Haupttabelle als letzter Ausweg bei ausgestecktem Backup, `mwan3-stats`, NetBirds Regel 108 (gesetzt, solange `wan` offline ist, beim Failback weg, eine übrig gebliebene bei `ifup` entfernt) und dass NetBirds Markierung, IP-Regeln und Tabelle 7120, das Mesh und das Netz des Modems bleiben, wie sie sind. Die VM bekommt dafür 900 s. Mit `--no-dhcpv4` muss er fehlschlagen. Bis nixlab#181 lief der Probelauf in privilegierten Containern, die ursalia über den Hardware-Watchdog zurücksetzen konnten. Die Probeläufe von ap-og und sw-og-flur laufen noch so; der der WLAN-Bridges läuft in zwei VMs (`openwrt/bridge/dryrun.sh`).
+2. `nix develop -c openwrt/gruffi/dryrun.sh` – führt das `90-gruffi` des letzten Builds in einer OpenWrt-x86-VM auf ursalia aus (QEMU/KVM ohne Netzwerkkarte und ohne Watchdog-Gerät, die Clients als Namespaces in der VM an veth-Ports in gruffis Namen) und prüft pro Netz: DHCPv4-Lease (Pool, Router, DNS), die erste Reservierung, das RA (ULA-Präfix, DNS) mit `rdisc6`, IPv6 pro Host (M-Flag, hostids, AAAA aus der ULA und aus einem nach dem Start von dnsmasq hinzugefügten Ersatz für das delegierte Präfix, CNAMEs, fw4-Regeln nach Interface-ID), dazu `fw4 check`, die Zahl der DHCP-Bereiche, den Modem-Zugriff pro Zone, dass nur ursalia den Port des Node Exporters erreicht, und DNS (Einstellungen von `agh` und `main`, kein DHCP in `agh`, die Sets der DNS-Gruppen, die Weiterleitung nach MAC, pro Netz die Weiterleitungen an `agh` samt Ausnahme für ursalia und eine Antwort über den Rückfall auf `main`). Mit `--checkout --failover` (das Failover ist standardmäßig aus, ein Lauf ohne `--failover` überspringt es; es braucht einen eigenen Lauf, einmal) kommt zuletzt der Failover (nixlab#1445): Alle Prüfungen davor laufen mit laufendem mwan3 und ausgestecktem Backup-Port. Dann wird wan ein statischer Ersatz auf `lan2.7` und der RUTX50 ein Namespace am Port des Backups, beide beantworten die Tracking-Ziele. Geprüft werden die Einstellungen von mwan3, `wan` aktiv mit `wanb` als Reserve, der Failover, wenn die Leitung hinter einem Link ohne Ausfall nicht mehr antwortet, der Failback, die Haupttabelle als letzter Ausweg bei ausgestecktem Backup, `mwan3-stats`, NetBirds Regel 108 (gesetzt, solange `wan` offline ist, beim Failback weg, eine übrig gebliebene bei `ifup` entfernt) und dass NetBirds Markierung, IP-Regeln und Tabelle 7120, das Mesh und das Netz des Modems bleiben, wie sie sind. Die VM bekommt dafür 900 s. Mit `--no-dhcpv4` muss er fehlschlagen. Bis nixlab#181 lief der Probelauf in privilegierten Containern, die ursalia über den Hardware-Watchdog zurücksetzen konnten. Die Probeläufe der APs (`openwrt/ap/dryrun.sh`) und der GS1900-Switches (`openwrt/gs1900-8hp/dryrun.sh`) laufen jetzt ebenfalls in so einer VM, über das gemeinsame `openwrt/dryrun-vm.sh`; der der WLAN-Bridges läuft in zwei VMs (`openwrt/bridge/dryrun.sh`).
 3. Image nach gusto und gruffi, SHA-256 vergleichen, `sysupgrade -T`, dann `sysupgrade -n`.
 4. gruffi wieder im Mesh anmelden: `sysupgrade -n` löscht die Anmeldung, der alte Peer bleibt aber stehen, also zuerst im NetBird-Dashboard löschen. `just netbird-key-gruffi` legt einen neuen Setup-Key in die Zwischenablage, der Befehl zum Anmelden steht in `terraform/netbird/gruffi.tf`. Ohne `--management-url` geht `netbird up` an die NetBird-Cloud.
 5. Zertifikat und uapi wieder einrichten ([uapi und Zertifikat](#uapi-und-zertifikat)): acme.sh kommt mit dem Image und holt sich selbst ein neues Zertifikat, mit den Kontoschlüsseln aus dem Image also über dieselben ACME-Konten (`just gruffi-acme-account-check`); uapi und sein Token nicht – `just gruffi-uapi-install`, `just gruffi-uapi-token`, dann `just gruffi-dns-plan` (leer).
@@ -8325,9 +8491,11 @@ Teltonikas U-Boot behält seine Web-Recovery: den Reset-Knopf beim Einschalten h
 - Neue Webdienste auf grammi nutzen PostgreSQL statt SQLite.
 - Dual-Stack, wo immer möglich.
 - Kommentare im Code erklären das *Warum*, inklusive der Fehler, die zu einer Entscheidung geführt haben, mit Datum.
+- Logging im eigenen Code des Labs: das Ergebnis eines Schritts mitloggen, nicht nur, dass er lief, und wenn das Log eine Frage nicht beantwortet, das Logging erweitern statt raten. Ein Format ist nicht vorgeschrieben. Seit 17.12.2026.
 - Code-Kommentare, Commit-Messages, Changelogs, Issues, Pull Requests, Kommentare und Vorlagen nur auf Englisch (seit 14.12.2026, #1422); die Projektdoku auf der Site gibt es auf Deutsch und Englisch. Der Chat mit dir ist deutsch.
 - Releases und Changelogs für Tool-Repos (#1584): Jedes Release ist ein annotiertes, signiertes Tag `vX.Y.Z` (CalVer-Repos behalten ihr Schema) plus ein Abschnitt in `CHANGELOG.md` mit der Überschrift `## vX.Y.Z – YYYY-MM-DD` (Gedankenstrich, neueste zuerst, optional `## Unreleased` oben): eine Zusammenfassungszeile, dann Stichpunkte. Das GitHub-Release entsteht per CI, sobald das Tag gepusht ist: Die `.github/workflows/release.yml` jedes Repos ruft den gemeinsamen Workflow in `admin/.github` auf (auf einen Commit gepinnt), der den Abschnitt als Text nimmt (Titel = Tag). `scripts/release-from-changelog [-C <repo>] vX.Y.Z` macht dasselbe von Hand. Repos mit eigenem Release-Workflow (`techo5-netbird`, `air-dots-card`: Dateien, Add-on-Katalog) behalten ihn; ältere Tags bleiben ohne Release. Reihenfolge: Changelog-PR, Merge, Tag auf main, Tag pushen, Release. Öffentliche Repos nennen keine Agenten und tragen keine KI-Formulierung.
 - Die Doku-Site lädt nichts von Dritten: Schriften und glightbox liegen in der Site selbst (`docs/assets.nix`), statt von Google Fonts bzw. unpkg.com zu kommen. Grund: DSGVO und eine private Doku, die ohne Internet funktioniert.
+- Die Site hat eine Lesehilfe zum Zuschalten: Der Knopf in der Kopfzeile („Lesehilfe“) setzt die ersten Buchstaben jedes Wortes im Fließtext fett. Sie ist standardmäßig aus, die Wahl bleibt im `localStorage` des Browsers (kein Cookie, keine Anfrage), und Code, Überschriften, Diagramme und Navigation bleiben unberührt. Skript und Stylesheet: `site/common/javascripts/reading-aid.js` und `site/common/stylesheets/reading-aid.css`. Das PDF hat sie nicht.
 - Infrastruktur, die vor allem eine Rolle an einem Ort erfüllt (Gateways, Access Points, Switches), heißt `<aufgabe>-<standort>`: `gw-hq`, `ap-flur`. Die Aufgabe steht vorn, damit Geräte gleicher Rolle in Listen und Dashboards nebeneinander stehen; der Standort steht ohnehin im Inventar. Eigene Server behalten ihre Gummibären-Namen.
 - Interface-Namen haben unter Linux höchstens 15 Zeichen. Bei `tun-<standort>-uplink<n>` (`tun-hq-uplink1`) heißt das: Standortkürzel mit höchstens drei Zeichen.
 - Wann immer ein Ablauf, ein Aufbau oder ein Zusammenhang sich als Bild schneller erfassen lässt als als Text (Trafficflüsse, Abhängigkeiten, Schichten), bekommt die Seite ein Diagramm, und zwar immer zoom- und klickbar wie das Inventar-Schema: Kästen springen zu ihrem Abschnitt, ein Klick anderswo vergrößert. Kein Diagramm als `<img>` oder als reines Bild ohne Sprünge, wenn die Seite Abschnitte hat, auf die es zeigen kann.
@@ -8335,8 +8503,8 @@ Teltonikas U-Boot behält seine Web-Recovery: den Reset-Knopf beim Einschalten h
 - Ausnahme ist die [Lagekarte](#lagekarte): HTML statt SVG, erzeugt aus `inventory.json` (`lab-map` des Inputs `homelab-inventory`), weil sie jeden Host und Dienst zeigt und nicht veralten darf. Klickbar heißt dort: Ein Klick auf einen Dienst oder Host wählt ihn aus und zeichnet seine Beziehungen ein (`lab-map.js` des Inputs); ein Klick auf eine freie Stelle vergrößert sie in der Lightbox. Im PDF steht sie ohne Linien (`doc.css`).
 - Jede Seite der Site gibt es auch als reines Markdown, unter ihrem Quellpfad (`how-to/new-host.md` neben `how-to/new-host/`), mit dem Inhaltsverzeichnis `llms.txt` und allen Seiten in einer Datei `llms-full.txt` ([llms.txt](https://llmstxt.org)) – Englisch im Root, Deutsch unter `de/`. Für Sprachmodelle: Markdown kostet sie weit weniger Token als die HTML-Seiten. `docs/gen-llms.py` schreibt sie nach dem Zensical-Build, auf beiden Sites. Ein Diagramm wird dort durch sein `aria-label` ersetzt, deshalb braucht jedes Diagramm eines, das in einem Satz sagt, was es zeigt; die Lagekarte wird zu ihrem JSON-Datenblock. Die Beschreibung in `llms.txt` ist der erste Satz des ersten Absatzes der Seite.
 - Die [XDG Base Directory Specification](https://specifications.freedesktop.org/basedir-spec/latest/) ist verbindlich, auch auf macOS, für nixlab und alle daraus abgeleiteten Projekte (nix-proxmark5, nix-phos5gui, weitere Flakes und Pakete): Konfiguration in `$XDG_CONFIG_HOME` (`~/.config`), Daten in `$XDG_DATA_HOME` (`~/.local/share`), Zustand und Logs in `$XDG_STATE_HOME` (`~/.local/state`), Cache in `$XDG_CACHE_HOME` (`~/.cache`), Laufzeitdateien in `$XDG_RUNTIME_DIR`. Ein relativer oder leerer Wert gilt als nicht gesetzt. Kein `~/Library/Application Support`, `~/Library/Preferences` oder `~/Library/Caches`, keine neuen Dotfiles in `$HOME`. Upstream-Code, der die Spezifikation ignoriert, wird per Variable, Flag, Wrapper oder Patch umgelenkt; nur wenn nichts davon geht, behält er seinen Ort, mit Kommentar und Link aus `~/.config` (siehe [XDG und home-manager](#xdg-und-home-manager)). Details für Agenten in `AGENTS.md` im Repo-Wurzelverzeichnis. Seit 2026-12-12; vorher galt XDG nur „wo immer das Tool es unterstützt“.
-- Zwei Labels markieren, was ein Test braucht ([#1437](https://github.com/admin/nixlab/issues/1437)): `needs-hands-on`, wenn du selbst etwas tun musst, das über eine Entscheidung hinausgeht (sprechen, umstecken, ein Gerät hinstellen), und zusätzlich `needs-device`, wenn dafür auch ein Testgerät nötig ist; `needs-device` steht nie allein. Sie kommen an das Issue und an seinen Pull Request, damit das Board danach filtern kann. Upstream-Projekte werden nicht gelabelt; dann trägt das nixlab-Issue die Labels. Seit 14.12.2026.
-- Kiro übernimmt labweit möglichst viel Arbeit: Code, Konfiguration, Doku, Recherche, Issues und alles, was das lesende Agent-Gate abdeckt. Claude Code macht nur, was Kiro nicht kann oder nicht darf (Deploys, SSH auf Hosts und Geräte, sops/YubiKey, 1Password, Home Assistant, Browser- und Mesh-Zugriffe, eilige Alerts); gemischte Aufgaben werden geteilt. Claude Code schlägt jede Übergabe erst dem Nutzer vor und legt dann ein Issue an ([#617](https://github.com/admin/nixlab/issues/617)). Die Übergabe läuft über die Felder Agent (`Kiro`, `Claude`, `User`) und Step (`Ready` → `In progress` → `PR open` → `Deploy pending` → `Check pending`) des Projekts „nixlab backlog“, nicht über Labels ([#1337](https://github.com/admin/nixlab/issues/1337)); jeder PR nennt ein Issue mit `refs #n` und hat einen Abschnitt `## Claude steps`, und Kiro hält höchstens 3 Einträge in `In progress` und `PR open`. Kontakt mit Upstream-Projekten (Issues, PRs, Kommentare, Pushes in Forks) läuft in jedem Projekt immer über Claude Code; Kiro darf Texte und Änderungen vorbereiten. Wird ein Agent knapp (Kiro über den Plan-Credits, Claude Code nahe am Wochenlimit), setzt `/rebalance` eine Modus-Zeile in [#1405](https://github.com/admin/nixlab/issues/1405) und der andere Agent übernimmt bereite Arbeit, jede Verschiebung vom Nutzer gewählt; solange Kiro über Budget ist, darf Claude Code bis zu 3 zusätzliche Einträge in Arbeit haben ([#1562](https://github.com/admin/nixlab/issues/1562)). Details für Agenten in `AGENTS.md`, der Ablauf als Diagramm auf [Übergabe zwischen den Agenten](#übergabe-zwischen-den-agenten). Seit 2026-12-12.
+- Zwei Labels markieren, was ein Test braucht ([#1437](https://github.com/admin/nixlab/issues/1437)): `needs-hands-on`, wenn du selbst etwas tun musst, das über eine Entscheidung hinausgeht (sprechen, umstecken, ein Gerät hinstellen), und zusätzlich `needs-device`, wenn dafür auch ein Testgerät nötig ist; `needs-device` steht nie allein. Ein Eintrag mit `needs-device` trägt auch das Board-Feld **Test device** (ein Wert: das Gerät, das zuerst geholt wird); ein neues Gerät braucht eine neue Feldoption, die nur Claude Code nach deinem OK anlegt. Sie kommen an das Issue und an seinen Pull Request, damit das Board danach filtern kann. Upstream-Projekte werden nicht gelabelt; dann trägt das nixlab-Issue die Labels. Seit 14.12.2026.
+- Kiro übernimmt labweit möglichst viel Arbeit: Code, Konfiguration, Doku, Recherche, Issues und alles, was das lesende Agent-Gate abdeckt. Claude Code macht nur, was Kiro nicht kann oder nicht darf (Deploys, SSH auf Hosts und Geräte, sops/YubiKey, 1Password, Home Assistant, Browser- und Mesh-Zugriffe, eilige Alerts); gemischte Aufgaben werden geteilt. Claude Code schlägt jede Übergabe erst dem Nutzer vor und legt dann ein Issue an ([#617](https://github.com/admin/nixlab/issues/617)). Die Übergabe läuft über die Felder Agent (`Kiro`, `Claude`, `User`) und Step (`Ready` → `In progress` → `PR open` → `Deploy pending` → `Check pending`) des Projekts „nixlab backlog“, nicht über Labels ([#1337](https://github.com/admin/nixlab/issues/1337)); jeder PR nennt ein Issue mit `refs #n` und hat einen Abschnitt `## Claude steps`, und Kiro hält höchstens 10 Einträge in `In progress` und `PR open`. Kontakt mit Upstream-Projekten (Issues, PRs, Kommentare, Pushes in Forks) läuft in jedem Projekt immer über Claude Code; Kiro darf Texte und Änderungen vorbereiten. Wird ein Agent knapp (Kiro über den Plan-Credits, Claude Code nahe am Wochenlimit), setzt `/rebalance` eine Modus-Zeile in [#1405](https://github.com/admin/nixlab/issues/1405) und der andere Agent übernimmt bereite Arbeit, jede Verschiebung vom Nutzer gewählt; solange Kiro über Budget ist, darf Claude Code bis zu 3 zusätzliche Einträge in Arbeit haben ([#1562](https://github.com/admin/nixlab/issues/1562)). Details für Agenten in `AGENTS.md`, der Ablauf als Diagramm auf [Übergabe zwischen den Agenten](#übergabe-zwischen-den-agenten). Seit 2026-12-12.
 - Ein Ordner bekommt nur dann eine `README.md`, wenn er mehr als eine Datei oder etwas zum Ausführen enthält, und zwar nur auf Englisch. Ältere READMEs mit deutschem Teil werden beim nächsten Ändern rein englisch ([#1350](https://github.com/admin/nixlab/issues/1350), [#1422](https://github.com/admin/nixlab/issues/1422)). Seit 16.12.2026.
 - Claude Code prüft Agenten-Pull-Requests nach Risiko: vollständig, wenn sie Hosts, Sicherheit, Secrets, Netzwerk oder Mail ändern; Doku, die eigenen Skripte des Repos und Pakete ohne Host-Änderung bekommen die Formalien, die Gate-Ergebnisse und Stichproben ([#1350](https://github.com/admin/nixlab/issues/1350)). Seit 16.12.2026.
 - Auswahlmöglichkeiten an dich tragen Fragenummer und Buchstaben (1a, 1b, 2a), auch eine einzelne Freigabe. Jede Options-ID kommt pro Sitzung nur einmal vor, bei Kiro einmal pro Issue: Eine neue Frage nimmt die nächste freie Nummer, auch in einem späteren Kommentar ([#1350](https://github.com/admin/nixlab/issues/1350)). Seit 13.12.2026.
@@ -8417,9 +8585,13 @@ Claude Code schlägt jede Übergabe erst dem Nutzer vor und legt das Issue (Vorl
 `kiro-dispatch` läuft auf dem Arbeits-Mac alle 15 Minuten und startet Kiro von selbst, ohne Chat und in einer Sandbox:
 
 - Es nimmt Einträge mit `Agent = Kiro` und `Step = Ready`, oder `Step = PR open` für die Nacharbeit an Kiros eigenem PR. Reihenfolge: erst Priority, dann Nacharbeit vor neuer Arbeit, dann die Warteschlange in [#1405](https://github.com/admin/nixlab/issues/1405), dann die Issue-Nummer.
-- WIP-Grenze: höchstens 3 Einträge `Agent = Kiro` in `In progress` + `PR open`; ein Eintrag mit `High` darf einen vierten Platz nehmen. Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet auch an der Grenze, weil sie keinen Eintrag hinzufügt.
+- WIP-Grenze: höchstens 10 Einträge `Agent = Kiro` in `In progress` + `PR open`; ein Eintrag mit `High` darf einen elften Platz nehmen. Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet auch an der Grenze, weil sie keinen Eintrag hinzufügt.
 - Beim Abholen setzt es `Step` und Status auf `In progress`. Ein Lauf bearbeitet ein Issue, in einem eigenen Worktree. Kiro erledigt sofort jeden Teil, den es kann; eine Frage hält nur den Teil auf, um den es geht.
 - Der Worker kann das Projekt nicht schreiben: Er nennt die gewünschten Felder in einer Ergebnisdatei, der Dispatcher setzt sie und liest sie zurück (nie `Agent = Kiro`, nie einen Status).
+
+Für die Dauer eines Laufs schalten beide Dispatcher [Clamshell](https://clamshell.dev/) scharf, wenn es aus ist, damit das Zuklappen des Deckels den Worker nicht anhält, und danach wieder ab; eine Sitzung, die jemand anderes scharf geschaltet hat, bleibt. Der Ausschalter und die Fehlerfälle stehen in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md).
+
+Zum Debuggen und Steuern des Dispatchers von gusto aus siehe [Dispatch-Mailbox](#dispatch-mailbox).
 
 Der Claude-Worker ohne Chat (`kiro-dispatch --backend claude`, auf gusto) arbeitet genauso für Einträge mit `Agent = Claude worker`, mit einer Grenze von 1 eigenen Eintrag; solange der Modus in [#1405](https://github.com/admin/nixlab/issues/1405) `kiro-over-budget` ist, nimmt er auch Kiros `Ready`-Einträge.
 
@@ -8447,6 +8619,7 @@ Mit offenem PR (Titel `Kiro: …`, `refs #n`, ein Abschnitt `## Claude steps`) s
 - **Änderungen nötig:** Das Review kommt in den PR, der Eintrag zurück auf `Agent = Kiro, Step = PR open`. Der Dispatcher behandelt das als Nacharbeit: Er merget `origin/main` in den Branch des PRs, Kiro arbeitet die Kommentare auf diesem Branch ein und pusht ohne Force, und der Eintrag kehrt auf `Agent = Claude, Step = PR open` zurück.
 - **PRs des Claude-Workers:** Titel `Claude worker: …`, Branch `claudew-*`, mit `refs #n` und `## Claude steps` wie bei Kiro. Sie werden mit `/agent-review --claude` geprüft; die Nacharbeit geht zurück auf `Agent = Claude worker, Step = PR open`.
 - **Öffentliche Repos** (`public: true`): Kein PR nennt einen Agenten. Der Branch heißt `task-<n>-<slug>`, der Titel ist konventionell (`docs:`, `fix:`, `feat:`), und der Abschnitt heißt `## Maintainer steps` mit demselben Inhalt. Dispatcher, `/agent-inbox` und `/agent-review` finden diese PRs am Branch-Präfix und am Board-Eintrag, nicht am Titel.
+- **Automatische Rückgaben:** Bevor der Nutzer einen PR sieht, gehen zwei Fälle ohne Rückfrage an den Worker zurück (nicht in öffentlichen Repos): ein PR mit Konflikt zu `main` (der Nacharbeitslauf merged `main`) und Punkte, die der Worker ändern muss, höchstens zweimal je PR; danach entscheidet der Nutzer.
 - **Merge:** Der Nutzer merget. Sonst merget niemand, und kein Agent pusht nach `main`.
 
 ### Merge, Deploy und Prüfung
@@ -8456,6 +8629,52 @@ Nach dem Merge steht der Eintrag auf `Agent = Claude, Step = Deploy pending`, od
 ### Aufräumen
 
 Am Ende eines Laufs entfernt der Dispatcher ohne Nachfrage nur, was dieser Lauf angelegt hat und nicht mehr braucht: seinen Worktree, sobald der Branch gepusht und der Baum sauber ist, und lokale Branches, die er angelegt hat und deren PR mit genau diesem Commit gemergt ist. Nie automatisch entfernt: nicht committete oder nicht gepushte Arbeit, alles auf Lab-Hosts, alles, was ein anderer Lauf oder eine andere Sitzung noch brauchen kann, und jedes endgültige Löschen. Das steht in Kiros Koordinations-Issue, [#1405](https://github.com/admin/nixlab/issues/1405); Claude Code prüft diese Liste zu Beginn jeder Sitzung und wöchentlich und fragt den Nutzer.
+
+## Dispatch-Mailbox
+
+Die Dispatch-Mailbox lässt Claude Code auf gusto den Zustand von `kiro-dispatch` lesen und den Dispatcher steuern, ohne dass du Logzeilen in einen Chat einfügst. Diese Seite erklärt, wofür sie da ist, in welche Richtung die Verbindung geht, welche Verben es gibt und wie sie abgesichert ist. Die vollständigen Verbtabellen und Befehle stehen in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md); der Hintergrund ist [#1452](https://github.com/admin/nixlab/issues/1452). Zum Dispatcher selbst siehe [Übergabe zwischen den Agenten](#übergabe-zwischen-den-agenten).
+
+### Richtung der Verbindung
+
+Der Arbeits-Mac, auf dem `kiro-dispatch` läuft, öffnet keinen Port. Stattdessen verbindet sich ein launchd-Agent dort alle 60 Sekunden nach außen zu gusto, mit einem eigenen Schlüssel. Er holt die wartenden Anfragen ab, führt jede aus und lädt die Antworten hoch. Nichts auf gusto kann in den Arbeits-Mac hineingreifen.
+
+1. Claude Code auf gusto legt mit `dispatch-ctl` eine Anfrage ab (nur eine lokale Datei).
+2. Alle 60 Sekunden verbindet sich der Arbeits-Mac nach außen und fragt wartende Anfragen ab.
+3. Er prüft jedes Verb erneut, führt es aus und lädt die Antwort hoch.
+4. `dispatch-ctl` liest die Antwort aus den lokalen Dateien auf gusto.
+
+Wie das Gate funktioniert das nur, solange beide Macs zu Hause sind. Schläft der Arbeits-Mac oder ist er unterwegs, bleibt eine Anfrage unbeantwortet und verfällt nach 10 Minuten.
+
+### Lesen und steuern
+
+Auf gusto nutzt Claude Code `dispatch-ctl`. Es berührt nur lokale Dateien in `$XDG_STATE_HOME/dispatch-mailbox/` und verbindet sich nie selbst irgendwohin. Jede Antwort sagt, wie alt sie ist.
+
+- **Lese-Verben** (`dispatch-ctl ask …`): `log`, `grep`, `runs`, `run`, `status`, `health`, `worktrees`, `denials`, `usage` und `clamshell`. Sie liefern das Log des Dispatchers, die neuesten Läufe, den Zustand von launchd und Worker, den Zustand von Login und Token, die Worktrees der Repos, in denen Kiro arbeitet, die Sandbox-Verweigerungen eines Laufs Kiros Credits pro Issue und den Zustand von Clamshell. Angenommen werden nur feste Namen und Zahlen, nie ein Muster aus der Anfrage.
+- **Steuer-Verben** (`dispatch-ctl send …`): `pause` und `resume` (ein pausierter Dispatcher startet nichts, ein laufender Worker wird fertig), `run-now` (jetzt ein Zyklus), `stop-run` (den laufenden Worker beenden), `retry <issue>` (ein Issue an Kiro zurückgeben) und `clean <worktree>` (einen fertigen Worktree entfernen, den der Dispatcher angelegt hat, nur wenn er sauber und gepusht ist). `clean` lehnt alles andere mit Begründung ab. `clamshell-arm` und `clamshell-disarm` schalten [Clamshell](https://clamshell.dev/) scharf oder ab, das den Arbeits-Mac bei geschlossenem Deckel wach hält.
+- **Grenzen der Clamshell-Verben:** Sie wirken nur, solange der Arbeits-Mac wach und zu Hause ist; einen schlafenden Mac können sie nicht wecken. Nach `clamshell-disarm` bei geschlossenem Deckel kann der Mac einschlafen und lässt sich dann nicht mehr aus der Ferne scharf schalten.
+- **Weitere Befehle:** `dispatch-ctl last` zeigt die Antwort auf die neueste Anfrage oder warum es keine gibt; `dispatch-ctl verbs` listet die Verben.
+
+Exit-Code 0 heißt beantwortet, 1 abgelehnt oder auf dem Arbeits-Mac fehlgeschlagen, 2 noch keine Antwort, 64 falsche Benutzung. Gesteuert wird nur mit dem OK des Nutzers, wie bei den anderen Steuerwerkzeugen.
+
+### Der Schlüssel und seine Grenzen
+
+Die Mailbox hat einen eigenen Schlüssel, getrennt von den Schlüsseln des Agent-Gates. Es ist ein Secure-Enclave-Schlüssel auf dem Arbeits-Mac in einem eigenen Verzeichnis.
+
+- **Erzwungener Befehl auf gusto:** Der Schlüssel kann genau ein Programm ausführen, den Mailbox-Handler. Der Handler kennt nur `poll` und `put <id>`, startet keine Shell und schreibt nur in sein eigenes Verzeichnis, jeweils eine Datei. Uploads sind in der Größe begrenzt, und nur eine Antwort in der bekannten Form auf eine wartende Anfrage wird gespeichert.
+- **An beiden Enden geprüft:** Der Arbeits-Mac prüft jede Anfrage erneut gegen feste Verblisten, eine schlechte Anfrage von gusto bewirkt also nichts. Er begrenzt außerdem die Größe jeder Antwort und verwirft Logzeilen unbekannten Typs.
+- **In der Worker-Sandbox unlesbar:** Die Sandbox des Kiro-Laufs ohne Chat verweigert das Lesen des Schlüsselverzeichnisses und kann die Pause-Markierung nicht schreiben. Ein Lauf kann also weder Steuerbefehle senden noch Antworten fälschen.
+
+### Einrichtung
+
+Auf dem Arbeits-Mac, nachdem der Schlüssel existiert und gusto seine öffentliche Hälfte hat (wie man den Schlüssel erzeugt, steht am Anfang des Skripts):
+
+```sh
+scripts/kiro-dispatch/install-mailbox.sh             # aus dem Haupt-Checkout
+scripts/kiro-dispatch/install-mailbox.sh --print-plist
+scripts/kiro-dispatch/install-mailbox.sh --uninstall
+```
+
+Das Skript installiert den launchd-Agenten `de.admin.dispatch-mailbox`. Sein Log liegt in `$XDG_STATE_HOME/kiro-dispatch/mailbox.log`. Die Seite von gusto ist in `hosts/gusto/dispatch-mailbox.nix` deklariert, das Paket mit `dispatch-ctl` heißt `dispatch-mailbox`.
 
 ## Offene Punkte
 

@@ -17,6 +17,7 @@ Publishing and running services: modules, container images, mail.
     - [Publish a new service](how-to/new-service.md)
     - [Update a container image](how-to/container-images.md)
     - [Set up mail sorting for an account](how-to/mail-filters.md)
+    - [Connect a mail client over IMAP and SMTP](how-to/mail-clients.md)
     - [Connect a mail client over JMAP](how-to/jmap-clients.md)
     - [Snooze mail until a date](how-to/mail-snooze.md)
     - [Webmail plugins (Bulwark)](how-to/webmail-plugins.md)

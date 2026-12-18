@@ -72,9 +72,13 @@ Claude Code schlägt jede Übergabe erst dem Nutzer vor und legt das Issue (Vorl
 `kiro-dispatch` läuft auf dem Arbeits-Mac alle 15 Minuten und startet Kiro von selbst, ohne Chat und in einer Sandbox:
 
 - Es nimmt Einträge mit `Agent = Kiro` und `Step = Ready`, oder `Step = PR open` für die Nacharbeit an Kiros eigenem PR. Reihenfolge: erst Priority, dann Nacharbeit vor neuer Arbeit, dann die Warteschlange in [#1405](https://github.com/admin/nixlab/issues/1405), dann die Issue-Nummer.
-- WIP-Grenze: höchstens 3 Einträge `Agent = Kiro` in `In progress` + `PR open`; ein Eintrag mit `High` darf einen vierten Platz nehmen. Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet auch an der Grenze, weil sie keinen Eintrag hinzufügt.
+- WIP-Grenze: höchstens 10 Einträge `Agent = Kiro` in `In progress` + `PR open`; ein Eintrag mit `High` darf einen elften Platz nehmen. Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet auch an der Grenze, weil sie keinen Eintrag hinzufügt.
 - Beim Abholen setzt es `Step` und Status auf `In progress`. Ein Lauf bearbeitet ein Issue, in einem eigenen Worktree. Kiro erledigt sofort jeden Teil, den es kann; eine Frage hält nur den Teil auf, um den es geht.
 - Der Worker kann das Projekt nicht schreiben: Er nennt die gewünschten Felder in einer Ergebnisdatei, der Dispatcher setzt sie und liest sie zurück (nie `Agent = Kiro`, nie einen Status).
+
+Für die Dauer eines Laufs schalten beide Dispatcher [Clamshell](https://clamshell.dev/) scharf, wenn es aus ist, damit das Zuklappen des Deckels den Worker nicht anhält, und danach wieder ab; eine Sitzung, die jemand anderes scharf geschaltet hat, bleibt. Der Ausschalter und die Fehlerfälle stehen in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md).
+
+Zum Debuggen und Steuern des Dispatchers von gusto aus siehe [Dispatch-Mailbox](dispatch-mailbox.md).
 
 Der Claude-Worker ohne Chat (`kiro-dispatch --backend claude`, auf gusto) arbeitet genauso für Einträge mit `Agent = Claude worker`, mit einer Grenze von 1 eigenen Eintrag; solange der Modus in [#1405](https://github.com/admin/nixlab/issues/1405) `kiro-over-budget` ist, nimmt er auch Kiros `Ready`-Einträge.
 
@@ -102,6 +106,7 @@ Mit offenem PR (Titel `Kiro: …`, `refs #n`, ein Abschnitt `## Claude steps`) s
 - **Änderungen nötig:** Das Review kommt in den PR, der Eintrag zurück auf `Agent = Kiro, Step = PR open`. Der Dispatcher behandelt das als Nacharbeit: Er merget `origin/main` in den Branch des PRs, Kiro arbeitet die Kommentare auf diesem Branch ein und pusht ohne Force, und der Eintrag kehrt auf `Agent = Claude, Step = PR open` zurück.
 - **PRs des Claude-Workers:** Titel `Claude worker: …`, Branch `claudew-*`, mit `refs #n` und `## Claude steps` wie bei Kiro. Sie werden mit `/agent-review --claude` geprüft; die Nacharbeit geht zurück auf `Agent = Claude worker, Step = PR open`.
 - **Öffentliche Repos** (`public: true`): Kein PR nennt einen Agenten. Der Branch heißt `task-<n>-<slug>`, der Titel ist konventionell (`docs:`, `fix:`, `feat:`), und der Abschnitt heißt `## Maintainer steps` mit demselben Inhalt. Dispatcher, `/agent-inbox` und `/agent-review` finden diese PRs am Branch-Präfix und am Board-Eintrag, nicht am Titel.
+- **Automatische Rückgaben:** Bevor der Nutzer einen PR sieht, gehen zwei Fälle ohne Rückfrage an den Worker zurück (nicht in öffentlichen Repos): ein PR mit Konflikt zu `main` (der Nacharbeitslauf merged `main`) und Punkte, die der Worker ändern muss, höchstens zweimal je PR; danach entscheidet der Nutzer.
 - **Merge:** Der Nutzer merget. Sonst merget niemand, und kein Agent pusht nach `main`.
 
 ## Merge, Deploy und Prüfung { #deploy }

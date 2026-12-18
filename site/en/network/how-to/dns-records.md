@@ -9,7 +9,7 @@ The public zones (`homelab.example`, `personal.example`, `family.example`, `shor
 | is a service on a host, in that host's domain | `lab.dnsAliases."<fqdn>"` in the host's configuration (CNAME to the host) | `s3.aldrin.homelab.example` in `hosts/aldrin/garage.nix` |
 | belongs to a host but is not a CNAME in its domain (apex, other zone, TXT, MX …) | `services.dnscontrol.records` in the host's configuration | `short.homelab.example` A/AAAA in `hosts/aldrin/shortener.nix` |
 | is a service behind the NetBird reverse proxy | `hosts/grammi/proxy-services.json` or `terraform/netbird/proxy-names.json` | see [Publish a new service](../../services/how-to/new-service.md) |
-| belongs to no host (mail, verification TXT, delegation, third-party service) | by hand in `dns/dnsconfig.js` | Mailbox.org, Nabu Casa `home`, `dyn` |
+| belongs to no host (verification TXT, delegation, third-party service) | by hand in `dns/dnsconfig.js` | Nabu Casa `home`, `dyn` |
 
 A host's own A/AAAA records come from `lab.publicAddress` (`modules/dns-lab.nix`) and need no entry. Neither do CAA records: they are generated from `services.acmeCaa.clients` (`modules/dns-caa.nix`).
 

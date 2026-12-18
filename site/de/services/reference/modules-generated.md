@@ -2312,7 +2312,8 @@ textfile writer (modules/textfile-metrics-lab.nix) runs the WAF module's probe
 once a minute with the bouncer's key. Both bouncers fail open
 (services.crowdsecWaf.failOpen), so without it an AppSec that is down would only
 show as a WAF that never blocks. The alerts are WafAppsecDown and
-WafAppsecProbeFailed in hosts/grammi/alerting/security.nix.
+WafAppsecProbeFailed (also for a missing key) in
+hosts/grammi/alerting/security.nix.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/waf-lab.nix)
 

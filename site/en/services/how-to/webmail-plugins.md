@@ -1,6 +1,6 @@
 # Webmail plugins (Bulwark)
 
-Bulwark on sunni runs seven plugins (admin/nixlab#1169, #1287). They are declared in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), never in Bulwark's admin dashboard, which is off. Changes go through Nix and a deploy.
+Bulwark on sunni runs nine plugins (admin/nixlab#1169, #1287, #1413). They are declared in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), never in Bulwark's admin dashboard, which is off. Changes go through Nix and a deploy.
 
 ## What runs
 
@@ -13,8 +13,21 @@ Bulwark on sunni runs seven plugins (admin/nixlab#1169, #1287). They are declare
 | timezones | time zones next to the clock; settings are per user |
 | paperless | search, preview and upload to Paperless on ursalia |
 | snooze | puts a message aside until a date (folder `Wiedervorlage`, keyword `snooze-…`); the job on sunni brings it back, see [Snooze mail](mail-snooze.md). The lab's own plugin from `admin/bulwark-snooze`, built in `hosts/sunni/webmail.nix`, not in the hotfix file |
+| smime | signs, verifies, encrypts and decrypts S/MIME mail in the browser (1.6.0). Privileged, offered only: each user switches it on. See [End-to-end encryption](#e2e) |
+| pgp-true-end-to-end | the same for OpenPGP (2.1.0, `paulhenry46/pgp-plugin`). Privileged, offered only. See [End-to-end encryption](#e2e) |
 
-Not wanted, on purpose: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays. PGP and S/MIME need their own sandbox subdomain and are tracked apart.
+Not wanted, on purpose: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays. calendar-true-end-to-end follows a week after the two above (admin/nixlab#1413, decision 2a).
+
+## End-to-end encryption (S/MIME, OpenPGP) { #e2e }
+
+Both plugins are privileged (`crypto:full`; PGP also `email:raw-send`, `http:fetch`, `contacts:write`). Bulwark runs them in a frame on an origin of its own, so their code shares no storage or cookies with the webmail.
+
+- The origin is `plugins.webmail.homelab.example` (`settings.pluginFrameSubdomain = "plugins"`; Bulwark takes only `<label>.<webmail host>`). It has a DNS alias to sunni, a certificate (DNS-01, `acme-names.json`), a vhost with the AppSec WAF in detect, and its own public probe. The vhost proxies the whole app like the webmail name, so the login, JMAP proxy and session routes are reachable there too; only `/admin` and `/api/admin` answer 404, except the plugins' signed bundles and public settings (read only). The separate origin isolates storage and cookies; it does not restrict routes.
+- Only the signed bundle of the admin runs: no unsigned and no user-installed path (`pluginsUploadEnabled = false`).
+- Keys never reach the server or the repository. S/MIME: a PKCS#12 file, encrypted with the user's passphrase, in the browser's IndexedDB. PGP: the user's key in the browser.
+- Offered, not forced (decision 3a): each user enables the plugin in the settings and imports a certificate or key.
+- Test certificates for the first run come from a throwaway CA, never from a lab CA (decision 7b). The public CA is chosen after the test.
+- Deploy order: `just desec-apply` first (the token may then answer DNS-01 for the new name), `just dns-push`, then deploy sunni.
 
 ## How it is built
 

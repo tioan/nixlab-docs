@@ -1,0 +1,36 @@
+/* Reading aid (reading-aid.js): bold word starts, switched on in the
+   header. The wrapper changes only the look: no ARIA, nothing hidden. */
+.nx-ra {
+  font-weight: 700;
+}
+
+/* The header button: a bold "Ab" next to a plain "c", dimmed while off.
+   aria-pressed carries the state for assistive technology; the colour
+   and the underline show it to everyone else (not colour alone). */
+.nx-ra-toggle {
+  background: none;
+  border: 0;
+  font: inherit;
+  line-height: 1;
+  cursor: pointer;
+  color: inherit;
+  opacity: 0.75;
+}
+.nx-ra-toggle:hover {
+  opacity: 1;
+}
+.nx-ra-toggle[aria-pressed="true"] {
+  opacity: 1;
+}
+.nx-ra-toggle[aria-pressed="true"] .nx-ra-glyph {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.nx-ra-toggle:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+.nx-ra-glyph {
+  font-size: 0.9rem;
+  white-space: nowrap;
+}

@@ -10,7 +10,7 @@ Services are named by function, not by product. There are three kinds of reachab
 | `cloud` | OpenCloud | aldrin | public (nginx), login via Pocket ID; not behind the reverse proxy, its SSO would stop the sync clients |
 | `short.homelab.example` | URL shortener (Chhoto URL) | aldrin | public (nginx), codes without login, management at `/admin/manage/` via Pocket ID |
 | `mealie` | Mealie | grammi | reverse proxy + SSO, API for the techo5 Shows on the mesh ([how-to](../how-to/mealie-techo5.md)); `rezepte` redirects to it until the end of the transition (#603) |
-| `traccar` | Traccar | grammi | reverse proxy + SSO; device ingest for Teltonika trackers directly public at `teltonika-obd.homelab.example:5027` (TLS) |
+| `traccar` | Traccar | grammi | mesh only (the Traccar Manager app cannot pass the proxy's SSO); device ingest for Teltonika trackers directly public at `teltonika-obd.homelab.example:5027` (TLS) |
 | `grist` | Grist | grammi | reverse proxy + SSO |
 | `opentodo` | OpenTodo | grammi | reverse proxy + SSO, [how-to](../how-to/opentodo.md); number `*031` in the overview of #603 |
 | `opentodofamily` | OpenTodoFamily | grammi | reverse proxy + SSO, [how-to](../how-to/opentodofamily.md); number `*032` in the overview of #603 |

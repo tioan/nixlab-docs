@@ -72,9 +72,13 @@ Claude Code proposes every handover to the user first and creates the issue (tem
 `kiro-dispatch` runs on the work Mac every 15 minutes and starts Kiro by itself, headless and in a sandbox:
 
 - It takes items with `Agent = Kiro` and `Step = Ready`, or `Step = PR open` for rework of Kiro's own PR. Order: Priority first, then rework before new work, then the queue in [#1405](https://github.com/admin/nixlab/issues/1405), then the issue number.
-- WIP limit: at most 3 items `Agent = Kiro` in `In progress` + `PR open`; one `High` item may take a fourth slot. Items of Claude Code or the user and items with Status `Waiting` do not count. Rework still starts at the limit, since it adds no item.
+- WIP limit: at most 10 items `Agent = Kiro` in `In progress` + `PR open`; one `High` item may take an eleventh slot. Items of Claude Code or the user and items with Status `Waiting` do not count. Rework still starts at the limit, since it adds no item.
 - On pick-up it sets `Step` and Status to `In progress`. One run handles one issue, in a worktree of its own. Kiro does every part it can at once; a question blocks only the part it is about.
 - The worker cannot write the project: it names the fields it wants in a result file, and the dispatcher sets them and reads them back (never `Agent = Kiro`, never a Status).
+
+For the length of a run, both dispatchers arm [Clamshell](https://clamshell.dev/) if it is disarmed, so closing the lid does not stop the worker, and disarm it afterwards; a session someone else armed stays. The off switch and the failure cases are in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md).
+
+For debugging and steering the dispatcher from gusto, see [Dispatch mailbox](dispatch-mailbox.md).
 
 The headless Claude worker (`kiro-dispatch --backend claude`, on gusto) works the same way for items with `Agent = Claude worker`, with a limit of 1 item of its own; while the mode in [#1405](https://github.com/admin/nixlab/issues/1405) is `kiro-over-budget` it also takes Kiro's `Ready` items.
 
@@ -102,6 +106,7 @@ With the PR open (title `Kiro: …`, `refs #n`, a section `## Claude steps`), th
 - **Changes needed:** the review goes into the PR and the item back to `Agent = Kiro, Step = PR open`. The dispatcher treats it as rework: it merges `origin/main` into the PR's branch, Kiro works the comments in on that branch and pushes without force, and the item returns to `Agent = Claude, Step = PR open`.
 - **Claude worker PRs:** title `Claude worker: …`, branch `claudew-*`, with `refs #n` and `## Claude steps` as for Kiro. They are reviewed with `/agent-review --claude`; rework goes back to `Agent = Claude worker, Step = PR open`.
 - **Public repos** (`public: true`): no PR names an agent. The branch is `task-<n>-<slug>`, the title conventional (`docs:`, `fix:`, `feat:`) and the section `## Maintainer steps` with the same content. The dispatcher, `/agent-inbox` and `/agent-review` find these PRs by the branch prefix and the board item, not by the title.
+- **Automatic returns:** Before the user sees a PR, two cases go back to the worker without asking the user (not in public repos): a PR that conflicts with `main` (its rework run merges `main`), and points the worker has to change, at most twice per PR; after that the user decides.
 - **Merge:** the user merges. Nobody else merges, and no agent pushes to `main`.
 
 ## Merge, deploy and check { #deploy }

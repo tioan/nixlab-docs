@@ -16,9 +16,10 @@ Push to the origin remote (GitHub, admin/nixlab)
 
 Merge a PR branch (as pushed to origin) into main with a signed merge
 commit and push. GitHub sees the PR's commits on main and marks it
-merged; the branch itself is left alone. The lint checks run on the merge
-result first and a red one stops before the push: nothing else runs them
-before the nightly prebuild, whose gate then holds back flake.lock.
+merged; the branch itself is left alone. The lint checks and the public
+docs check run on the merge result first and a red one stops before the
+push: nothing else runs them before the nightly prebuild (whose gate then
+holds back flake.lock) or `just docs`.
 
 ## `just seal`
 
@@ -1147,6 +1148,20 @@ through a pipe, never into argv or the terminal.
 The file: where the consumer reads the password (httpreqPasswordFile). It
 is written before the hash, so a failure leaves grammi on the old one.
 
+## `just luci-cert-push-setup`
+
+Everything luci-cert-push on ursalia needs from secrets (nixlab#389), in one
+go because the pieces belong together: a fresh password for dns01proxy's
+account `luci` (hash: hosts/grammi/dns01proxy-luci.yaml), and a fresh SSH
+key for the OpenWrt devices (private key and the password into
+hosts/ursalia/luci-cert-push.yaml, public key into
+hosts/ursalia/luci-cert-push.pub, which the device images read: their
+authorized_keys line is restricted to the certificate installer). Running it
+again rotates both; the devices take the new public key with their next
+image or by hand. Writing needs no 1Password - encrypting only takes the
+public keys. The values go through files in a private temporary directory
+and pipes, never into argv.
+
 ## `just alerting-webhook-key`
 
 Webhook for Alertmanager on grammi (hosts/grammi/alerting.nix): a random
@@ -1179,22 +1194,18 @@ read-only comes with it), nothing else. Run this, commit the file, deploy
 ursalia. Renew it the same way before it expires (BumpPrsStale fires
 once runs fail).
 
-## `just healthchecks-ping-url check`
+## `just ntfy-alerting host`
 
-Ping URL of a healthchecks.io check (nixlab#169) from the Mac's clipboard
-into hosts/grammi/healthchecks-<check>.yaml, then clears the clipboard; the
-URL never shows in a terminal - whoever has it can ping and hide an
-outage. Copy it from the check's page (healthchecks.io -> check -> "Ping
-URL"), then run this:
-
-```
-watchdog  Alertmanager's Watchdog (hosts/grammi/alerting.nix)
-probe     grammi's ping while Pocket ID answers (modules/public-probes.nix)
-```
-
-HA's own check is set up in HA, not here. Commit the file, deploy grammi.
-
-Store a healthchecks.io ping URL from the clipboard in sops (watchdog|probe)
+ntfy.sh topic and access token for a host's Alertmanager (remote-collector,
+hosts/remote-collector/alerting.nix, #804) from the Mac's clipboard into
+hosts/<host>/ntfy.yaml, one after the other; neither shows in a terminal,
+and the clipboard is cleared after each. First copy the topic URL
+(https://ntfy.sh/<topic>, a long random topic name: on an unreserved
+topic whoever knows it can read and post), then the access token of the
+ntfy.sh account (Account -> Access tokens, tk_...). The recipe adds
+?template=alertmanager, ntfy's built-in template for Alertmanager's
+webhook. Subscribe to the topic in the ntfy app. Commit the file, then
+`just deploy-push <host>`.
 
 ## `just bark-device-key`
 
@@ -1443,6 +1454,22 @@ nix-build-user.nix). Generated in a temp dir, removed on exit: the private
 half goes sops-encrypted to hosts/ursalia/darwin-builder.yaml, the public
 half to hosts/ursalia/darwin-builder.pub, which zorlock reads. Rotating =
 run it again, commit, deploy zorlock first, then ursalia.
+
+## `just opentodo-smtp-secret`
+
+OpenTodo's SMTP password (hosts/grammi/opentodo.nix) into
+hosts/grammi/opentodo-smtp.yaml: the app password of OpenTodo's sender
+account opentodo@homelab.example on sunni, device "OpenTodo". Create it first:
+
+```
+just mail-app-password opentodo@homelab.example OpenTodo
+```
+
+This recipe reads it from the 1Password item that one made ("<address> –
+<device>", tag stalwart-app) and passes it on through pipes only, never
+argv or screen. Until the file exists, OpenTodo sends no mail. Rotating:
+`just mail-app-password-revoke opentodo@homelab.example OpenTodo`, create a new one,
+run this again.
 
 ## `just sops-rotate-all`
 

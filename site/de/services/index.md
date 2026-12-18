@@ -17,6 +17,7 @@ Dienste veröffentlichen und betreiben: Module, Container-Images, Mail.
     - [Neuen Dienst veröffentlichen](how-to/new-service.md)
     - [Container-Image aktualisieren](how-to/container-images.md)
     - [Mail-Sortierung für ein Konto einrichten](how-to/mail-filters.md)
+    - [Mail-Client per IMAP und SMTP verbinden](how-to/mail-clients.md)
     - [Mail-Client per JMAP verbinden](how-to/jmap-clients.md)
     - [Mail bis zu einem Datum zurückstellen](how-to/mail-snooze.md)
     - [Webmail-Plugins (Bulwark)](how-to/webmail-plugins.md)

@@ -18,7 +18,8 @@
 # once a minute with the bouncer's key. Both bouncers fail open
 # (services.crowdsecWaf.failOpen), so without it an AppSec that is down would only
 # show as a WAF that never blocks. The alerts are WafAppsecDown and
-# WafAppsecProbeFailed in hosts/grammi/alerting/security.nix.
+# WafAppsecProbeFailed (also for a missing key) in
+# hosts/grammi/alerting/security.nix.
 {
   config,
   lib,
@@ -29,6 +30,7 @@
 let
   cfg = config.services.crowdsecWaf;
   keyFile = ../hosts + "/${config.networking.hostName}/waf.yaml";
+  prefix = config.services.textfileMetrics.metricPrefix;
   hasKey = builtins.pathExists keyFile;
   onTraefik = config.services.traefik.enable;
   # The key of whichever bouncer this host runs; null until `just waf-key`.
@@ -70,6 +72,26 @@ in
             lib.escapeShellArgs [ (lib.getExe cfg.probe.package) ]
             + lib.optionalString (bouncerKey != null) " \"$CREDENTIALS_DIRECTORY/bouncer-key\"";
           unit.serviceConfig.LoadCredential = lib.optional (bouncerKey != null) "bouncer-key:${bouncerKey}";
+        };
+
+        # Whether this host has a bouncer key at all. Without one the probe
+        # only opens a connection and reports up=1, so WafAppsecProbeFailed
+        # stays quiet (#1047). Fixed at build time by the presence of
+        # hosts/<host>/waf.yaml: it says "just waf-key has not run", not
+        # whether the key works (the probe covers that). Only the 1 or 0 is
+        # exported, never the key.
+        services.textfileMetrics.writers.waf-appsec-key = {
+          description = "Whether the AppSec bouncer of this host has a key configured";
+          hardening.network = "loopback";
+          timer = {
+            OnBootSec = "1min";
+            OnUnitActiveSec = "1min";
+          };
+          script = ''
+            echo "# HELP ${prefix}waf_appsec_key_configured Whether a bouncer key for the AppSec WAF is configured on this host (1) or not yet (0)."
+            echo "# TYPE ${prefix}waf_appsec_key_configured gauge"
+            echo "${prefix}waf_appsec_key_configured ${if bouncerKey != null then "1" else "0"}"
+          '';
         };
       }
 

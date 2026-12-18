@@ -80,6 +80,18 @@ in
         example = "/run/secrets/netbird-setup-key";
         description = "Setup key as a file decrypted elsewhere, instead of hosts/<host>/netbird.yaml through this host's sops.";
       };
+      options.services.netbirdMesh.managementUrl = lib.mkOption {
+        type = lib.types.str;
+        default = "https://mesh.homelab.example:443";
+        example = "https://netbird.homelab.example:443";
+        description = ''
+          The control plane the client dials (NB_MANAGEMENT_URL). An option
+          so a single host can move to the new name first (admin/nixlab#600,
+          step ii) while the rest stay on mesh.homelab.example. Whether the daemon
+          follows a changed value or keeps the URL stored at its first login
+          is the open point that host checks.
+        '';
+      };
       options.services.netbirdMesh.pqMlkem = lib.mkOption {
         type = lib.types.enum [
           "off"
@@ -180,7 +192,7 @@ in
   # module's wrapper (`netbird-mesh`, also used by the login service) sets it,
   # without it the client would register with NetBird's cloud.
   services.netbird.clients.mesh.environment = {
-    NB_MANAGEMENT_URL = "https://mesh.homelab.example:443";
+    NB_MANAGEMENT_URL = config.services.netbirdMesh.managementUrl;
   }
   # Quantum resistance via ML-KEM (Rosenpass's successor, see
   # RosenpassEnabled below; admin/nixlab#1081). The daemon reads these from

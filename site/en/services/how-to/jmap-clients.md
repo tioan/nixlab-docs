@@ -1,6 +1,6 @@
 # Connect a mail client over JMAP
 
-Stalwart on sunni speaks JMAP next to IMAP and SMTP. This page says where the JMAP server is, how a client finds it, how it signs in, and what to change for a new app. The facts come from setting up the iOS app Plume (admin/nixlab#1189, admin/nixlab#1195). IMAP and SMTP settings are in `docs/mail-migration.md`, section "5. Clients".
+Stalwart on sunni speaks JMAP next to IMAP and SMTP. This page says where the JMAP server is, how a client finds it, how it signs in, and what to change for a new app. The facts come from setting up the iOS app Plume (admin/nixlab#1189, admin/nixlab#1195). IMAP and SMTP settings are in [Connect a mail client over IMAP and SMTP](mail-clients.md).
 
 ## Server
 
