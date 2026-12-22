@@ -11,7 +11,7 @@ The work Mac, where `kiro-dispatch` runs, opens no port. Instead a launchd agent
 3. It checks each verb again, runs it, and uploads the answer.
 4. `dispatch-ctl` reads the answer from gusto's local files.
 
-Like the agent gate, this works only while both Macs are at home. If the work Mac sleeps or is away, a request stays unanswered and expires after 10 minutes.
+The connection goes directly over the LAN when both Macs are at home. Otherwise it goes through the NetBird reverse proxy on grammi, the same way as the [agent gate](../hosts/reference/gusto.md). If the work Mac sleeps or has no internet, a request stays unanswered and expires after 10 minutes.
 
 ## Reading and steering { #verbs }
 
@@ -19,7 +19,7 @@ On gusto, Claude Code uses `dispatch-ctl`. It touches only local files in `$XDG_
 
 - **Read verbs** (`dispatch-ctl ask …`): `log`, `grep`, `runs`, `run`, `status`, `health`, `worktrees`, `denials`, `usage` and `clamshell`. They return the dispatcher's log, the newest runs, the state of launchd and the worker, the health of the login and token, the worktrees of the repos Kiro works in, sandbox denials of a run, Kiro's credits per issue, and the state of Clamshell. Only fixed names and numbers are accepted, never a pattern from the request.
 - **Steering verbs** (`dispatch-ctl send …`): `pause` and `resume` (a paused dispatcher starts nothing, a running worker finishes), `run-now` (one cycle now), `stop-run` (end the running worker), `retry <issue>` (hand an issue back to Kiro) and `clean <worktree>` (remove a finished worktree the dispatcher made, only when it is clean and pushed). `clean` refuses anything else with the reason. `clamshell-arm` and `clamshell-disarm` arm or disarm [Clamshell](https://clamshell.dev/), which keeps the work Mac awake with the lid closed.
-- **Limits of the Clamshell verbs:** they work only while the work Mac is awake and at home, so they cannot wake a sleeping Mac. After `clamshell-disarm` with the lid closed the Mac may sleep, and then it cannot be re-armed remotely.
+- **Limits of the Clamshell verbs:** they work only while the work Mac is awake and online, so they cannot wake a sleeping Mac. After `clamshell-disarm` with the lid closed the Mac may sleep, and then it cannot be re-armed remotely.
 - **Other commands:** `dispatch-ctl last` shows the newest request's answer, or why there is none; `dispatch-ctl verbs` lists the verbs.
 
 Exit code 0 means answered, 1 refused or failed on the work Mac, 2 no answer yet, 64 bad usage. Steer only with the user's OK, as with the other steering tools.

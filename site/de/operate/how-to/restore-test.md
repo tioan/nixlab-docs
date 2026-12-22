@@ -59,4 +59,29 @@ Erster Lauf für sunni (Stalwart, #853), Snapshot aus dem ersten Backup: Build 1
 5. **Wohin die pocket-id-Datenbank gehört** (`data/` im Arbeitsverzeichnis), steht in keinem Backup; die Kopie behält nur ihren Dateinamen.
 6. **Ein Benutzer, den nur die VM hat, belegte eine Nummer aus der Zuordnung** (sunni, 2026-12-05): Die VM holt ihre Adresse per DHCP, ihr erster Boot legte deshalb `dhcpcd` an, den der Host nie hatte, auf UID 994 – die Nummer von node-exporter in der zurückgespielten Zuordnung. Der Lauf scheiterte mit „still numbered unlike sunni“. Seitdem werden auch Benutzer und Gruppen neu angelegt, die es nur in der VM gibt und die auf einer Nummer sitzen, die die Zuordnung einem anderen Namen gibt. Eine echte Neuinstallation spielt `/var/lib/nixos` vor der ersten Aktivierung zurück und kennt das nicht.
 
+## Der Nachweis hat ein Datum { #proof }
+
+Ein bestandenes `just restore-test <host>` schreibt `nixlab_restore_test_last_pass_timestamp_seconds{target="<host>"}` in das Textfile-Verzeichnis von ursalia (`hosts/ursalia/restore-test-metrics.nix`). Ein gescheiterter Lauf lässt den alten Wert stehen, das Datum ist also immer das des letzten Bestehens. `RestoreTestStale` (`hosts/grammi/alerting/backups.nix`, Unit-Test `tests/restore-test-alert-rules.nix`) feuert, wenn der Wert eines Targets älter als 90 Tage ist. Ein Target, das nie bestanden hat, hat keine Serie und löst keinen Alarm aus; diese Tabelle ist die Liste, die gepflegt werden muss:
+
+| Backup | Test | Stand |
+| --- | --- | --- |
+| grammi, zummi, sunni | `just restore-test <host>` | abgedeckt (2026-11-02, 2026-12-05) |
+| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, OpenInvento, Bambuddy) | VM-Restore, je Dienst: Datenbank öffnet, Zeilenzahlen gegen den Live-Host | offen, #1746 |
+| tummi `/data` | Stichproben-Restore | offen, #1746 |
+| aldrin (shortener, OpenCloud über btrbk) | Stichproben-Restore | offen, #1746 |
+| zorlock, BorgBase-Kopie | noch nicht geplant | offen, #1746 |
+| Home Assistant | manuelle Prüfung unten | offen, #1746 |
+
+Große Datenmengen werden stichprobenartig geprüft, nicht ganz zurückgespielt, und kein Admin-Schlüssel bleibt als Kopie auf einem Host (#1724).
+
+### Home Assistant, manuelle Prüfung { #home-assistant }
+
+Home Assistant OS legt täglich ein Backup an (Nabu Casa). Einmal pro Quartal:
+
+1. In Home Assistant unter Einstellungen, System, Backups das neueste Backup herunterladen. Datum und Größe notieren.
+2. Auf dem Admin-Rechner eine Wegwerf-Instanz starten (`podman run --rm -p 8123:8123 ghcr.io/home-assistant/home-assistant:stable`, ohne Volume der Live-Instanz) und das Backup im Einrichtungsbildschirm zurückspielen.
+3. Prüfen, dass der Restore durchlief, die Zahl der Entitäten unter Entwicklerwerkzeuge, Zustände nur wenige Prozent von der Live-Instanz abweicht und die Pocket-ID-Anmeldung sowie die Integrationen MQTT und Prometheus ihre Konfiguration laden.
+4. Container stoppen und löschen.
+5. Datum, Backup-Datum und Zahlen ins zuständige Issue schreiben. Diese Prüfung schreibt keine Metrik.
+
 Weiter mit: [Deployment & Betrieb](../explanation/deployment.md).

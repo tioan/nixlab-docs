@@ -110,4 +110,13 @@ gw-remote schickt Metriken und Logs an grammi wie jeder Host. Dazu kommen je Upl
 - **Erstes Deploy:** Die NetBird-Anmeldung im Container ist bewusst kein Boot-Job (`Type=exec`). aldrin bringt seine Seite der Container-Verbindung erst hoch, wenn der Container „gebootet“ meldet – eine wartende Anmeldung hatte das verklemmt.
 - **Adresse von uplink2 geändert:** RemoteUplinkDown feuert, die neue Adresse steht in OpenVPNs Log oder per `tcpdump` auf aldrin; dann `sources.uplink2` in `hosts/aldrin/gw-remote.nix` anpassen. Ob die zusätzlich erlaubte Einzeladresse noch gebraucht wird, wird Ende November 2026 anhand der Logs geprüft.
 
+## Ein zweites Gateway: gw-dect { #dect }
+
+Dasselbe Muster trägt die mobile DECT/SIP-Box (`fritz7412-dect`, eine FRITZ!Box 7412 mit openDECTcell, Issue #1762). Die Box hängt an einem beliebigen Netz und wählt einen schlichten WireGuard-Tunnel zu **gw-dect**, einem Container auf aldrin (`hosts/aldrin/gw-dect.nix`, `hosts/gw-dect/`, öffentlicher Name `dect.homelab.example`, udp/51830). gw-dect ist der Tunnel-Server und im Mesh der Routing-Peer für die Tunneladresse der Box (`terraform/netbird/dect.tf`).
+
+- **Wer darf rein:** nur das Admin-Gerät, und nur SSH und LuCI (TCP 22 und 443). Die Box erreicht nichts im Lab; der Container fragt ihren Node-Exporter durch den Tunnel ab, nimmt ihr Syslog an (UDP 5514) und schickt beides an grammi.
+- **Was den Tunnel verlässt:** nichts außer dem SIP-Ziel und dessen Medien-Ports. Beides bleibt leer, bis die offene Entscheidung fällt (Provider-Konto oder Telefonanlage zu Hause); der eine Ort dafür ist `sip` in `hosts/gw-dect/box.json`, den der Filter des Gateways und die Routen der Box gleichermaßen lesen.
+- **Auf der Box:** Das Rezept `openwrt/fritz7412-dect/` (von `apply.sh` angewendet, zugleich die Wiederherstellung nach einem Sysupgrade) legt den LAN-Port in eine Uplink-Zone mit Input REJECT und ohne DHCP-Server, bindet SSH (openssh-server statt dropbear), LuCI, den Exporter und SIP an die Tunneladresse und routet nur das Tunnelnetz und das SIP-Ziel durch den Tunnel. DNS und NTP bleiben beim lokalen Uplink: Die Box braucht beides, bevor der Tunnel steht.
+- **Überwachung:** `nixlab_dect_tunnel_*` aus `wg show` (Alarm **DectTunnelDown**) und aus der Zustandsdatei von openDECTcell `nixlab_dect_radio_up` und weitere (Alarm **DectRadioDown**).
+
 Weiter mit: [Web Application Firewall](waf.md).

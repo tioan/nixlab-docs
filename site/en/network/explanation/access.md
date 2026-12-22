@@ -1,6 +1,6 @@
 # Access
 
-Only 22/80/443 are open to the public. `modules/ssh.nix` allows root SSH only on the host's mesh address (including the admin jump above); every host has its own login keypair. Mesh means both ranges, `192.0.2.0/24` and `2001:db8:203:0::/64` ([dual stack](network.md#mesh-ipv6)).
+Only 22/80/443 are open to the public. `modules/ssh.nix` allows root SSH only on the host's mesh address; every host has its own login keypair. Mesh means both ranges, `192.0.2.0/24` and `2001:db8:203:0::/64` ([dual stack](network.md#mesh-ipv6)).
 
 ## Who reaches the servers { #to-servers }
 
@@ -82,6 +82,23 @@ Since then `modules/ssh.nix` sets `PerSourcePenaltyExemptList` on every NixOS ho
 - **A new or changed admin device:** `just netbird-apply`, then deploy. Until then the device is penalised like any other source, never locked out harder than before.
 - **OpenWrt devices** (gruffi, chummi, the APs, the switches): `openwrt/sshd-admin-exempt.sh` writes the same line into the sshd drop-ins from `openwrt/*/gen-files.sh`, with the mesh addresses from `admin-peers.json` plus gusto's LAN address from `inventory.json`. A device gets it with its next image build (gruffi also live since 2026-12-12). Over the mesh it only works on gruffi and chummi, which are NetBird peers themselves: the APs and switches see mesh traffic masqueraded by the routing peer (gruffi or ursalia), so there the exemption covers the LAN only. The routing peers' addresses stay out of the list on purpose, or everyone coming in over the mesh would be exempt.
 
+## sshd: user CA for the agent's certificates { #ssh-user-ca }
+
+`modules/ssh-user-ca.nix` (imported by `modules/ssh.nix`, [admin/nixlab#1962](https://github.com/admin/nixlab/issues/1962), spec [#1960](https://github.com/admin/nixlab/issues/1960)) lets the NixOS hosts trust the lab's SSH user CA. The option `lab.ssh.userCA.keyFiles` lists the CA public keys (a second line replaces a CA without a gap). **Empty, it changes nothing**; the real keys (`hosts/gusto/ssh/yubikey/lab-user-ca-s.pub` of the primary YubiKey and `lab-user-ca-r.pub` of the backup) are set for every NixOS host in `profiles/common.nix`, not in the module.
+
+With a CA set, sshd gets `TrustedUserCAKeys`, `ExposeAuthInfo` and `AuthorizedPrincipalsFile /etc/ssh/authorized_principals.d/%u`. Only two users have such a file, so a certificate works for nobody else:
+
+| Principal | Logs in as | Forced command |
+| --- | --- | --- |
+| `agent-read` | `agent` (unprivileged) | `lab-agent-read`: `version`, `failed`, `active <unit>`, `journal <unit>` (units from `lab.ssh.userCA.readJournalUnits`, an allowlist); plain words only |
+| `agent-root@<host>` | `root`, only on the mesh address | `lab-agent-root`: logs, then runs the command as `$SHELL -c` would, so `nix copy`, `nixos-rebuild --target-host` and `just try` work |
+
+Both wrappers write one JSON line per request to the journal (`journalctl -t lab-agent-read` / `-t lab-agent-root`): `{"v":1,"keyid":…,"serial":…,"command":…,"verdict":…}`; if the line cannot be written, nothing runs. sshd's own login line carries key ID and serial too. The per-host keys stay as they are. A principal names one host, so a root certificate for another host is refused. Test: `just test-vm ssh-user-ca` (software CA; expired, foreign-principal and other-host certificates are refused).
+
+**Validity limit:** sshd itself does not limit how long a certificate is valid, so both wrappers read the validity from the certificate and refuse (and log `refused-lifetime`) anything valid longer than `lab.ssh.userCA.maxValiditySeconds` (default 3600) or without an end. There is no revocation list; a certificate ends by expiry.
+
+**Dashboard:** `hosts/grammi/dashboards/agent-certificates.json` (Homelab / Agent SSH certificates, [admin/nixlab#1965](https://github.com/admin/nixlab/issues/1965)) reads the wrappers' JSON lines (journal tags `lab-agent-read` and `lab-agent-root`) and sshd's login lines from VictoriaLogs: certificate logins, root certificate logins, commands and refusals per host and key ID. No new shipper: the lines come with each host's journal. `tests/agent-certificates-dashboard.nix` runs the panels' queries against sample lines.
+
 ## Certificates: deSEC tokens and CAA { #acme-caa }
 
 Every host gets its certificates via DNS-01 with a deSEC token of its own (`terraform/desec-tokens`). Since 2026-11-15 each token may only write the `_acme-challenge` TXT records of its own host's names (`acme-names.json`, derived from `security.acme.certs` by `just desec-names`), nothing else; the VM tokens are also pinned to the host's public address (`lib/public-addresses.json`, from the hosts' `lab.publicAddress` by `just public-addresses`). No token can get a certificate for another host's name or a wildcard. The two tokens that cannot be pinned to an address (ursalia, zorlock on the home line) also expire after 365 days (`max_age`, nixlab#359): the alert DesecTokenExpiring warns 30 days ahead, `just desec-key <host>` renews, and `terraform/desec-tokens/acme-expiry.json` (written by `just desec-expiry`) carries the date to grammi.
@@ -92,7 +109,7 @@ Let's Encrypt looks for CAA at the name, follows a CNAME, and if it finds nothin
 
 | Record at | Covers | Allowed (account, method) |
 |---|---|---|
-| `netbird-proxy.homelab.example` | every name that CNAMEs to `netbird-proxy` (the NetBird reverse proxy's services: `dokumente`, `doku`, `fotos`, `mqtt`, `grist`, …) | NetBird proxy `3880222517` tls-alpn-01; ursalia `3915581512` dns-01 (`doku`, `dokumente`, `fotos` in the mesh); aldrin `3616075631` dns-01 (`doku`); Home Assistant's add-on `3887858217` dns-01 (`mqtt`) |
+| `netbird-proxy.homelab.example` | every name that CNAMEs to `netbird-proxy` (the NetBird reverse proxy's services: `paperless`, `doku`, `fotos`, `mqtt`, `grist`, …) | NetBird proxy `3880222517` tls-alpn-01; ursalia `3915581512` dns-01 (`doku`, `paperless`, `fotos` in the mesh); aldrin `3616075631` dns-01 (`doku`); Home Assistant's add-on `3887858217` dns-01 (`mqtt`) |
 | `grammi.homelab.example` | grammi, `mesh`, `*.proxy` | grammi `3632644011` dns-01 (no service uses a `<name>.proxy` name; one that does lists it in `proxy-names.json`, and the proxy's account follows) |
 | `aldrin.homelab.example` | aldrin, `cloud`, `s3.aldrin` | aldrin `3616075631` dns-01 |
 | `zummi.homelab.example` | zummi, `auth` | zummi `3599937201` dns-01 |
@@ -132,9 +149,11 @@ Then commit and deploy grammi each time. **Alerts** (`hosts/grammi/alerting/iden
 
 ## Paperless: from outside, share links (public) and the app (SSO)
 
-In the mesh `dokumente.homelab.example` resolves straight to ursalia through the NetBird zone (full app, Pocket ID login).
+In the mesh `paperless.homelab.example` resolves straight to ursalia through the NetBird zone (full app, Pocket ID login).
 
-**From outside** `dokumente` is a CNAME to the reverse proxy. Its service `dokumente` has three targets, both a listener on ursalia (port 8092, mesh only, HTTP through the tunnel), told apart by path (`access_action`, NetBird 0.81 and later):
+**Aliases:** `dokumente` (the name until December 2026) and `documents` only redirect to `paperless`, path and query kept, in the mesh and from outside, where they have no login of their own. Share links sent under the old name keep working. Apps and API clients need `paperless` itself: a redirect loses uploads and usually the token.
+
+**From outside** `paperless` is a CNAME to the reverse proxy. Its service `paperless` has three targets, both a listener on ursalia (port 8092, mesh only, HTTP through the tunnel), told apart by path (`access_action`, NetBird 0.81 and later):
 
 - **`/share/`, without any login**, for third parties with a share link: `share/<slug>` only (documents and bundles, both paperless' `SharedLinkView`), 404 otherwise. An expired or unknown link makes paperless redirect to its login page; the listener catches that redirect and answers with a short note.
 - **`/admin/`, blocked** (403): paperless' regular login is disabled, but the break-glass `admin` signs in at `/admin/login/`, which every SSO user could otherwise reach from outside. It stays available in the mesh.
@@ -148,7 +167,7 @@ In the mesh `dokumente.homelab.example` resolves straight to ursalia through the
 
 **How the listener recognises SSO:** by the header `X-NetBird-User`. The proxy deletes whatever the client sends under that name on every request – on the public path too – and sets it to the email address for SSO sessions only (`stampNetBirdIdentity` in NetBird, checked with 0.81.0; a spoofed header on the public path tested stripped with 0.82.0 – check again on NetBird updates). The header only picks the paths, it logs nobody in: paperless still asks for its own login. A mesh peer sending the header straight to port 8092 gets nothing it would not get on 443 anyway.
 
-**Why the same name:** paperless builds a share link from the origin of the UI. A link `https://dokumente.homelab.example/share/<slug>` therefore works for third parties without rewriting – whether created in the mesh or via SSO. Paperless has no setting for a separate share-link URL (upstream declined one, [paperless-ngx#14251](https://github.com/paperless-ngx/paperless-ngx/pull/14251)).
+**Why the same name:** paperless builds a share link from the origin of the UI. A link `https://paperless.homelab.example/share/<slug>` therefore works for third parties without rewriting – whether created in the mesh or via SSO. Paperless has no setting for a separate share-link URL (upstream declined one, [paperless-ngx#14251](https://github.com/paperless-ngx/paperless-ngx/pull/14251)).
 
 **Two filters:** the proxy lets only `/share/` through without a login (literal, case-sensitive prefix: `/share` without the slash and `/SHARE/` go to SSO; traversal is rejected). Behind it, ursalia's listener serves nothing but `share/<slug>` to a request without `X-NetBird-User`. Either one alone would keep the app closed.
 

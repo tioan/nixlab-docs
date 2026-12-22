@@ -11,7 +11,7 @@ Der Arbeits-Mac, auf dem `kiro-dispatch` läuft, öffnet keinen Port. Stattdesse
 3. Er prüft jedes Verb erneut, führt es aus und lädt die Antwort hoch.
 4. `dispatch-ctl` liest die Antwort aus den lokalen Dateien auf gusto.
 
-Wie das Gate funktioniert das nur, solange beide Macs zu Hause sind. Schläft der Arbeits-Mac oder ist er unterwegs, bleibt eine Anfrage unbeantwortet und verfällt nach 10 Minuten.
+Sind beide Macs zu Hause, geht die Verbindung direkt übers LAN. Sonst läuft sie über den NetBird-Reverse-Proxy auf grammi, genau wie beim [Agent-Gate](../hosts/reference/gusto.md). Schläft der Arbeits-Mac oder hat er kein Internet, bleibt eine Anfrage unbeantwortet und verfällt nach 10 Minuten.
 
 ## Lesen und steuern { #verbs }
 
@@ -19,7 +19,7 @@ Auf gusto nutzt Claude Code `dispatch-ctl`. Es berührt nur lokale Dateien in `$
 
 - **Lese-Verben** (`dispatch-ctl ask …`): `log`, `grep`, `runs`, `run`, `status`, `health`, `worktrees`, `denials`, `usage` und `clamshell`. Sie liefern das Log des Dispatchers, die neuesten Läufe, den Zustand von launchd und Worker, den Zustand von Login und Token, die Worktrees der Repos, in denen Kiro arbeitet, die Sandbox-Verweigerungen eines Laufs Kiros Credits pro Issue und den Zustand von Clamshell. Angenommen werden nur feste Namen und Zahlen, nie ein Muster aus der Anfrage.
 - **Steuer-Verben** (`dispatch-ctl send …`): `pause` und `resume` (ein pausierter Dispatcher startet nichts, ein laufender Worker wird fertig), `run-now` (jetzt ein Zyklus), `stop-run` (den laufenden Worker beenden), `retry <issue>` (ein Issue an Kiro zurückgeben) und `clean <worktree>` (einen fertigen Worktree entfernen, den der Dispatcher angelegt hat, nur wenn er sauber und gepusht ist). `clean` lehnt alles andere mit Begründung ab. `clamshell-arm` und `clamshell-disarm` schalten [Clamshell](https://clamshell.dev/) scharf oder ab, das den Arbeits-Mac bei geschlossenem Deckel wach hält.
-- **Grenzen der Clamshell-Verben:** Sie wirken nur, solange der Arbeits-Mac wach und zu Hause ist; einen schlafenden Mac können sie nicht wecken. Nach `clamshell-disarm` bei geschlossenem Deckel kann der Mac einschlafen und lässt sich dann nicht mehr aus der Ferne scharf schalten.
+- **Grenzen der Clamshell-Verben:** Sie wirken nur, solange der Arbeits-Mac wach und online ist; einen schlafenden Mac können sie nicht wecken. Nach `clamshell-disarm` bei geschlossenem Deckel kann der Mac einschlafen und lässt sich dann nicht mehr aus der Ferne scharf schalten.
 - **Weitere Befehle:** `dispatch-ctl last` zeigt die Antwort auf die neueste Anfrage oder warum es keine gibt; `dispatch-ctl verbs` listet die Verben.
 
 Exit-Code 0 heißt beantwortet, 1 abgelehnt oder auf dem Arbeits-Mac fehlgeschlagen, 2 noch keine Antwort, 64 falsche Benutzung. Gesteuert wird nur mit dem OK des Nutzers, wie bei den anderen Steuerwerkzeugen.

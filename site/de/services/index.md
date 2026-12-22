@@ -24,6 +24,8 @@ Dienste veröffentlichen und betreiben: Module, Container-Images, Mail.
     - [OpenTodo betreiben und aktualisieren](how-to/opentodo.md)
     - [OpenTodoFamily betreiben](how-to/opentodofamily.md)
     - [Mealie-Rezepte auf einer techo5-Show](how-to/mealie-techo5.md)
+    - [RSS mit Miniflux](how-to/miniflux-rss.md)
+    - [Texte mit dem eigenen LanguageTool-Server prüfen](how-to/languagetool.md)
 
 -   **Verstehen**: warum es so gebaut ist
 

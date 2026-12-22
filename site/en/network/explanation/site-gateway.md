@@ -110,4 +110,13 @@ gw-remote ships metrics and logs to grammi like every host. On top, per uplink, 
 - **First deploy:** the NetBird login in the container is deliberately no boot job (`Type=exec`). aldrin brings up its end of the container link only once the container reports it has booted - a waiting login had deadlocked that.
 - **uplink2's address changed:** RemoteUplinkDown fires, the new address is in OpenVPN's log or `tcpdump` on aldrin; then adjust `sources.uplink2` in `hosts/aldrin/gw-remote.nix`. Whether the extra single address is still needed gets checked against the logs at the end of November 2026.
 
+## A second gateway: gw-dect { #dect }
+
+The same pattern carries the mobile DECT/SIP box (`fritz7412-dect`, a FRITZ!Box 7412 with openDECTcell, issue #1762). The box is plugged into any network and dials a plain WireGuard tunnel to **gw-dect**, a container on aldrin (`hosts/aldrin/gw-dect.nix`, `hosts/gw-dect/`, public name `dect.homelab.example`, udp/51830). gw-dect is the tunnel's server and, in the mesh, the routing peer for the box's tunnel address (`terraform/netbird/dect.tf`).
+
+- **Who gets in:** only the admin device, and only SSH and LuCI (TCP 22 and 443). The box reaches nothing in the lab; the container scrapes its node exporter through the tunnel and receives its syslog (UDP 5514), and ships both to grammi.
+- **What leaves the tunnel:** nothing except the SIP target and its media ports. They are empty until the open decision (a provider account or a PBX at home) is made; the one place for them is `sip` in `hosts/gw-dect/box.json`, read by the gateway's filter and by the box's routes alike.
+- **On the box:** the recipe `openwrt/fritz7412-dect/` (applied by `apply.sh`, also the restore after a sysupgrade) puts the LAN port into an uplink zone with input REJECT and no DHCP server, binds SSH (openssh-server instead of dropbear), LuCI, the exporter and SIP to the tunnel address, and routes only the tunnel network and the SIP target through the tunnel. DNS and NTP stay on the local uplink: the box needs both before the tunnel exists.
+- **Monitoring:** `nixlab_dect_tunnel_*` from `wg show` (alert **DectTunnelDown**) and, from openDECTcell's state file, `nixlab_dect_radio_up` and friends (alert **DectRadioDown**).
+
 Next: [Web application firewall](waf.md).

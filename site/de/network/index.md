@@ -17,6 +17,7 @@ Das NetBird-Mesh, DNS, der Reverse Proxy und wer was erreichen darf.
     - [Öffentliche DNS-Records anlegen](how-to/dns-records.md)
     - [Zertifikat für eine Shelly-Steckerleiste](how-to/shelly-strip-certificate.md)
     - [Zertifikat für das LuCI eines OpenWrt-Geräts](how-to/luci-certificate.md)
+    - [30-Minuten-SSH-Zertifikate für den Agenten](how-to/lab-cert.md)
 
 -   **Verstehen**: warum es so gebaut ist
 

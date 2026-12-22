@@ -2,8 +2,30 @@
 # has its own keypair on purpose - so this module only defines *who may log in
 # from where*, never *with which key*.
 { config, lib, ... }:
+let
+  allowedUsers = [
+    "admin"
+    "root"
+  ]
+  ++ lib.optional (config.lab.ssh.userCA.keyFiles != [ ]) "agent"
+  ++ config.lab.ssh.extraUsers;
+in
 {
-  services.openssh = {
+  # User CA for the agent's short-lived certificates (off while its list is empty).
+  imports = [ ./ssh-user-ca.nix ];
+
+  options.lab.ssh.extraUsers = lib.mkOption {
+    type = lib.types.listOf lib.types.str;
+    default = [ ];
+    example = [ "agent-read" ];
+    description = ''
+      Accounts besides admin, root and the certificate user `agent` that log
+      in by ssh and so belong in sshd's AllowUsers (admin/nixlab#1727). A
+      service account with a `from=` or `restrict` key, not a person.
+    '';
+  };
+
+  config.services.openssh = {
     enable = true;
 
     # Only the declared keys (/etc/ssh/authorized_keys.d) count, never
@@ -55,26 +77,37 @@
     #   laddr=192.0.2.x / 2001:db8:203:0::… -> permitrootlogin without-password
     #   laddr=<public>, addr spoofed into 192.0.2.0/24 -> permitrootlogin no
     #
-    # Break-glass while the mesh is down (grammi gone, gusto off the mesh),
-    # kept on purpose (admin/nixlab#360, decision 2a): admin may forward TCP
-    # on the public address (aldrin, grammi, zummi have one), so
-    #   ssh -i ~/.ssh/pub/<host>.homelab.example.pub \
-    #     -J admin@<host>.homelab.example root@<host's own nb-mesh address>
-    # reaches this sshd from the host itself, on its mesh LocalAddress, and
-    # root gets in by key - no working mesh needed, only the address still on
-    # nb-mesh (not after a reboot during the outage; then the provider
-    # console with the root password, `just root-password-show <host>`).
-    # Rehearsed 2026-11-15 on aldrin, zummi and grammi. It also means admin's
-    # key is effectively root's from the internet; closing it (2b,
-    # AllowTcpForwarding no off the mesh) belongs to the SSH hardening.
+    # No TCP forwarding off the mesh (admin/nixlab#1727, decision 6a). Until
+    # then admin could forward on the public address (aldrin, grammi, zummi,
+    # sunni have one), so `ssh -J admin@<host> root@<host's own mesh address>`
+    # reached this sshd on its mesh LocalAddress and root got in by key:
+    # admin's key was effectively root's from the internet. That path (the
+    # break-glass of admin/nixlab#360, decision 2a) is closed. Break-glass
+    # while the mesh is down is now the provider console with the root
+    # password, `just root-password-show <host>`.
+    # Forwarding stays on for connections on the mesh LocalAddress: deploys,
+    # `nix copy` and the push units use it.
+    #
+    # AllowUsers lists every account that logs in by ssh: admin, root (still
+    # only on the mesh, see above), the certificate user `agent` when the
+    # user CA is on, and what a host adds in lab.ssh.extraUsers (service
+    # accounts with a `from=`/`restrict` key). Any other account is refused
+    # before its keys are read.
+    #
+    # Verified with `sshd -T -C ...`:
+    #   laddr=<public>          -> allowtcpforwarding no
+    #   laddr=192.0.2.x / 2001:db8:203:0::… -> allowtcpforwarding yes
     #
     # NOTE: this must stay in extraConfig, not settings - the NixOS module
     # appends extraConfig after the generated settings, which is where sshd
     # requires Match blocks to live. Deploys therefore go over the mesh; see
     # the host addresses in the justfile.
     extraConfig = ''
+      AllowUsers ${lib.concatStringsSep " " allowedUsers}
+      AllowTcpForwarding no
       Match LocalAddress ${lib.concatStringsSep "," config.lab.mesh.networks}
         PermitRootLogin prohibit-password
+        AllowTcpForwarding yes
     '';
   };
 }

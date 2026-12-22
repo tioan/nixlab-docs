@@ -55,11 +55,13 @@ nav = [
       "operate/how-to/try-branch.md",
       "operate/how-to/restore-test.md",
       "operate/how-to/testbed.md",
+      "operate/how-to/prose-checks.md",
     ] },
     { "Understand" = [
       "operate/explanation/deployment.md",
       "operate/explanation/monitoring.md",
       "operate/explanation/failure-modes.md",
+      "operate/explanation/recovery-order.md",
     ] },
     { "Look up" = [
       "operate/reference/recipes.md",
@@ -76,6 +78,7 @@ nav = [
       "network/how-to/dns-records.md",
       "network/how-to/shelly-strip-certificate.md",
       "network/how-to/luci-certificate.md",
+      "network/how-to/lab-cert.md",
     ] },
     { "Understand" = [
       "network/explanation/network.md",
@@ -120,6 +123,8 @@ nav = [
       "services/how-to/opentodo.md",
       "services/how-to/opentodofamily.md",
       "services/how-to/mealie-techo5.md",
+      "services/how-to/miniflux-rss.md",
+      "services/how-to/languagetool.md",
     ] },
     { "Look up" = [
       "services/reference/services.md",
@@ -148,7 +153,8 @@ nav = [
       "hosts/reference/inputs.md",
       "hosts/reference/gusto.md",
       "hosts/reference/gruffi.md",
-      "hosts/reference/rutx50.md",
+      "hosts/reference/netdebug.md",
+      "hosts/reference/cubbi.md",
     ] },
   ] },
   { "Project" = [

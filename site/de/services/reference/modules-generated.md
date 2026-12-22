@@ -687,6 +687,39 @@ them serve the same commit after a deploy or the nightly upgrade.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/docs-site.nix)
 
+## drain.nix
+
+Reusable module: drain mode (admin/nixlab#1904). Before a host is powered
+off for maintenance, `drain` makes it take no new work, and `drain idle`
+says when the work that was running has ended.
+
+State is /run/drain (first line the epoch second it was set, second line
+the reason): a file on tmpfs, so a reboot ends the drain by itself.
+
+What a drain holds back:
+
+- the services in `services.drain.units` (timer-started ones, mostly):
+  ConditionPathExists=!/run/drain makes systemd skip a start, without
+  counting a failure. A run that has begun finishes.
+- new Nix builds on this host, through a pre-build-hook that refuses with
+  "host is draining". A derivation already building finishes; the next
+  derivation of the same build is refused.
+  What it does not touch: maintenance mode (modules/maintenance-lab.nix), the
+  deploy hold (nixos-hold) and the push/pull dispatchers.
+
+`drain idle` is the check for "safe to power off": no process of the build
+users (group nixbld) and none of the held services active.
+
+**Optionen** (`services.drain`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: drain mode (`drain` command, /run/drain) |
+| `units` | Services (names without `.service`) that do not start while the host drains. A running one is not stopped, and `drain idle` waits for it. Services that always run cannot be held this way; leave them out. Backups are a matter of choice: one right before a shutdown may be wanted, so list them only where it is not. |
+| `nixBuilds` | Refuse new Nix builds on this host while it drains (pre-build-hook). |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/drain.nix)
+
 ## firewall.nix
 
 Shared firewall baseline for every homelab host.
@@ -2045,7 +2078,8 @@ sops file, entered with `just secrets <host>`.
 
 Reachable over the NetBird mesh only: smbd listens everywhere, the firewall
 admits 445 only on the trusted nb-mesh (openFirewall stays off, the LAN
-side has no 445), and "hosts allow" limits clients to the mesh.
+side has no 445), and "hosts allow" limits clients to the mesh. A host
+may admit single LAN clients (extraClients) and open 445 for them itself.
 
 **Optionen** (`services.sambaMesh`):
 
@@ -2053,6 +2087,9 @@ side has no 445), and "hosts allow" limits clients to the mesh.
 | --- | --- |
 | `enable` | Enable: Samba for the NetBird mesh |
 | `users` | Samba-only accounts whose SMB password is set from sops (smb_password_<user>) on every boot and switch. The system users themselves are declared by the host. |
+| `minProtocol` | "server min protocol". Samba reads "SMB3" as SMB3_11 (3.1.1), so a client that offers only 3.0.2 gets STATUS_NOT_SUPPORTED at NEGOTIATE; "SMB3_02" admits 3.0.2 and everything newer. |
+| `encrypt` | Global "server smb encrypt". "desired" still encrypts every client that can, and lets one that cannot in unencrypted (but signed, see "server signing"). A share cannot lower the global value, and the server refuses a non-encrypting client already at NEGOTIATE under "required". |
+| `extraClients` | Clients outside the mesh admitted in "hosts allow", such as a scanner that speaks IPv4 on the LAN only. The host opens port 445 for them in its own firewall; this option does not. |
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/samba-mesh.nix)
 
@@ -2086,6 +2123,36 @@ NixOS and nix-darwin alike: the activation hook differs, see `activation`.
 | `keyFile` | Where the host's post-quantum age identity lives; sops-nix gets it as sops.age.keyFile. The public recipient goes next to it, with ".pub" appended. |
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/sops-age-pq.nix)
+
+## ssh-user-ca.nix
+
+SSH user certificates for the agent (admin/nixlab#1962, spec #1960): the
+hosts trust the lab's user CA and accept two principals from it.
+
+```
+agent-read          -> user `agent`, forced command lab-agent-read: a fixed
+list of read-only questions, every one logged.
+agent-root@<host>   -> root, forced command lab-agent-root: logs one JSON
+line per command (key ID, serial, command line),
+then runs it as a normal ssh command would, so
+nix copy, nixos-rebuild --target-host and just try
+keep working. A principal names one host, so a root
+certificate for another host is refused here.
+```
+
+Off while `keyFiles` is empty: nothing in sshd changes then. The per-host
+keys (authorized_keys.d) are not touched either way; root still logs in
+only on the mesh address (modules/ssh.nix).
+
+**Optionen** (`lab.ssh.userCA`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `keyFiles` | Public keys of the lab's SSH user CA, one file each (a second CA line lets a CA be replaced without a gap). Empty: no certificate is accepted and sshd stays as it was. Rollout is a separate step (admin/nixlab#1960); wiring the real key belongs there. |
+| `maxValiditySeconds` | Longest certificate validity (end minus start) the wrappers accept; a certificate valid longer, or forever, is refused and the refusal logged. sshd has no such limit, so this is enforced after login, in both forced commands (admin/nixlab#1962, review point 3). The 30-minute certificates of the signing routine are well inside. |
+| `readJournalUnits` | Units whose journal the read principal may fetch (exact names, no patterns). Allowlist, as for the agent gate: add a unit only after checking that its log holds no secrets. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/ssh-user-ca.nix)
 
 ## ssh.nix
 

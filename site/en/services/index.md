@@ -24,6 +24,8 @@ Publishing and running services: modules, container images, mail.
     - [Run and update OpenTodo](how-to/opentodo.md)
     - [Run OpenTodoFamily](how-to/opentodofamily.md)
     - [Mealie recipes on a techo5 Show](how-to/mealie-techo5.md)
+    - [RSS with Miniflux](how-to/miniflux-rss.md)
+    - [Check text with the own LanguageTool server](how-to/languagetool.md)
 
 -   **Understand**: why it is built this way
 

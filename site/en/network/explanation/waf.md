@@ -54,10 +54,11 @@ All per name, under `services.crowdsecWaf.hosts."<name>"`:
 | NetBird API, gRPC, relay | never behind the WAF | authenticated machine traffic |
 | `s3.aldrin.homelab.example` (S3, `/nix-cache/`), `garage-ui`, `doku` | not behind the WAF | signed or binary bodies, or mesh only; bucket whitelist from #307 |
 | `cloud.homelab.example` (OpenCloud) | block; `no-server-side-scripts` off on `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 off for WebDAV methods, PUT, PATCH and DELETE, CRS 942290 off on `/graph/`; POST/PUT/PATCH bodies on `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` not inspected | the sync clients use ownCloud's paths and WebDAV; uploads with `proxy_request_buffering off` |
-| `mail.homelab.example` (Stalwart: OAuth login, JMAP) and `webmail.homelab.example` (Bulwark) | detect from the first deploy (with #911), then block; webmail: CRS 911100 off for PUT and DELETE under `/api/auth/` (Bulwark's session and token routes) and on `/api/plugin-secrets` (plugin credentials), POST bodies under `/api/plugin-proxy` not inspected (Paperless uploads, #1169); mail: `no-server-side-scripts` and `foreign-stack-probing` off on `/jmap/download/`; POST bodies under `/jmap` not inspected | downloads carry the attachment's file name in the path; uploads up to 50 MB and drafts with HTML, which the out-of-band CRS reads as XSS (#853, #695) |
+| `mail.homelab.example` (Stalwart: OAuth login, JMAP) and `webmail.homelab.example` (Bulwark) | detect from the first deploy (with #911), then block; webmail: CRS 911100 off for PUT and DELETE under `/api/auth/` (Bulwark's session and token routes) and on `/api/plugin-secrets` (plugin credentials), POST bodies under `/api/plugin-proxy` not inspected (Paperless uploads, #1169); mail: `no-server-side-scripts` and `foreign-stack-probing` off on `/jmap/download/`; POST bodies under `/jmap` not inspected; out-of-band CRS false positives off (#968): webmail 930120 under `/api/auth/` (refresh token cookie); mail 932115 on `POST /api/auth`, 930120 on `POST /auth/token`, 941370 under `/jmap/download/`, 911100 for the DAV methods under `/dav/` | downloads carry the attachment's file name in the path; uploads up to 50 MB and drafts with HTML, which the out-of-band CRS reads as XSS (#853, #695) |
 | `karakeep.homelab.example` (Karakeep's proxy listener) | block; CRS 911100 off for PUT, PATCH and DELETE under `/api/v1/` | the REST API (floccus, apps) uses them; six in one sync banned the home line (#544) |
-| `inv.homelab.example` (OpenInvento's proxy listener) | block; CRS 911100 off for PUT, PATCH and DELETE under `/api/` | the app edits and deletes through its REST API |
+| `openinvento.homelab.example` (OpenInvento's proxy listener) | block; CRS 911100 off for PUT, PATCH and DELETE under `/api/` | the app edits and deletes through its REST API |
 | `readeck.homelab.example` (Readeck's proxy listener) | block, CRS in band (see Hosts); CRS 911100 off for PATCH and DELETE | labels, highlights and removals use them; the method allowlist still applies (#571) |
+| `miniflux.homelab.example` (Miniflux's proxy listener) | block; CRS 911100 off for PUT and DELETE under `/v1/` | the REST API edits and removes feeds, entries and categories with them (#1556) |
 | `short.homelab.example`, `fotos.homelab.example`, `grafana.homelab.example` (public dashboard paths only) | block | public, no login, only scanners in the detect data |
 | ACME, MQTT 8883, Home Assistant app | nothing to do | DNS-01 / tls-alpn, plain TCP, and HA goes through the NetBird proxy, not through these front doors |
 
@@ -114,9 +115,10 @@ Alerts (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (no answer for 5 
 | --- | --- | --- |
 | zummi | `auth.homelab.example` | block (since 2026-11-08) |
 | aldrin | `short.homelab.example`, `fotos.homelab.example` | block (#4) |
-| ursalia | `inv.homelab.example` (OpenInvento's proxy listener, before its public lost-and-found paths) | block (#503); exception under `/api/` above |
+| ursalia | `openinvento.homelab.example` (OpenInvento's proxy listener, before its public lost-and-found paths) | block (#503); exception under `/api/` above |
 | ursalia | `karakeep.homelab.example` (proxy listener) | block (the host's default); exception under `/api/v1/` above |
 | ursalia | `readeck.homelab.example` (proxy listener) | block, with a method allowlist (GET, HEAD, POST, PATCH, DELETE, OPTIONS); CRS in band in `detect` since the deploy of #571 (a match is alerted, not refused; `block` follows after a day or two without false alarms; option `crsInBand`, own CRS-only matches feed no ban) |
+| ursalia | `miniflux.homelab.example` (proxy listener) | block, with a method allowlist (GET, HEAD, POST, PUT, DELETE, OPTIONS); exception under `/v1/` above |
 | aldrin | `cloud.homelab.example` | block (since 2026-11-30, #4) |
 | grammi | `grafana.homelab.example` (public dashboard paths only) | block (#4) |
 | grammi | `mesh.homelab.example` (dashboard, `/oauth2/`) | block (since 2026-12-03) |

@@ -5,7 +5,7 @@ Services behind SSO and mesh-only services are named after the product (`mealie`
 | Reachability | For | Examples |
 | --- | --- | --- |
 | Mesh only | admin UIs, services for your own devices | `garage-ui`, `ollama` |
-| Public behind the reverse proxy with SSO | web apps that should work on the road without the NetBird app | `mealie`, `grist`, `grafana`, `dokumente` |
+| Public behind the reverse proxy with SSO | web apps that should work on the road without the NetBird app | `mealie`, `grist`, `grafana`, `paperless` |
 | Directly public | services with their own login, for machines or everyone | `auth`, `s3.aldrin` |
 
 ## Mesh only
@@ -25,7 +25,7 @@ For services on grammi:
 3. `just dns-gen`, `just dns-push`: the CNAME `<name>` → `netbird-proxy.homelab.example` is generated from the same file (`hosts/grammi/netbird-proxy.nix`) – push it a few minutes before the apply, otherwise the resolver caches NXDOMAIN.
 4. Deploy grammi first, then `just netbird-apply`. At the end it runs `just netbird-proxy-certs`: it requests every new name once from outside so the proxy fetches its certificate, then restarts `netbird-proxy` once – otherwise the dashboard hangs at "Issuing certificate…" (NetBird discussion #7118).
 
-Services on other hosts get a resource of their own in `terraform/netbird/reverse-proxy.tf` with the host as peer target (examples: `dokumente` on ursalia – SSO for the app, share links under `/share/` without login –, `doku` on aldrin). Its name goes into `terraform/netbird/proxy-names.json` (resource name → name), the resource takes it from there (`domain = local.proxy_names.services.<resource>`) and gets added to the `check` block at the end of the file. Here too: `just dns-gen` and `just dns-push` first, `just netbird-apply` takes care of the certificates.
+Services on other hosts get a resource of their own in `terraform/netbird/reverse-proxy.tf` with the host as peer target (examples: `paperless` on ursalia – SSO for the app, share links under `/share/` without login –, `doku` on aldrin). Its name goes into `terraform/netbird/proxy-names.json` (resource name → name), the resource takes it from there (`domain = local.proxy_names.services.<resource>`) and gets added to the `check` block at the end of the file. Here too: `just dns-gen` and `just dns-push` first, `just netbird-apply` takes care of the certificates.
 
 **One name, several paths** (public and SSO side by side, or a path blocked): list the service in `local.path_services` in `reverse-proxy.tf` – path, `access_action` (`inherit` = SSO, `bypass` = no login, `block` = 403), options – and take its targets from `local.path_targets`. The helper builds one target per path, switches them all to the maintenance page together and checks the rules at plan time: bypass/block paths end in `/`, the catch-all `/` is `inherit`, a target with a secret header stays `inherit`. Then add the paths to `just netbird-proxy-smoke` (public-side check with `curl --resolve`) and run it after the apply, in maintenance mode too.
 

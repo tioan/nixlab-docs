@@ -46,7 +46,7 @@ Beide Plugins sind privilegiert (`crypto:full`; PGP zusätzlich `email:raw-send`
 
 ## Paperless
 
-Das Plugin spricht den Mesh-Namen `dokumente.*` von ursalia über Bulwarks serverseitigen Proxy an.
+Das Plugin spricht den Mesh-Namen `paperless.*` von ursalia über Bulwarks serverseitigen Proxy an.
 
 - Der Proxy lehnt private Adressen ab; die Origin ist per Name erlaubt (`PLUGIN_PROXY_PRIVATE_ORIGINS`, aus `lib/host-roles.json`). Der Weg sunni nach ursalia ist durch die Policy `servers-to-servers` (TCP 443) gedeckt.
 - ursalia puffert Uploads auf `= /api/documents/post_document/` (`proxy_request_buffering on`): Der Proxy streamt chunked, und Django läse das als leer („No file was submitted“).

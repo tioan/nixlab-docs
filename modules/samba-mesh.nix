@@ -12,7 +12,8 @@
 #
 # Reachable over the NetBird mesh only: smbd listens everywhere, the firewall
 # admits 445 only on the trusted nb-mesh (openFirewall stays off, the LAN
-# side has no 445), and "hosts allow" limits clients to the mesh.
+# side has no 445), and "hosts allow" limits clients to the mesh. A host
+# may admit single LAN clients (extraClients) and open 445 for them itself.
 { config, lib, ... }:
 let
   cfg = config.services.sambaMesh;
@@ -27,6 +28,42 @@ in
         Samba-only accounts whose SMB password is set from sops
         (smb_password_<user>) on every boot and switch. The system users
         themselves are declared by the host.
+      '';
+    };
+    minProtocol = lib.mkOption {
+      type = lib.types.enum [
+        "SMB3"
+        "SMB3_02"
+      ];
+      default = "SMB3";
+      description = ''
+        "server min protocol". Samba reads "SMB3" as SMB3_11 (3.1.1), so a
+        client that offers only 3.0.2 gets STATUS_NOT_SUPPORTED at NEGOTIATE;
+        "SMB3_02" admits 3.0.2 and everything newer.
+      '';
+    };
+    encrypt = lib.mkOption {
+      type = lib.types.enum [
+        "required"
+        "desired"
+      ];
+      default = "required";
+      description = ''
+        Global "server smb encrypt". "desired" still encrypts every client
+        that can, and lets one that cannot in unencrypted (but signed, see
+        "server signing"). A share cannot lower the global value, and the
+        server refuses a non-encrypting client already at NEGOTIATE under
+        "required".
+      '';
+    };
+    extraClients = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [ ];
+      example = [ "192.0.2.20" ];
+      description = ''
+        Clients outside the mesh admitted in "hosts allow", such as a
+        scanner that speaks IPv4 on the LAN only. The host opens port 445
+        for them in its own firewall; this option does not.
       '';
     };
   };
@@ -50,18 +87,21 @@ in
             "::1"
           ]
           ++ config.lab.mesh.networks
+          ++ cfg.extraClients
         );
         "hosts deny" = "ALL";
         "disable netbios" = "yes";
         "smb ports" = "445";
-        # The iX1600 speaks SMB up to 3.0.2/3.1.1; macOS anyway.
-        "server min protocol" = "SMB3";
-        # Required, not desired (admin/nixlab#313): every client so far speaks
-        # SMB 3.1.1 with AES-GCM (smbstatus -b, 2026-11-15). The iX1600 is not
-        # connected yet (hosts/ursalia/samba.nix); if it cannot encrypt, the
-        # global value has to go back to desired, with required on every
-        # share but the scanner's (a share cannot lower the global value).
-        "server smb encrypt" = "required";
+        # Samba's "SMB3" means its newest variant, SMB3_11; a host with an
+        # older SMB3 client lowers it (see the option).
+        "server min protocol" = cfg.minProtocol;
+        # Required by default (admin/nixlab#313): every mesh client speaks
+        # SMB 3.1.1 with AES-GCM (smbstatus -b, 2026-11-15). A host with a
+        # client that cannot encrypt sets encrypt = "desired" (see the option).
+        "server smb encrypt" = cfg.encrypt;
+        # Signing is negotiated per connection; mandatory keeps a client that
+        # does not encrypt (desired) from going unprotected against tampering.
+        "server signing" = "mandatory";
         "ntlm auth" = "ntlmv2-only";
         "map to guest" = "never";
         "restrict anonymous" = "2";

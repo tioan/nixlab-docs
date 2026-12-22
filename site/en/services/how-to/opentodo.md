@@ -18,6 +18,8 @@ OpenTodo is a local-first task manager: one Go binary with the web app embedded 
 
 The unit listens on `127.0.0.1:7610` only. The NetBird reverse proxy reaches it through Traefik's `apps` entrypoint and enforces SSO for the groups `homelab` and `homelab_admins` ([publish a service](new-service.md#public-behind-the-reverse-proxy)). The data directory is `/var/lib/private/opentodo` (`DynamicUser`, `StateDirectory`, mode 0700).
 
+**Short name:** `todo.homelab.example` answers every request with a permanent redirect (301 for GET, 308 for other methods) to the same path and query on `https://opentodo.homelab.example`, like `rezepte` for `mealie` (entry `todo` with `redirectTo` in `hosts/grammi/proxy-services.json`, admin/nixlab#1869). `opentodo.homelab.example` stays the canonical name: `OPENTODO_BASE_URL`, the Pocket ID client and the `opentodo-api` entrypoint do not change. Check on grammi: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Host: todo.homelab.example' 'http://127.0.0.1:8090/x?y=1'` prints `301 https://opentodo.homelab.example/x?y=1`. Use a GET: a HEAD request (`curl -I`) gets a 308.
+
 ## Settings and why
 
 | Setting | Value | Reason |
@@ -49,6 +51,25 @@ OpenTodo signs people in with Pocket ID, behind the proxy's SSO (admin/nixlab#16
 - **Break-glass:** the owner keeps the password form at `/?owner=1`. If Pocket ID is down, set `OPENTODO_OIDC_SSO_ONLY = "false"` in `hosts/grammi/opentodo.nix` and deploy: the environment wins over the stored switch.
 - **Lost owner password:** `just opentodo-owner-reset-link` runs `opentodo reset-owner-password` on grammi (as the unit's user, in its mount namespace) and stores the single-use link, valid 24 hours, in the 1Password item "OpenTodo owner reset link", never on screen. Open it, set the password, keep it as a Login item, delete the link item.
 - **Rotating the secret:** `tofu apply -replace=pocketid_client.opentodo` in `terraform/pocket-id`, then `just opentodo-oidc-secret`, commit, deploy grammi.
+
+## Test of the sign-in { #testbed }
+
+`tests/testbed/opentodo.nix` tests the sign-in against Pocket ID and Keycloak, behind nginx and Traefik, in Chromium, Firefox and WebKit ([test bed](../../operate/how-to/testbed.md), admin/nixlab#1653). It uses `modules/opentodo.nix` as it is, at the version `pkgs/opentodo.nix` pins (1.21.1).
+
+```bash
+just testbed opentodo
+```
+
+What it shows about the settings:
+
+- **Needed for OIDC:** `OPENTODO_BASE_URL` on https (the redirect URI is `<base URL>/api/v1/auth/oidc/callback`), `OPENTODO_OIDC_ISSUER`, `_CLIENT_ID` and `_CLIENT_SECRET`. The server fetches the issuer's discovery document itself, without a proxy, and trusts the system CA store.
+- **New accounts:** a first sign-in makes a member account only with "Allow new accounts via SSO" (panel) or `OPENTODO_ALLOW_SIGNUP=true`. The test uses the variable, because the panel switch lives in the database; grammi uses the switch.
+- **Groups:** OpenTodo has no group mapping and no group restriction. Someone without a group (carol) is kept out only by the provider: Pocket ID refuses her through the client's allowed groups, as on grammi; Keycloak, as the test bed sets it up, does not check the client's groups, and carol gets a member account. bob of the viewers group gets the same member account as alice.
+- **Unverified email** (dave): refused with `oidc_email_unverified`.
+- **SSO only on:** password sign-in and password registration are refused with 403 `sso_required`; the owner keeps the password, OIDC works as before. **Off:** a local account signs up and signs in with its password next to OIDC. With open sign-up and outgoing mail, the registration answers 202 `verificationRequired` and mails a link `<base URL>/verify/<token>`; `POST /api/v1/auth/verify/<token>` creates the account.
+- **Sign-out** ends the OpenTodo session only. The provider session ends too only with the panel switch "Sign out of … too", for both Pocket ID and Keycloak.
+- **Mail:** a password reset arrives through `OPENTODO_SMTP_HOST` and `_FROM`.
+- **Rate limits:** Pocket ID answers the one-time code exchange with 429 after about eight sign-ins in a row from one address, and OpenTodo answers `/api/v1/auth/oidc/start` with 429 `rate_limited` after about twelve quick ones. The script pauses 12 seconds before each sign-in. A run of all four combinations takes about 15 minutes.
 
 ## Outgoing mail
 

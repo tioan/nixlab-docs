@@ -16,10 +16,10 @@ Push to the origin remote (GitHub, admin/nixlab)
 
 Merge a PR branch (as pushed to origin) into main with a signed merge
 commit and push. GitHub sees the PR's commits on main and marks it
-merged; the branch itself is left alone. The lint checks and the public
-docs check run on the merge result first and a red one stops before the
-push: nothing else runs them before the nightly prebuild (whose gate then
-holds back flake.lock) or `just docs`.
+merged; the branch itself is left alone. The lint checks, the public
+docs check and the cheap eval checks run on the merge result first and a
+red one stops before the push: nothing else runs them before the nightly
+prebuild (whose gate then holds back flake.lock) or `just docs`.
 
 ## `just seal`
 
@@ -82,6 +82,14 @@ E.g. when the attempt is abandoned. Does not switch anything back - run
 `just deploy <host>` (or `just deploy-push cuckoosegg` from main) for that.
 Drop a host's `just try` hold without merging
 
+## `just drained host`
+
+Exit 0 only when the host drains and nothing it holds back still runs.
+
+## `just undrain host`
+
+(ohne Kommentar)
+
 ## `just holds`
 
 Every `just try` hold on every NixOS host. The pulled hosts directly over
@@ -98,11 +106,6 @@ docs/install-cuckoosegg.md. The image stays only in ursalia's store
 (unrooted, the nightly GC takes it). Copied in two hops through a temp
 file here rather than `scp -3`: the Proxmox host may ask for a password,
 and scp -3 cannot prompt for one (seen with vogon2, 2026-10-18).
-
-## `just maintenance-list`
-
-Every active maintenance flag on every host with maintenance mode
-(maintenance_hosts, from lib/host-roles.json).
 
 ## `just gc host`
 
@@ -347,6 +350,12 @@ build something other than this checkout, so the deploy is skipped with a
 note. A host that fails does not stop the others; the recipe fails at the
 end and names it. NIXLAB_DOCS_NO_DEPLOY=1 skips the deploy.
 
+## `just prose *files`
+
+Advisory grammar and spelling hints (ltex-cli-plus, offline) for the docs
+pages changed against origin/main, or for the files given. Never fails
+because of findings; the blocking part is the prose-style check (Vale).
+
 ## `just docs-serve`
 
 Preview the private docs site - what doku.homelab.example serves (real values,
@@ -383,6 +392,17 @@ tested against.
 ```
 just testbed selftest                               all eight
 just testbed selftest keycloak-traefik-postgresql   one
+```
+
+## `just test-netdebug *names`
+
+The VM tests of the network test box (#1861, tests/netdebug/), under
+legacyPackages.x86_64-linux.netdebug-tests and not among the checks until
+the module passes them; built on ursalia, all of them or the ones named.
+
+```
+just test-netdebug              all seven
+just test-netdebug selftest     the test bed against itself
 ```
 
 ## `just forward-probe host`
@@ -460,13 +480,16 @@ after adding a host, run this, then the plans of those modules.
 
 ## `just desec-expiry`
 
-Write when the ACME tokens with a lifetime expire (the unpinned ones,
-admin/nixlab#359) to terraform/desec-tokens/acme-expiry.json as Unix
-seconds per host. grammi exports it as nixlab_desec_token_expiry_seconds
-(hosts/grammi/desec-token-expiry.nix), the alert DesecTokenExpiring warns
-30 days ahead. Runs after every desec-apply and desec-key for homelab;
-commit the file and deploy grammi when it changed. Via a temp file, so a
-failed `tofu output` leaves the old JSON in place.
+Write when the deSEC tokens with a lifetime expire: the ACME tokens that
+cannot be pinned (admin/nixlab#359) to terraform/desec-tokens/acme-expiry.json
+as Unix seconds per host, and DNSControl's token of each account plus
+gruffi's dyndns token (admin/nixlab#1613) to terraform/desec-tokens/
+token-expiry.json as account -> token -> Unix seconds. grammi exports both
+as nixlab_desec_token_expiry_seconds (hosts/grammi/desec-token-expiry.nix),
+the alert DesecTokenExpiring warns 30 days ahead. Reads the states of both
+accounts. Runs after every desec-apply, desec-key, desec-dnscontrol-key and
+desec-ddns-key; commit the files and deploy grammi when they changed. Via
+temp files, so a failed `tofu output` leaves the old JSON in place.
 
 ## `just desec-key host`
 
@@ -589,7 +612,23 @@ change and no destroy. Refuses once the state holds anything.
 Store a Pocket ID API key (Pocket ID admin UI -> Settings -> API Keys) in
 terraform/secrets.yaml, for terraform/pocket-id and terraform/netbird.
 Pocket ID keys expire: create a new one before the old one's date and run
-this again.
+this again. Then it writes the key's expiry to
+terraform/pocket-id/api-key-expiry.json (pocketid-api-key-expiry); commit
+both files and deploy grammi.
+
+## `just pocketid-api-key-expiry`
+
+Read when the stored Pocket ID API key expires (GET /api/api-keys with the
+key itself, so only from an admin device, hosts/zummi/pocket-id-nginx.nix)
+and write it to terraform/pocket-id/api-key-expiry.json as Unix seconds,
+no secret: {"schema": 1, "keys": {"tofu": <seconds>}}. grammi exports it as
+nixlab_pocketid_api_key_expiry_timestamp_seconds
+(hosts/grammi/pocketid-api-key-expiry.nix); the alert PocketIdApiKeyExpiring
+warns 30 days ahead. The list holds the keys of the key's own user and the
+API does not say which one is the caller, so the earliest expiry counts:
+delete old keys in the admin UI. The key goes to curl through its config on
+stdin, never on a command line. Via a temp file, so a failed call leaves
+the old JSON in place.
 
 ## `just pocketid-api-key-move`
 
@@ -1004,7 +1043,9 @@ hosts/<host>/root-password.yaml        yescrypt hash, host + admin -
 what the host reads
 hosts/<host>/root-password-plain.yaml  the password, workstation +
 admin - for `just
-root-password-show <host>`
+root-password-show <host>`,
+`root-password-copy` and
+`root-password-type`
 ```
 
 The password goes from /dev/urandom through pipes into mkpasswd and sops
@@ -1018,6 +1059,13 @@ Needs the workstation key (SOPS_AGE_KEY_CMD, hosts/gusto/home.nix). Run
 it yourself in Ghostty - not as a `!` command in the Claude app, whose
 output goes into the conversation. The password is meant for a console,
 not for a log or a chat.
+
+## `just root-password-copy host`
+
+The same password onto the Mac's clipboard, never printed. For consoles
+that take a paste; the provider console of zummi (IONOS) takes single keys
+only, so use `just root-password-type <host>` there. Read into a variable
+first: a failed decrypt leaves the clipboard as it was.
 
 ## `just nanokvm-mcp-key`
 
@@ -1344,6 +1392,31 @@ Readeck's OIDC client secret (terraform/pocket-id/readeck.tf) from Tofu
 state into hosts/ursalia/readeck-oidc.yaml. Until that file exists, Readeck
 runs with OIDC off (hosts/ursalia/readeck.nix).
 
+## `just miniflux-secrets`
+
+Miniflux's break-glass admin password on ursalia (hosts/ursalia/miniflux.nix).
+Once; copy it into 1Password afterwards (`sops decrypt --extract
+'["miniflux_admin_password"]' hosts/ursalia/miniflux.yaml`). Miniflux only
+creates the admin while it does not exist, so a later change of this value
+does not change the password: use the web UI or `miniflux -reset-password`.
+
+## `just miniflux-oidc-secret`
+
+Miniflux's OIDC client secret (terraform/pocket-id/miniflux.tf) from Tofu
+state into hosts/ursalia/miniflux-oidc.yaml. Until that file exists,
+Miniflux runs with OIDC off (hosts/ursalia/miniflux.nix).
+
+## `just miniflux-ai-key`
+
+API key for miniflux-ai (hosts/ursalia/miniflux-ai.nix): made in Miniflux
+under Settings > API Keys, read silently here. Commit, then deploy ursalia.
+
+## `just miniflux-karakeep-key`
+
+Karakeep API key for ReactFlux's "Save to Karakeep" button (hosts/ursalia/
+miniflux.nix): made in Karakeep under Settings > API Keys with the scope
+bookmarks:readwrite, read silently here. Commit, then deploy ursalia.
+
 ## `just opentodo-oidc-secret`
 
 OpenTodo's OIDC client secret (terraform/pocket-id/opentodo.tf) from Tofu
@@ -1510,6 +1583,18 @@ from sunni itself and only for the sort's JMAP calls (APP_PASSWORD in
 pkgs/mail-resort/mail_resort.py). An account's older sort password goes
 once the new one exists. If one account fails, nothing is written.
 
+## `just mail-upstream-passwords`
+
+App passwords for sunni's upstream mail digest (hosts/sunni/mail-upstream.nix,
+#1597): one per personal account (receiving, not ops@), created by the
+account itself over JMAP with its main password (1Password item of the
+address, tag "stalwart"), as for the mail sort above. Stalwart returns each
+secret once; it goes through the pipe into hosts/sunni/mail-upstream.yaml
+and is never printed. The passwords work only from sunni itself and only
+for reading (Mailbox/get, Email/query, Email/get: APP_PASSWORD in
+scripts/mail-upstream/mail_upstream.py). An account's older digest password
+goes once the new one exists. If one account fails, nothing is written.
+
 ## `just mail-resort-revoke`
 
 Removes the sort's app passwords from every receiving account (#1132,
@@ -1526,6 +1611,19 @@ just mail-resort dryrun          plan, changes nothing
 just mail-resort apply-<n>       moves, if the plan has exactly n moves
 just mail-resort revert-<log>    puts the moves of a log back
 ```
+
+## `just dect-keys`
+
+WireGuard keys for the mobile DECT box and its gateway (hosts/gw-dect/,
+openwrt/fritz7412-dect/, issue #1762): one key pair per side and a
+pre-shared key, plus a root password for the box (LuCI). The gateway's
+private and pre-shared key go into hosts/gw-dect/secrets.yaml (aldrin
+mounts them into the container), the box's into
+openwrt/fritz7412-dect/secrets.yaml (workstation only, apply.sh fills them
+into the script); the public keys go into hosts/gw-dect/box.json. Nothing
+is on disk in plaintext outside a 0700 temporary directory. Refuses to
+overwrite; delete both files to start over (the box then needs a new run of
+apply.sh).
 
 ## `just dns-gen`
 

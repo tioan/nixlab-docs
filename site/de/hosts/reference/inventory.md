@@ -8,7 +8,7 @@ Was heute drinsteht, zeigt die [Lagekarte](../../network/reference/lab-map.md): 
 | --- | --- |
 | `inventory.json` | Die Daten. JSON, damit Nix (`builtins.fromJSON`) und OpenTofu (`jsondecode`) sie beide ohne Umweg lesen. |
 | [`lib/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/inventory.nix) aus [nixos-homelab-inventory](https://github.com/tioan/nixos-homelab-inventory) | Format (`spec`), Validierung, abgeleitete Sicht, Generator für das JSON-Schema (`mkInventory`, der Flake-Input `homelab-inventory`). |
-| `lib/inventory-lab.nix` | Der Lab-Teil: Mesh-Domain, die OpenWrt-Hosts, die Felder `dnsGroup`, `web` und `mute`, die gruffi-Uplink-Regel und die Web-Regeln. Damit stellt `flake.nix` `lib.inventory` bereit. |
+| `lib/inventory-lab.nix` | Der Lab-Teil: Mesh-Domain, die OpenWrt-Hosts, die Felder `dnsGroup` und `web`, die gruffi-Uplink-Regel und die Web-Regeln. Damit stellt `flake.nix` `lib.inventory` bereit. |
 | `inventory.schema.json` | JSON-Schema für den Editor (Vervollständigung, Hover-Hilfe, Fehler direkt im Text). Generiert, nie von Hand ändern. |
 | [`tests/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/tests/inventory.nix) des Inputs, `tests/inventory-lab.nix` | Tests für die Validierung: ein vollständiges Beispielinventar und ein Fall je Regel; die Lab-Felder und -Regeln auf derselben Grundlage. |
 | [`lib/software.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/software.nix) des Inputs | Was die Dienste betreiben, gelesen aus den Host-Konfigurationen (`lib.software`, `just services`). |
@@ -76,8 +76,6 @@ Alle Felder mit Typ, Standardwert und Bedeutung: [Inventar-Schema → hosts](inv
 
 **Weboberfläche.** `web` hält fest, wie die eigene Weboberfläche eines nicht verwalteten Geräts zur Web-Baseline der NixOS-Hosts steht (`modules/web-baseline.nix`): `redirect` – Port 80 leitet nur auf https um und wird von ursalia geprüft wie der Port 80 der eigenen Hosts (`modules/public-probes-targets.nix`, außer bei `availability: intermittent`); `plain` – Seiten über reines HTTP, eine akzeptierte Lücke mit Begründung in `gap`; `none` – keine Weboberfläche. Ohne `web`-Eintrag zählt ein Gerät als `none`. In `gap` steht auch, was einem umleitenden Gerät noch fehlt, etwa Header oder ein vertrauenswürdiges Zertifikat.
 
-**Stummschaltung.** `mute` mit `until` (ein Datum) und `reason` (Pflicht, mit dem Issue) schaltet die Alarme eines Hosts bis einschließlich dieses Tages stumm: grammi exportiert `nixlab_host_mute_until_timestamp{host,reason}` (00:00 UTC am Folgetag), und jede Metrik-Alarmregel lässt die Serien des Hosts weg, solange der Zeitpunkt in der Zukunft liegt. Die Alarme gehen auf „resolved“, ihre Issues schließen sich; nach `until` kommen sie ohne Deploy von selbst zurück, und `HostMuteExpired` erinnert daran, den Eintrag zu entfernen. Beispiel: `"mute": { "until": "2026-12-21", "reason": "unreachable since 2026-12-06, physical check pending (#942)" }`. Was nie stumm wird, steht unter [Monitoring](../../operate/explanation/monitoring.md#alerting).
-
 Ob ein Host virtuell ist, folgt aus `kind` (`vm`, `container`) – nicht aus `runsOn`. Eine gemietete VM ist eine `vm` ohne `runsOn`: Der Hypervisor des Anbieters steht nicht im Inventar.
 
 #### Betriebssystem { #os-family }
@@ -101,7 +99,7 @@ Außerhalb des Flakes bleibt das Feld weg, solange es nicht bekannt ist: Der Hos
 
 ### networks
 
-Ein Layer-2-Netz mit seinem IPv4-Präfix: das Heimnetz, ein VLAN im Hackerspace.
+Ein Layer-2-Netz mit seinem IPv4-Präfix: das Heimnetz, ein VLAN im Hackspace.
 
 Alle Felder mit Typ, Standardwert und Bedeutung: [Inventar-Schema → networks](inventory-schema.md#networks).
 
@@ -115,7 +113,7 @@ Alle Felder mit Typ, Standard und Bedeutung: [Inventar-Schema → overlays](inve
 
 ### providers
 
-Eine Firma oder ein Verein, von dem das Lab abhängt: Provider, Hoster, ein von außen eingekaufter Dienst, der Hackerspace.
+Eine Firma oder ein Verein, von dem das Lab abhängt: Provider, Hoster, ein von außen eingekaufter Dienst, der Hackspace.
 
 Alle Felder mit Typ, Standardwert und Bedeutung: [Inventar-Schema → providers](inventory-schema.md#providers).
 

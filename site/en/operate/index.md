@@ -28,6 +28,7 @@ How changes reach the hosts, how the lab watches itself and what to do when some
     - [Deployment & operations](explanation/deployment.md)
     - [Monitoring](explanation/monitoring.md)
     - [Failure modes](explanation/failure-modes.md)
+    - [Recovery order](explanation/recovery-order.md)
 
 -   **Look up**: facts to look up
 

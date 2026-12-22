@@ -27,7 +27,7 @@ Jeder HTTP-Weg zu einem Dienst endet an nginx oder Traefik auf dem Host, auf dem
 <path class="nx-line" d="M356 135 H368"/><path class="nx-line" d="M362 131 L368 135 L362 139"/>
 <a data-target="nginx" tabindex="0" role="link" class="nx-teal"><rect x="370" y="110" width="124" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="432" y="132" text-anchor="middle">nginx</text><text class="nx-s" x="432" y="149" text-anchor="middle">ursalia :8092</text></a>
 <path class="nx-line" d="M494 135 H506"/><path class="nx-line" d="M500 131 L506 135 L500 139"/>
-<g class="nx-gray"><rect x="508" y="110" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="140" text-anchor="middle">dokumente</text></g>
+<g class="nx-gray"><rect x="508" y="110" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="140" text-anchor="middle">paperless</text></g>
 <g class="nx-gray"><rect x="20" y="172" width="84" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="62" y="202" text-anchor="middle">Internet</text></g>
 <path class="nx-line" d="M104 197 H116"/><path class="nx-line" d="M110 193 L116 197 L110 201"/>
 <g class="nx-gray"><rect x="118" y="172" width="108" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="172" y="202" text-anchor="middle">Traefik :443</text></g>
@@ -41,7 +41,7 @@ Jeder HTTP-Weg zu einem Dienst endet an nginx oder Traefik auf dem Host, auf dem
 <path class="nx-line" d="M104 259 H368"/><path class="nx-line" d="M362 255 L368 259 L362 263"/>
 <a data-target="nginx" tabindex="0" role="link" class="nx-teal"><rect x="370" y="234" width="124" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="432" y="256" text-anchor="middle">nginx</text><text class="nx-s" x="432" y="273" text-anchor="middle">ursalia :443</text></a>
 <path class="nx-line" d="M494 259 H506"/><path class="nx-line" d="M500 255 L506 259 L500 263"/>
-<g class="nx-gray"><rect x="508" y="234" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="264" text-anchor="middle">dokumente</text></g>
+<g class="nx-gray"><rect x="508" y="234" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="264" text-anchor="middle">paperless</text></g>
 <g class="nx-gray"><rect x="20" y="296" width="84" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="62" y="326" text-anchor="middle">Internet</text></g>
 <path class="nx-line" d="M104 321 H238"/><path class="nx-line" d="M232 317 L238 321 L232 325"/>
 <g class="nx-gray"><rect x="240" y="296" width="116" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="298" y="318" text-anchor="middle">netbird-proxy</text><text class="nx-s" x="298" y="335" text-anchor="middle">:8883, nur TCP</text></g>
@@ -72,18 +72,18 @@ Jeder HTTP-Weg zu einem Dienst endet an nginx oder Traefik auf dem Host, auf dem
 Vom Arbeitsrechner; der Host wird über `inventory.json` gefunden:
 
 ```bash
-just maintenance dokumente on "Paperless-Upgrade, bis ca. 22 Uhr"
+just maintenance paperless on "Paperless-Upgrade, bis ca. 22 Uhr"
 ```
 
 ```bash
-just maintenance dokumente off
+just maintenance paperless off
 ```
 
 ```bash
-just maintenance-list
+just maintenance list
 ```
 
-Die Rezepte erreichen nur Hosts mit Wartungsmodus (`services.maintenanceMode.enable`, in `lib/host-roles.json` als `maintenance`); `just maintenance-list` fragt genau diese ab, andere Hosts überspringt `just maintenance` mit einer Meldung. Ein Name ohne Punkt bekommt `.homelab.example` angehängt. Ein ganzer Host (alle Namen mit Wartungsschalter dort):
+Die Rezepte erreichen nur Hosts mit Wartungsmodus (`services.maintenanceMode.enable`, in `lib/host-roles.json` als `maintenance`); `just maintenance list` fragt genau diese ab, andere Hosts überspringt `just maintenance` mit einer Meldung. Ein Name ohne Punkt bekommt `.homelab.example` angehängt. Ein ganzer Host (alle Namen mit Wartungsschalter dort):
 
 ```bash
 just maintenance all on "Umzug auf neue Hardware" aldrin
@@ -101,10 +101,30 @@ Welche Namen einen Wartungsschalter haben:
 | --- | --- | --- |
 | aldrin | `s3.aldrin`, `cloud` | nginx |
 | zummi | `auth` | nginx |
-| ursalia | `dokumente` (443 und der Proxy-Listener 8092) | nginx |
+| ursalia | `paperless` (443 und der Proxy-Listener 8092) | nginx |
 | grammi | alle Namen aus `hosts/grammi/proxy-services.json` | Traefik `:8090` |
 
 Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Backups aller Hosts scheitern; `auth` in Wartung heißt, dass sich niemand neu per Pocket ID anmelden kann. `garage-ui` hat nur die Fehlerseiten: Sein 443 ist öffentlich offen, und die Wartungsprüfung liefe vor dessen Mesh-Sperre (`allow`/`deny`).
+
+## Geräte { #devices }
+
+Ein Gerät (jeder Host aus `inventory.json`: `aldrin`, `ap-dachboden`, `sw-dachboden`) hat keine Seite, die man sperren könnte. Wartung heißt hier: Seine Alarme werden im Alertmanager auf grammi stummgeschaltet. Das wirkt sofort, ohne Commit und Deploy:
+
+```bash
+just maintenance sw-dachboden on "aus, bis er im Dachboden eingebaut ist (#273)" 2027-01-31
+```
+
+```bash
+just maintenance sw-dachboden off
+```
+
+Das vierte Argument gibt die Dauer an: `12h`, `7d` oder den letzten Tag (`2027-01-31`, endet 00:00 UTC am Folgetag); ohne Angabe 24 Stunden. Ein Grund ist Pflicht. `just maintenance list` zeigt stummgeschaltete Geräte und Web-Namen in Wartung zusammen.
+
+Dieselben Silences sieht, erstellt und beendet man unter [alertmanager.homelab.example](https://alertmanager.homelab.example) (Silences) und in Grafana unter Alerting, Silences, Alertmanager „Alertmanager“.
+
+- Die Issues der stummgeschalteten Alarme schließen sich. Endet eine Silence und ein Alarm besteht noch, kommt er mit der nächsten Benachrichtigung zurück, spätestens nach 12 Stunden.
+- `just maintenance` lässt Security-Regeln, Watchdog und `AlertIssuesFailing` aus (Label `mute="never"`). Eine von Hand in einer Oberfläche angelegte Silence tut das nur mit dem Matcher `mute!="never"`.
+- `off` beendet die Silences des ganzen Geräts. Silences für einzelne Alarme bleiben und werden genannt.
 
 ## Dienst trotzdem sehen { #bypass }
 
@@ -114,7 +134,7 @@ Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Back
     just maintenance-key
     ```
 
-2. `https://<name>/_maintenance/bypass` öffnen, z. B. `https://dokumente.homelab.example/_maintenance/bypass`, Token einfügen.
+2. `https://<name>/_maintenance/bypass` öffnen, z. B. `https://paperless.homelab.example/_maintenance/bypass`, Token einfügen.
 
 Das Cookie gilt 12 Stunden für alle Namen unter `homelab.example`, auch für den Rückweg nach dem Login bei Pocket ID. Löschen: `https://<name>/_maintenance/clear`. Der Bypass ist Komfort, keine Sicherheitsgrenze – Login, SSO am Proxy und Mesh-Sperren gelten weiter. Das Token liegt per sops in `hosts/<host>/maintenance.yaml` (gleiches Token auf allen Hosts mit Wartungsmodus); neu erzeugen: alle diese Dateien löschen, `just maintenance-token`, committen, diese Hosts deployen.
 
@@ -138,14 +158,14 @@ Für einen Test im Browser taugt das meist nicht: Dienste, die ihre eigene Adres
 
 ## Wenn der Host ganz aus ist { #proxy-maintenance }
 
-Ist der Ziel-Host selbst aus (Neustart, Umzug), fehlt auch seine Wartungsseite, und der NetBird-Proxy zeigt seinen eigenen Fehler. Für die Dienste außerhalb von grammi (`dokumente`, `doku`) lässt sich das Proxy-Ziel deshalb auf grammi umstellen, wo Traefik jeden Namen, den es nicht selbst bedient, mit der Wartungsseite beantwortet:
+Ist der Ziel-Host selbst aus (Neustart, Umzug), fehlt auch seine Wartungsseite, und der NetBird-Proxy zeigt seinen eigenen Fehler. Für die Dienste außerhalb von grammi (`paperless`, `doku`) lässt sich das Proxy-Ziel deshalb auf grammi umstellen, wo Traefik jeden Namen, den es nicht selbst bedient, mit der Wartungsseite beantwortet:
 
 ```bash
-just proxy-maintenance dokumente on "ursalia wird neu installiert"
+just proxy-maintenance paperless on "ursalia wird neu installiert"
 ```
 
 ```bash
-just proxy-maintenance dokumente off
+just proxy-maintenance paperless off
 ```
 
 Das schreibt `terraform/netbird/proxy-maintenance.json`, ruft `just netbird-apply` auf und setzt bzw. löscht das Flag auf grammi. Danach `proxy-maintenance.json` und `expected-peers.json` committen (solange umgestellt ist, fällt der Host aus den Zielen des Proxys). Der Login (SSO) bleibt davor, offene Pfade bleiben offen; aus dem Mesh direkt bleibt der Host natürlich unerreichbar.

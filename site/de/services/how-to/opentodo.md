@@ -18,6 +18,8 @@ OpenTodo ist eine Local-first-Aufgabenverwaltung: ein Go-Binary mit eingebettete
 
 Der Dienst lauscht nur auf `127.0.0.1:7610`. Der NetBird-Reverse-Proxy erreicht ihn über den Traefik-Entrypoint `apps` und erzwingt SSO für die Gruppen `homelab` und `homelab_admins` ([Dienst veröffentlichen](new-service.md)). Das Datenverzeichnis ist `/var/lib/private/opentodo` (`DynamicUser`, `StateDirectory`, Modus 0700).
 
+**Kurzname:** `todo.homelab.example` antwortet auf jede Anfrage mit einer permanenten Weiterleitung (301 bei GET, 308 bei anderen Methoden) auf denselben Pfad und dieselbe Query unter `https://opentodo.homelab.example`, wie `rezepte` auf `mealie` (Eintrag `todo` mit `redirectTo` in `hosts/grammi/proxy-services.json`, admin/nixlab#1869). `opentodo.homelab.example` bleibt der kanonische Name: `OPENTODO_BASE_URL`, der Pocket-ID-Client und der Entrypoint `opentodo-api` ändern sich nicht. Prüfung auf grammi: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Host: todo.homelab.example' 'http://127.0.0.1:8090/x?y=1'` gibt `301 https://opentodo.homelab.example/x?y=1` aus. Nimm ein GET: Eine HEAD-Anfrage (`curl -I`) bekommt ein 308.
+
 ## Einstellungen und Gründe
 
 | Einstellung | Wert | Grund |
@@ -49,6 +51,25 @@ OpenTodo meldet Personen mit Pocket ID an, hinter der SSO des Proxys (admin/nixl
 - **Notzugang:** Der Owner behält das Passwortformular unter `/?owner=1`. Ist Pocket ID ausgefallen, `OPENTODO_OIDC_SSO_ONLY = "false"` in `hosts/grammi/opentodo.nix` setzen und deployen: Die Umgebung gewinnt gegen den gespeicherten Schalter.
 - **Owner-Passwort verloren:** `just opentodo-owner-reset-link` führt `opentodo reset-owner-password` auf grammi aus (als Benutzer des Dienstes, in seinem Mount-Namespace) und legt den einmaligen, 24 Stunden gültigen Link im 1Password-Eintrag „OpenTodo owner reset link“ ab, nie auf dem Bildschirm. Öffnen, Passwort setzen, als Login-Eintrag aufheben, den Link-Eintrag löschen.
 - **Secret rotieren:** `tofu apply -replace=pocketid_client.opentodo` in `terraform/pocket-id`, dann `just opentodo-oidc-secret`, committen, grammi deployen.
+
+## Test der Anmeldung { #testbed }
+
+`tests/testbed/opentodo.nix` testet die Anmeldung gegen Pocket ID und Keycloak, hinter nginx und Traefik, in Chromium, Firefox und WebKit ([Testumgebung](../../operate/how-to/testbed.md), admin/nixlab#1653). Es nutzt `modules/opentodo.nix` unverändert, in der Version, die `pkgs/opentodo.nix` festlegt (1.21.1).
+
+```bash
+just testbed opentodo
+```
+
+Was es über die Einstellungen zeigt:
+
+- **Nötig für OIDC:** `OPENTODO_BASE_URL` auf https (die Redirect-URI ist `<Basis-URL>/api/v1/auth/oidc/callback`), `OPENTODO_OIDC_ISSUER`, `_CLIENT_ID` und `_CLIENT_SECRET`. Der Server holt das Discovery-Dokument des Issuers selbst, ohne Proxy, und vertraut dem CA-Speicher des Systems.
+- **Neue Konten:** Eine erste Anmeldung legt nur dann ein Mitgliedskonto an, wenn „Allow new accounts via SSO“ (Panel) an ist oder `OPENTODO_ALLOW_SIGNUP=true` gesetzt ist. Der Test nutzt die Variable, weil der Schalter in der Datenbank liegt; grammi nutzt den Schalter.
+- **Gruppen:** OpenTodo kennt weder eine Gruppenzuordnung noch eine Beschränkung nach Gruppe. Wer keine Gruppe hat (carol), hält nur der Anbieter fern: Pocket ID weist sie über die erlaubten Gruppen des Clients ab, wie auf grammi; Keycloak prüft die Gruppen des Clients so, wie die Testumgebung es einrichtet, nicht, und carol bekommt ein Mitgliedskonto. bob aus der Viewer-Gruppe bekommt dasselbe Mitgliedskonto wie alice.
+- **Unbestätigte Mail-Adresse** (dave): abgewiesen mit `oidc_email_unverified`.
+- **Nur SSO an:** Passwort-Anmeldung und Registrierung mit Passwort werden mit 403 `sso_required` abgewiesen; der Owner behält das Passwort, OIDC funktioniert wie vorher. **Aus:** Ein lokales Konto registriert sich und meldet sich neben OIDC mit Passwort an. Mit offener Registrierung und ausgehender Mail antwortet die Registrierung mit 202 `verificationRequired` und schickt einen Link `<Basis-URL>/verify/<Token>`; `POST /api/v1/auth/verify/<Token>` legt das Konto an.
+- **Abmelden** beendet nur die OpenTodo-Sitzung. Die Sitzung beim Anbieter endet nur mit dem Panel-Schalter „Sign out of … too“, bei Pocket ID wie bei Keycloak.
+- **Mail:** Ein Passwort-Reset kommt über `OPENTODO_SMTP_HOST` und `_FROM` an.
+- **Rate-Limits:** Pocket ID beantwortet den Tausch des Einmalcodes nach etwa acht Anmeldungen in Folge von einer Adresse mit 429, und OpenTodo beantwortet `/api/v1/auth/oidc/start` nach etwa zwölf schnellen Anmeldungen mit 429 `rate_limited`. Das Skript wartet vor jeder Anmeldung 12 Sekunden. Ein Lauf aller vier Kombinationen dauert etwa 15 Minuten.
 
 ## Ausgehende Mail
 

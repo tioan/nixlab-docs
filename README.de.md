@@ -298,6 +298,7 @@ Wie Änderungen auf die Hosts kommen, wie das Lab sich selbst überwacht und was
     - [Deployment & Betrieb](#deployment--betrieb)
     - [Monitoring](#monitoring)
     - [Ausfallverhalten](#ausfallverhalten)
+    - [Wiederherstellungsreihenfolge](#wiederherstellungsreihenfolge)
 
 -   **Nachschlagen**: Fakten zum Nachschlagen
 
@@ -435,7 +436,7 @@ Jeder HTTP-Weg zu einem Dienst endet an nginx oder Traefik auf dem Host, auf dem
 <path class="nx-line" d="M356 135 H368"/><path class="nx-line" d="M362 131 L368 135 L362 139"/>
 <a data-target="nginx" tabindex="0" role="link" class="nx-teal"><rect x="370" y="110" width="124" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="432" y="132" text-anchor="middle">nginx</text><text class="nx-s" x="432" y="149" text-anchor="middle">ursalia :8092</text></a>
 <path class="nx-line" d="M494 135 H506"/><path class="nx-line" d="M500 131 L506 135 L500 139"/>
-<g class="nx-gray"><rect x="508" y="110" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="140" text-anchor="middle">dokumente</text></g>
+<g class="nx-gray"><rect x="508" y="110" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="140" text-anchor="middle">paperless</text></g>
 <g class="nx-gray"><rect x="20" y="172" width="84" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="62" y="202" text-anchor="middle">Internet</text></g>
 <path class="nx-line" d="M104 197 H116"/><path class="nx-line" d="M110 193 L116 197 L110 201"/>
 <g class="nx-gray"><rect x="118" y="172" width="108" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="172" y="202" text-anchor="middle">Traefik :443</text></g>
@@ -449,7 +450,7 @@ Jeder HTTP-Weg zu einem Dienst endet an nginx oder Traefik auf dem Host, auf dem
 <path class="nx-line" d="M104 259 H368"/><path class="nx-line" d="M362 255 L368 259 L362 263"/>
 <a data-target="nginx" tabindex="0" role="link" class="nx-teal"><rect x="370" y="234" width="124" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="432" y="256" text-anchor="middle">nginx</text><text class="nx-s" x="432" y="273" text-anchor="middle">ursalia :443</text></a>
 <path class="nx-line" d="M494 259 H506"/><path class="nx-line" d="M500 255 L506 259 L500 263"/>
-<g class="nx-gray"><rect x="508" y="234" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="264" text-anchor="middle">dokumente</text></g>
+<g class="nx-gray"><rect x="508" y="234" width="152" height="50" rx="8" stroke-width="1"/><text class="nx-s" x="584" y="264" text-anchor="middle">paperless</text></g>
 <g class="nx-gray"><rect x="20" y="296" width="84" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="62" y="326" text-anchor="middle">Internet</text></g>
 <path class="nx-line" d="M104 321 H238"/><path class="nx-line" d="M232 317 L238 321 L232 325"/>
 <g class="nx-gray"><rect x="240" y="296" width="116" height="50" rx="8" stroke-width="1"/><text class="nx-t" x="298" y="318" text-anchor="middle">netbird-proxy</text><text class="nx-s" x="298" y="335" text-anchor="middle">:8883, nur TCP</text></g>
@@ -480,18 +481,18 @@ Jeder HTTP-Weg zu einem Dienst endet an nginx oder Traefik auf dem Host, auf dem
 Vom Arbeitsrechner; der Host wird über `inventory.json` gefunden:
 
 ```bash
-just maintenance dokumente on "Paperless-Upgrade, bis ca. 22 Uhr"
+just maintenance paperless on "Paperless-Upgrade, bis ca. 22 Uhr"
 ```
 
 ```bash
-just maintenance dokumente off
+just maintenance paperless off
 ```
 
 ```bash
-just maintenance-list
+just maintenance list
 ```
 
-Die Rezepte erreichen nur Hosts mit Wartungsmodus (`services.maintenanceMode.enable`, in `lib/host-roles.json` als `maintenance`); `just maintenance-list` fragt genau diese ab, andere Hosts überspringt `just maintenance` mit einer Meldung. Ein Name ohne Punkt bekommt `.homelab.example` angehängt. Ein ganzer Host (alle Namen mit Wartungsschalter dort):
+Die Rezepte erreichen nur Hosts mit Wartungsmodus (`services.maintenanceMode.enable`, in `lib/host-roles.json` als `maintenance`); `just maintenance list` fragt genau diese ab, andere Hosts überspringt `just maintenance` mit einer Meldung. Ein Name ohne Punkt bekommt `.homelab.example` angehängt. Ein ganzer Host (alle Namen mit Wartungsschalter dort):
 
 ```bash
 just maintenance all on "Umzug auf neue Hardware" aldrin
@@ -509,10 +510,30 @@ Welche Namen einen Wartungsschalter haben:
 | --- | --- | --- |
 | aldrin | `s3.aldrin`, `cloud` | nginx |
 | zummi | `auth` | nginx |
-| ursalia | `dokumente` (443 und der Proxy-Listener 8092) | nginx |
+| ursalia | `paperless` (443 und der Proxy-Listener 8092) | nginx |
 | grammi | alle Namen aus `hosts/grammi/proxy-services.json` | Traefik `:8090` |
 
 Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Backups aller Hosts scheitern; `auth` in Wartung heißt, dass sich niemand neu per Pocket ID anmelden kann. `garage-ui` hat nur die Fehlerseiten: Sein 443 ist öffentlich offen, und die Wartungsprüfung liefe vor dessen Mesh-Sperre (`allow`/`deny`).
+
+### Geräte
+
+Ein Gerät (jeder Host aus `inventory.json`: `aldrin`, `ap-dachboden`, `sw-dachboden`) hat keine Seite, die man sperren könnte. Wartung heißt hier: Seine Alarme werden im Alertmanager auf grammi stummgeschaltet. Das wirkt sofort, ohne Commit und Deploy:
+
+```bash
+just maintenance sw-dachboden on "aus, bis er im Dachboden eingebaut ist (#273)" 2027-01-31
+```
+
+```bash
+just maintenance sw-dachboden off
+```
+
+Das vierte Argument gibt die Dauer an: `12h`, `7d` oder den letzten Tag (`2027-01-31`, endet 00:00 UTC am Folgetag); ohne Angabe 24 Stunden. Ein Grund ist Pflicht. `just maintenance list` zeigt stummgeschaltete Geräte und Web-Namen in Wartung zusammen.
+
+Dieselben Silences sieht, erstellt und beendet man unter [alertmanager.homelab.example](https://alertmanager.homelab.example) (Silences) und in Grafana unter Alerting, Silences, Alertmanager „Alertmanager“.
+
+- Die Issues der stummgeschalteten Alarme schließen sich. Endet eine Silence und ein Alarm besteht noch, kommt er mit der nächsten Benachrichtigung zurück, spätestens nach 12 Stunden.
+- `just maintenance` lässt Security-Regeln, Watchdog und `AlertIssuesFailing` aus (Label `mute="never"`). Eine von Hand in einer Oberfläche angelegte Silence tut das nur mit dem Matcher `mute!="never"`.
+- `off` beendet die Silences des ganzen Geräts. Silences für einzelne Alarme bleiben und werden genannt.
 
 ### Dienst trotzdem sehen
 
@@ -522,7 +543,7 @@ Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Back
     just maintenance-key
     ```
 
-2. `https://<name>/_maintenance/bypass` öffnen, z. B. `https://dokumente.homelab.example/_maintenance/bypass`, Token einfügen.
+2. `https://<name>/_maintenance/bypass` öffnen, z. B. `https://paperless.homelab.example/_maintenance/bypass`, Token einfügen.
 
 Das Cookie gilt 12 Stunden für alle Namen unter `homelab.example`, auch für den Rückweg nach dem Login bei Pocket ID. Löschen: `https://<name>/_maintenance/clear`. Der Bypass ist Komfort, keine Sicherheitsgrenze – Login, SSO am Proxy und Mesh-Sperren gelten weiter. Das Token liegt per sops in `hosts/<host>/maintenance.yaml` (gleiches Token auf allen Hosts mit Wartungsmodus); neu erzeugen: alle diese Dateien löschen, `just maintenance-token`, committen, diese Hosts deployen.
 
@@ -546,14 +567,14 @@ Für einen Test im Browser taugt das meist nicht: Dienste, die ihre eigene Adres
 
 ### Wenn der Host ganz aus ist
 
-Ist der Ziel-Host selbst aus (Neustart, Umzug), fehlt auch seine Wartungsseite, und der NetBird-Proxy zeigt seinen eigenen Fehler. Für die Dienste außerhalb von grammi (`dokumente`, `doku`) lässt sich das Proxy-Ziel deshalb auf grammi umstellen, wo Traefik jeden Namen, den es nicht selbst bedient, mit der Wartungsseite beantwortet:
+Ist der Ziel-Host selbst aus (Neustart, Umzug), fehlt auch seine Wartungsseite, und der NetBird-Proxy zeigt seinen eigenen Fehler. Für die Dienste außerhalb von grammi (`paperless`, `doku`) lässt sich das Proxy-Ziel deshalb auf grammi umstellen, wo Traefik jeden Namen, den es nicht selbst bedient, mit der Wartungsseite beantwortet:
 
 ```bash
-just proxy-maintenance dokumente on "ursalia wird neu installiert"
+just proxy-maintenance paperless on "ursalia wird neu installiert"
 ```
 
 ```bash
-just proxy-maintenance dokumente off
+just proxy-maintenance paperless off
 ```
 
 Das schreibt `terraform/netbird/proxy-maintenance.json`, ruft `just netbird-apply` auf und setzt bzw. löscht das Flag auf grammi. Danach `proxy-maintenance.json` und `expected-peers.json` committen (solange umgestellt ist, fällt der Host aus den Zielen des Proxys). Der Login (SSO) bleibt davor, offene Pfade bleiben offen; aus dem Mesh direkt bleibt der Host natürlich unerreichbar.
@@ -1029,6 +1050,31 @@ Erster Lauf für sunni (Stalwart, #853), Snapshot aus dem ersten Backup: Build 1
 5. **Wohin die pocket-id-Datenbank gehört** (`data/` im Arbeitsverzeichnis), steht in keinem Backup; die Kopie behält nur ihren Dateinamen.
 6. **Ein Benutzer, den nur die VM hat, belegte eine Nummer aus der Zuordnung** (sunni, 2026-12-05): Die VM holt ihre Adresse per DHCP, ihr erster Boot legte deshalb `dhcpcd` an, den der Host nie hatte, auf UID 994 – die Nummer von node-exporter in der zurückgespielten Zuordnung. Der Lauf scheiterte mit „still numbered unlike sunni“. Seitdem werden auch Benutzer und Gruppen neu angelegt, die es nur in der VM gibt und die auf einer Nummer sitzen, die die Zuordnung einem anderen Namen gibt. Eine echte Neuinstallation spielt `/var/lib/nixos` vor der ersten Aktivierung zurück und kennt das nicht.
 
+### Der Nachweis hat ein Datum
+
+Ein bestandenes `just restore-test <host>` schreibt `nixlab_restore_test_last_pass_timestamp_seconds{target="<host>"}` in das Textfile-Verzeichnis von ursalia (`hosts/ursalia/restore-test-metrics.nix`). Ein gescheiterter Lauf lässt den alten Wert stehen, das Datum ist also immer das des letzten Bestehens. `RestoreTestStale` (`hosts/grammi/alerting/backups.nix`, Unit-Test `tests/restore-test-alert-rules.nix`) feuert, wenn der Wert eines Targets älter als 90 Tage ist. Ein Target, das nie bestanden hat, hat keine Serie und löst keinen Alarm aus; diese Tabelle ist die Liste, die gepflegt werden muss:
+
+| Backup | Test | Stand |
+| --- | --- | --- |
+| grammi, zummi, sunni | `just restore-test <host>` | abgedeckt (2026-11-02, 2026-12-05) |
+| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, OpenInvento, Bambuddy) | VM-Restore, je Dienst: Datenbank öffnet, Zeilenzahlen gegen den Live-Host | offen, #1746 |
+| tummi `/data` | Stichproben-Restore | offen, #1746 |
+| aldrin (shortener, OpenCloud über btrbk) | Stichproben-Restore | offen, #1746 |
+| zorlock, BorgBase-Kopie | noch nicht geplant | offen, #1746 |
+| Home Assistant | manuelle Prüfung unten | offen, #1746 |
+
+Große Datenmengen werden stichprobenartig geprüft, nicht ganz zurückgespielt, und kein Admin-Schlüssel bleibt als Kopie auf einem Host (#1724).
+
+#### Home Assistant, manuelle Prüfung
+
+Home Assistant OS legt täglich ein Backup an (Nabu Casa). Einmal pro Quartal:
+
+1. In Home Assistant unter Einstellungen, System, Backups das neueste Backup herunterladen. Datum und Größe notieren.
+2. Auf dem Admin-Rechner eine Wegwerf-Instanz starten (`podman run --rm -p 8123:8123 ghcr.io/home-assistant/home-assistant:stable`, ohne Volume der Live-Instanz) und das Backup im Einrichtungsbildschirm zurückspielen.
+3. Prüfen, dass der Restore durchlief, die Zahl der Entitäten unter Entwicklerwerkzeuge, Zustände nur wenige Prozent von der Live-Instanz abweicht und die Pocket-ID-Anmeldung sowie die Integrationen MQTT und Prometheus ihre Konfiguration laden.
+4. Container stoppen und löschen.
+5. Datum, Backup-Datum und Zahlen ins zuständige Issue schreiben. Diese Prüfung schreibt keine Metrik.
+
 Weiter mit: [Deployment & Betrieb](#deployment--betrieb).
 
 ## Eine App gegen OIDC-Provider, Proxies und Datenbanken testen
@@ -1103,6 +1149,47 @@ Auf einer x86_64-linux-Maschine mit KVM. Im Driver: `start_all()`, dann `proxy.f
 
 Der Input ist per Tag gepinnt: `just bump testbed <tag>`, mit signiertem Commit. Gegen einen Checkout: `--override-input testbed path:../nixos-testbed`. Änderungen am Teststand gehen nach admin/nixos-testbed (öffentlich: neutrale Texte, siehe dort `AGENTS.md`).
 
+## Textprüfungen
+
+Die Seiten unter `docs/site` und die Blog-Entwürfe unter `docs/blog-drafts` durchlaufen zwei Textprüfungen, beide offline: Vale blockiert klare Verstöße gegen die Hausregeln, LanguageTool gibt Hinweise zu Grammatik und Rechtschreibung. Nichts geht an einen Drittdienst.
+
+### Was blockiert
+
+Der Flake-Check `prose-style` lässt [Vale](https://vale.sh/) über das Markdown unter `docs/site` und `docs/blog-drafts` laufen. `just merge` baut ihn auf dem Merge-Ergebnis, ein Verstoß stoppt den Merge vor dem Push.
+
+```sh
+nix build .#checks.$(nix config show system).prose-style
+```
+
+Vale überspringt Frontmatter, Codeblöcke, Code-Spans und URLs. Die Hausregeln liegen in `docs/prose/vale/` (`.vale.ini` und `styles/Lab/*.yml`) und hängen von nichts anderem im Repo ab, ein anderes Repo kann sie unverändert übernehmen.
+
+Aktuelle Regel: „Hackspace“ und „Makespace“ schreiben, nie `Hackerspace`, `Makerspace` oder `Hacker/Maker`. Die Meldung nennt Datei und Zeile und schlägt den Ersatz vor, mitten im Satz klein.
+
+### Was Hinweis ist
+
+`just prose` startet `ltex-cli-plus` (LanguageTool) und gibt Hinweise aus. Sie lassen den Aufruf nie scheitern. Die Sprache folgt dem Pfad: `/en/` wird als `en-US` geprüft, `/de/` als `de-DE`.
+
+```sh
+just prose                              # gegenüber origin/main geänderte Seiten
+just prose docs/site/de/operate/how-to/hotfix.md
+```
+
+`just merge` gibt dieselben Hinweise für die Dateien des Branches aus und läuft weiter. Zwischengespeicherte Daten liegen unter `$XDG_CACHE_HOME/ltex`.
+
+Regeln, die auf diesen Seiten nur falsche Treffer lieferten, sind in `docs/prose/prose.sh` abgeschaltet (`UPPERCASE_SENTENCE_START`, `PREPOSITION_VERB`, `ZWISCHEN_BISSTRICH`, `LEERZEICHEN_NACH_VOR_ANFUEHRUNGSZEICHEN`, `DE_CASE`). Attributlisten an Überschriften wie `{ #id }` werden vor der Prüfung entfernt.
+
+### Wort ergänzen
+
+Eine Wortliste speist die Prüfung. Host-, Provider- und Dienstnamen kommen aus `inventory.json` (mit dem deutschen Genitiv-`s`, etwa `ursalias`). Produkt- und Projektnamen gehören in `docs/prose/words.txt`, eines pro Zeile.
+
+### Regel ergänzen
+
+1. Lege eine Datei `docs/prose/vale/styles/Lab/<Name>.yml` an. Eine `substitution`-Regel mit `level: error` blockiert.
+2. Schreibe eine Testzeile in eine Docs-Seite, starte die Prüfung und bestätige, dass sie mit Datei und Zeile scheitert.
+3. Entferne die Testzeile und behebe echte Treffer im selben Pull Request.
+
+Nur Regeln ohne falsche Treffer bekommen `level: error`. Was unsicher ist, gehört in den Hinweisteil.
+
 ## Deployment & Betrieb
 
 Die Pull-Hosts (zummi, aldrin, grammi, ursalia, tummi) halten `/etc/nixos` als Checkout des privaten GitHub-Repos und bauen sich selbst. cuckoosegg und remote-collector werden gepusht, zorlock und gusto werden auf dem Mac selbst per `darwin-rebuild` umgestellt ([macOS-Hosts](#macos-hosts)).
@@ -1130,12 +1217,12 @@ zorlock startet samstags um 04:30 nach derselben Regel neu (`hosts/zorlock/reboo
 
 Jedes Ziehen von `/etc/nixos` – das nächtliche Upgrade, ursalias Prebuild, `just sync`/`deploy`/`check` – läuft über `auto-upgrade-git-pull` (Input `git-deploy`, [`pkgs/auto-upgrade-git-pull.nix`](https://github.com/tioan/nixos-git-deploy/blob/v0.1.0/pkgs/auto-upgrade-git-pull.nix)): Es holt, prüft die SSH-Signatur der Spitze von `main` gegen `/etc/auto-upgrade-git/allowed-signers` aus dem laufenden System und spult nur auf genau diesen geprüften Commit vor. Wer signieren darf, steht in `git-signers.nix`:
 
-- **trusted** – die Workstation-Schlüssel: der residente Schlüssel `admin-yubikey` auf der YubiKey, solange sie steckt, sonst „nixlab commit signing“ in 1Password über `op-ssh-sign` (beides über gustos `git-ssh-sign`; gusto signiert jeden Commit, auch `just merge`/`seal`/`bump`; `NIXLAB_SIGN_1PASSWORD=1` erzwingt 1Password). Ein mit einem davon signierter Commit bürgt für alles darunter.
+- **trusted** – die Workstation-Schlüssel: der residente Schlüssel `git-signing` einer gesteckten YubiKey (`admin-yubikey` beim primären, `admin-yubikey-backup` beim Ersatz), sonst „nixlab commit signing“ in 1Password über `op-ssh-sign` (beides über gustos `git-ssh-sign`; gusto signiert jeden Commit, auch `just merge`/`seal`/`bump`; `NIXLAB_SIGN_1PASSWORD=1` erzwingt 1Password). Ein mit einem davon signierter Commit bürgt für alles darunter.
 - **lock-only** – ursalias Prebuild-Schlüssel. Gilt nur für einen Commit mit einem Vorgänger, der allein `flake.lock` ändert und auf einem angenommenen Commit sitzt; so kann er nichts anderes nach `main` tragen.
 
 Alles andere – unsigniert, unbekannter Schlüssel, ein Lock-only-Commit, der mehr ändert – lässt den Lauf vor dem Bauen scheitern; der Host behält, was er hat, und `NixosUpgradeStale` meldet es nach einer Weile. Die Deploy-Keys aller Hosts außer ursalia, dessen Prebuild `flake.lock` pusht, sind read-only (`terraform/github/main.tf`, aus `lib/host-roles.json`), ein übernommener Host kann also auch nicht pushen.
 
-GitHubs eigene Merge-Commits sind unsigniert. PRs werden deshalb mit `just merge <branch>` gemergt (signierter Merge-Commit, Push; GitHub markiert den PR als gemergt). Vor dem Push baut das Rezept die Checks `formatting`, `deadnix` und `docs-public-check` (die öffentliche Doku, anonymisiert und geprüft) auf dem Merge-Ergebnis; ist einer rot, wird nichts gepusht. Landet trotzdem ein unsignierter Commit an der Spitze, zeigt `just seal` die letzten Commits und setzt einen signierten leeren Commit darauf. Von Hand lässt sich ein Host immer aktualisieren: `ssh root@<host>`, dann `cd /etc/nixos && git pull --ff-only && nixos-rebuild switch --flake .#<host>`.
+GitHubs eigene Merge-Commits sind unsigniert. PRs werden deshalb mit `just merge <branch>` gemergt (signierter Merge-Commit, Push; GitHub markiert den PR als gemergt). Vor dem Push baut das Rezept die Checks `formatting`, `deadnix`, `prose-style` und `docs-public-check` (die öffentliche Doku, anonymisiert und geprüft) auf dem Merge-Ergebnis, dazu die kleinen Checks für erzeugte Dateien, Quellregeln und Ablaufdaten (`inventory`, `hosts-mkhost`, `own-packages` und weitere). Die teuren, auswertenden Checks laufen nur, wenn der Merge ändert, was sie lesen: `hosts-eval`, `host-roles`, `dns-records`, `agent-context` und die übrigen Checks auf den Host-Konfigurationen bei Änderungen an `hosts/`, `modules/`, `profiles/`, `pkgs/`, `lib/`, `openwrt/`, `tests/`, am Inventar oder an den Flake-Dateien; `script-tests` bei Änderungen an `scripts/` oder `.claude/skills/`. Das Rezept gibt eine Zeile aus, die die übersprungenen Checks nennt (die Listen stehen in `just/deploy.just`). Ist einer rot, wird nichts gepusht. VM-Tests gehören nicht dazu. Landet trotzdem ein unsignierter Commit an der Spitze, zeigt `just seal` die letzten Commits und setzt einen signierten leeren Commit darauf. Von Hand lässt sich ein Host immer aktualisieren: `ssh root@<host>`, dann `cd /etc/nixos && git pull --ff-only && nixos-rebuild switch --flake .#<host>`.
 
 Weiter mit: [Monitoring](#monitoring).
 
@@ -1155,7 +1242,7 @@ Alles landet auf grammi: **vmagent** auf jedem Host schickt Metriken, **Vector**
 | `shelly_cert_push_*` | ursalia | Pro Gerät: Ablauf des ausgelieferten Zertifikats, letzte erfolgreiche Erneuerung, Ergebnis des letzten Laufs; vom Tool selbst bei jedem täglichen Lauf in `writers/shelly-cert-push/` geschrieben (gruppenbeschreibbar für den Dynamic User) |
 | `grafana_public_dashboard_info` | grammi | öffentliche Dashboards aus der Grafana-API mit den genutzten Template-Variablen, alle 10 s; ohne ihre Links, die den Zugangs-Token tragen (#408) |
 | `netbird_expected_peers` | grammi | `terraform/netbird/expected-peers.json`, beim Bauen ins System übernommen; Label `netbird_host` (der Host, um den es geht), denn `host` ist seit 2026-11-02 auf jeder Serie der sendende Host |
-| `nixlab_desec_token_expiry_seconds` | grammi | `terraform/desec-tokens/acme-expiry.json`, beim Bauen ins System übernommen; Label `acme_host` (der Host, dem der ACME-Token gehört) |
+| `nixlab_desec_token_expiry_seconds` | grammi | `terraform/desec-tokens/acme-expiry.json` und `token-expiry.json`, beim Bauen ins System übernommen; Label `acme_host` (der Host, dem der ACME-Token gehört) oder `token` und `account` für den DNSControl-Token jedes deSEC-Kontos und gruffis dyndns-Token (#1613) |
 | `shortener_*`, `healthlog_healthkit_*`, `nixlab_state_metrics_*` | aldrin, ursalia | App-Zustand aus nur lesenden Abfragen ([`nixos-textfile-metrics: modules/state-metrics.nix`](https://github.com/tioan/nixos-textfile-metrics/blob/v0.1.0/modules/state-metrics.nix), #268), alle 5 min: Links von short.homelab.example nach Zustand und Chhotos Hit-Summe (SQLite), von HealthLog nur die Zeitstempel des HealthKit-Syncs (Postgres-Rolle mit spaltenweisen GRANTs, keine Werte); jeder Job meldet außerdem seinen letzten Erfolg und sein Intervall |
 | `nixlab_remote_uplink_*` | gw-remote | Status-Datei von OpenVPN je Uplink: verbunden, seit wann, Bytes der laufenden Sitzung, alle 30 s ([Standort-Gateway](#überwachung)) |
 | `nixlab_netbird_group_sync_*` | grammi | Gruppensync Pocket ID → NetBird (`hosts/grammi/netbird-group-sync.nix`, Modul aus dem Input netbird-extras): letzter fehlerfreier Lauf, Ablauf von Token und Key, Pocket-ID-Nutzer außerhalb von `people.tf` |
@@ -1163,6 +1250,7 @@ Alles landet auf grammi: **vmagent** auf jedem Host schickt Metriken, **Vector**
 | `stalwart_*`, `nixlab_stalwart_queue_*` | sunni | Stalwarts eigener Prometheus-Endpunkt (`/metrics/prometheus` am Management-Listener auf Loopback, Basic Auth mit einem auf dem Host erzeugten Passwort; Zähler erscheinen erst nach ihrem ersten Ereignis und haben keine Labels) und die Mail-Queue, jede Minute über die Management-API gezählt, weil die Community-Edition keine Queue-Gauge hat (`hosts/sunni/stalwart-metrics.nix`); Dashboard „Homelab / Stalwart“ (nixlab#853) |
 | `nixlab_nixos_upgrade_last_success_timestamp_seconds` | Hosts mit nächtlichem Upgrade | Zeitpunkt des letzten erfolgreichen `nixos-upgrade` (Input `git-deploy`), für den Alarm NixosUpgradeStale |
 | `nixlab_reboot_pending`, `nixlab_planned_reboot_info` | alle NixOS-Hosts (die Info-Reihe auch auf zorlock) | ob Kernel, initrd oder Module des Systemprofils von den gebooteten abweichen, und der geplante Neustart-Tag (`modules/planned-reboot.nix`), alle 15 min; Dashboard „Homelab / Reboots“ |
+| `nixlab_drain_active`, `nixlab_drain_since_timestamp_seconds` | Hosts mit `services.drain` (ursalia) | 1, solange der Host drainet, und der Beginn des Drains, jede Minute (`modules/drain.nix`, #1904); noch kein Alarm |
 | `nixlab_optional_mount_mounted` | Hosts mit `services.optionalMounts` (aldrin) | 1 oder 0 je Dateisystem, ohne das der Host bootet, aus `mountpoint`, jede Minute (`modules/optional-mounts.nix`, #1327) |
 | `kiro_credits_total`, `kiro_turns_total`, `kiro_turn_seconds_total`, `kiro_usage_exporter_*`, `kiro_credits_plan_limit`, `kiro_credits_period`, `kiro_period_start_timestamp_seconds`, `kiro_usage_sleeping_since_timestamp_seconds` | Arbeits-Mac (gepusht) | Kiro-Credits je Turn aus den Session-Dateien `~/.kiro/sessions/*/*/messages.jsonl`, als Zähler nach Herkunft (Dispatcher oder Chat), Client (App, CLI, headless), Agent, Modell, Projekt und Turn-Status; alle 5 Minuten über vmauth mit den eigenen Zugangsdaten des Senders, nur Zahlen, nie Nachrichteninhalt (`scripts/kiro-usage`, #1370); Dashboard „Homelab / Kiro usage“ |
 | `claude_tokens_total`, `claude_cost_usd_total`, `claude_messages_total`, `claude_turns_total`, `claude_sessions_total`, `claude_tool_calls_total`, `claude_usage_parse_skipped_total`, `claude_usage_exporter_*`, `claude_usage_sleeping_since_timestamp_seconds`, `claude_rate_limit_*` | gusto und Arbeits-Mac (gepusht) | Claude-Code-Verbrauch aus den Transcripts in `~/.claude/projects` (Haupt- und Subagent-Transcripts), als Zähler nach Modell, Projekt, Herkunft (Haupt oder Subagent) und Entrypoint (Desktop-App, CLI); alle 5 Minuten über vmauth mit den eigenen Zugangsdaten des Senders. Nur Zahlen, nie Prompts, Antworten, Tool-Eingaben oder Dateiinhalte: nur Tool-Namen (MCP-Connector-IDs werden zu `connector` zusammengefasst), Projektnamen nur aus der Allowlist `CLAUDE_PROJECTS`. `claude_cost_usd_total` ist eine Schätzung zu API-Listenpreisen: Der Plan ist ein Abo ohne Überschreitung, also gibt es keinen Kosten-Alarm. Das Wochenlimit (`claude_rate_limit_used_ratio`, `…_resets_at_timestamp_seconds`, `…_observed_timestamp_seconds`) kommt vom Statuszeilen-Befehl der CLI oder von `/claude-usage` (der Code-Tab der Desktop-App führt keinen Statuszeilen-Befehl aus); es gilt für das ganze Konto, aber jeder der beiden Macs kann es senden, und die Beobachtungszeit altert, weil jeder Lauf die letzte Messung unverändert erneut pusht. `~/.claude` ist eine dokumentierte XDG-Ausnahme: Es ist der eigene Ort von Claude Code, und der Exporter liest es nur; sein eigener Zustand und sein Log liegen unter `$XDG_STATE_HOME/claude-usage` (`scripts/claude-usage`, #1565); Dashboard „Homelab / Agent usage“ |
@@ -1283,6 +1371,12 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | ShellyCertPushRunFailed, ShellyCertPushStale, ShellyCertExpiring | `shelly_cert_push_*`, `node_textfile_mtime_seconds` | shelly-cert-push auf ursalia (#386, #1158): der letzte Lauf ist fehlgeschlagen (bleibt bis zu einem erfolgreichen Lauf, anders als der failed-Zustand der Unit); die Metrikdatei ist älter als 3 Tage oder fehlt (stiller Timer; `last_success` bewegt sich nur bei einer Erneuerung, also dient das Dateialter als Herzschlag); das Zertifikat des Streifens läuft in weniger als 14 Tagen ab |
 | CertExpiring | `ssl_certificate_expiry_seconds`, nur `/var/lib/acme/<domain>/cert.pem`, `node_systemd_unit_state` | weniger als 21 Tage, nur für Zertifikate, zu denen der Host noch eine `acme-<domain>.service` hat (ein Name, der aus der Konfiguration verschwindet, lässt sein Verzeichnis zurück); ein Host ohne Systemd-Unit-Metriken wird wie bisher geprüft |
 | DiskFull | `node_filesystem_*` | über 85 % seit 15 min |
+| DiskFullWithin7Days | `node_filesystem_avail_bytes`, `node_filesystem_size_bytes` | der lineare Trend der letzten 3 Tage erreicht binnen 7 Tagen 0 freie Bytes, bei weniger als 30 % frei, seit 1 h; eine Warnung vor `DiskFull`, der nächste Schritt ist `du -x` für das, was wächst, oder eine Vergrößerung (#1748) |
+| InodesLow | `node_filesystem_files_free`, `node_filesystem_files` | über 90 % der Inodes eines Dateisystems belegt seit 30 min (Dateisysteme ohne Inode-Zahl, etwa btrfs, entfallen); `df -i`, dann `du --inodes` für das Verzeichnis mit den meisten Dateien (#1748) |
+| MemoryAvailableLow | `node_memory_MemAvailable_bytes`, `node_memory_MemTotal_bytes` | unter 10 % des Speichers verfügbar seit 30 min (ein nächtliches Upgrade mit einem Einbruch von Minuten löst nichts aus); die größte Unit mit `systemd-cgtop -m` finden (#1748) |
+| MemoryPressureHigh | `node_pressure_memory_waiting_seconds_total` | Tasks warten mehr als 20 % der Zeit auf Speicher (PSI some, Rate über 5 min) seit 15 min: der Host thrasht, wie zummi am 2026-09-25 34 h lang (#1748) |
+| OomKillDetected | `node_vmstat_oom_kill` | der OOM-Kill-Zähler des Kernels ist in der letzten Stunde gestiegen (Kills innerhalb eines cgroup-Limits zählen mit, etwa die von nixos-upgrade); das Kernel-Log nennt das Opfer (#1748) |
+| NetbirdManagementDown | `up{job="grammi-netbird",instance="netbird-server"}` | grammis Abfrage des Metrik-Ports von netbird-server (Management, Signal und Relay sind ein Prozess) scheiterte 5 min lang: bestehende Tunnel laufen weiter, neue Peers und Logins scheitern; `TargetDown` lässt dieses Ziel aus (#1748) |
 | BtrfsDeviceErrors | `node_btrfs_device_errors_total` | ein btrfs-Gerätezähler (corruption, read, write, flush, generation) seit 5 min über 0; der Zähler steckt im Dateisystem, der Alarm bleibt also, bis er nach der Ursachenprüfung mit `btrfs device stats -z <Mountpunkt>` zurückgesetzt wird (#276) |
 | OptionalMountMissing | `nixlab_optional_mount_mounted` | ein Dateisystem, ohne das der Host bootet, ist 15 min nicht eingehängt (länger, als der Mount nach einem Boot dauern darf); ein Gerät, das nie erscheint, lässt die Mount-Unit inaktiv statt fehlgeschlagen, `UnitFailed` schweigt also |
 | KiroUsageExporterStale | `kiro_usage_exporter_last_run_timestamp_seconds`, `kiro_usage_sleeping_since_timestamp_seconds` | seit 30 min kein Push des Usage-Exporters vom Arbeits-Mac (er läuft alle 5 min). Auch ein schlafender Laptop pusht nicht: vor dem Schlafen pusht er `kiro_usage_sleeping_since_timestamp_seconds` (sleepwatcher, `scripts/kiro-usage/sleep_notify.py`), und der Alarm schweigt, solange dieser Wert neuer ist als der letzte Lauf des Exporters; der erste Lauf nach dem Aufwachen schärft ihn wieder. Ohne Schlafmeldung (kein Netz, leerer Akku) feuert er; bei bekanntem Grund per `mute` in `inventory.json` stummschalten. Er feuert nur an Werktagen (Montag bis Freitag) von 06:00 bis 18:00 UTC |
@@ -1306,7 +1400,8 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | ServedCertExpiring | `probe_ssl_earliest_cert_expiry` | Das tatsächlich ausgelieferte Zertifikat läuft in weniger als 14 Tagen ab; erneuert wird bei 30 Tagen, also hat die Erneuerung den Listener nicht erreicht (CertExpiring liest nur die Datei) |
 | NetbirdGroupSyncStale | `nixlab_netbird_group_sync_last_success_timestamp_seconds` | kein fehlerfreier Lauf seit 1 h |
 | SyncCredentialExpiring | `nixlab_netbird_group_sync_credential_expiry_timestamp_seconds` | Token oder Key des Gruppensyncs laufen in weniger als 30 Tagen ab |
-| DesecTokenExpiring | `nixlab_desec_token_expiry_seconds` | der ACME-Token von ursalia oder zorlock (nicht an eine Adresse gebunden, 365 Tage) läuft in weniger als 30 Tagen ab |
+| DesecTokenExpiring | `nixlab_desec_token_expiry_seconds` | der ACME-Token von ursalia oder zorlock (nicht an eine Adresse gebunden, 365 Tage), der DNSControl-Token eines deSEC-Kontos oder gruffis dyndns-Token (je 365 Tage, #1613) läuft in weniger als 30 Tagen ab; die Meldung nennt das Rezept zum Erneuern |
+| PocketIdApiKeyExpiring | `nixlab_pocketid_api_key_expiry_timestamp_seconds` | der Pocket-ID-API-Key, den OpenTofu nutzt (`terraform/secrets.yaml`, Datum in `terraform/pocket-id/api-key-expiry.json`), läuft in weniger als 30 Tagen ab: neuen Key in der Pocket-ID-Admin-Oberfläche anlegen, `just pocketid-api-key`, beide Dateien committen, grammi deployen |
 | IntruviaDown | `nixlab_intruvia_ready` | Intruvia auf grammi beantwortet `/health/ready` seit 10 min nicht (Container gestoppt, Image fehlt oder kein PostgreSQL); Panel in Homelab / Intruvia |
 | IntruviaTokenExpiring | `nixlab_intruvia_token_expiry_seconds` | der Ingest-Token eines Hosts für Intruvia (365 Tage, Daten in `hosts/grammi/intruvia-tokens.json`) läuft in weniger als 30 Tagen ab: danach erreichen seine CrowdSec-Sperren Intruvia nicht mehr; `just intruvia-crowdsec-token <host>` mit neuem Token |
 | PersonNotManaged | `nixlab_netbird_group_sync_unmanaged_person` | Pocket-ID-Nutzer in `homelab`/`homelab_admins`, der nicht in `people.tf` steht, seit 1 h |
@@ -1314,8 +1409,10 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | NetbirdGeoliteBehind | `nixlab_netbird_geolite_{upstream,local}_date_seconds` | die Datei bei upstream ist über 60 Tage neuer als die auf der Disk |
 | NetbirdGeoliteUpstreamUnreachable | `nixlab_netbird_geolite_upstream_reachable` | die tägliche Prüfung bekam 7 Tage lang keine Antwort |
 | MqttConnectionFlood | `nixlab_mqtt_ratelimit_packets_total` | die Ratenbegrenzung am öffentlichen MQTT-Port 8883 auf grammi hat in 15 min mehr als 50 Pakete neuer Verbindungen verworfen: Passwort-Raten oder ein Gerät, das in einer Wiederverbindungsschleife hängt (nixlab#309) |
+| GateConnectionFlood | `nixlab_gate_ratelimit_packets_total` | die Ratenbegrenzung am öffentlichen Port 22022 des Agent-Gates auf grammi hat in 15 min mehr als 50 Pakete neuer Verbindungen verworfen: ein Scanner oder eine Schleife auf dem Arbeits-Mac (nixlab#2208) |
 | RemoteUplinkDown, RemoteSiteUnreachable | `nixlab_remote_uplink_connected` | ein Uplink des Remote-Standorts seit 30 min getrennt; keiner seit 10 min |
 | RemoteUplinkFlapping | `nixlab_remote_uplink_connected_since_timestamp_seconds` | ein Uplink hat in 30 min mindestens 4 neue Sitzungen begonnen; bleibt danach 15 min stehen |
+| DectTunnelDown, DectRadioDown | `nixlab_dect_tunnel_up`, `nixlab_dect_radio_up` | die mobile DECT-Box hat seit 30 min keinen WireGuard-Handshake (feuert auch, wenn sie absichtlich ausgesteckt ist); ihr DECT-Funk ist seit 15 min aus (nixlab#1762) |
 | ModemRxPowerOutOfSpec, ModemTxPowerOutOfSpec | `modem_pon_rx_power_dbm`, `modem_pon_tx_power_dbm` | Rx außerhalb von -27 bis -8 dBm, Tx außerhalb von +0,5 bis +5 dBm, je 5 min (ITU-T G.984.2, Tabelle A.1, Klasse B+; ob die Telekom-Leitung B+ hat, ist nicht bestätigt) |
 | ModemRxPowerDropped, ModemBipErrors, ModemUnreachable | `modem_pon_rx_power_dbm`, `modem_pon_rx_bip_crc_total`, `modem_scrape_success` | Rx 3 dB unter dem 7-Tage-Schnitt für 1 h; BiP/CRC steigt 15 min; Modem antwortet 10 min nicht (alle drei Schwellen selbst gewählt) |
 | ModemHardwareFault | `modem_hardware_ok` | das Modem meldet 5 min lang einen Hardware-Fehler |
@@ -1366,7 +1463,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 
 **Ruhe:** Zwischen 04:00 und 06:00 (nächtliches Upgrade und Reboot-Fenster) ist alles außer dem Watchdog stumm. Was um 06:00 noch feuert, kommt danach an. Deshalb gilt für Fehlschläge zwischen 04:00 und 06:00 ein 3-h-Fenster, sonst 30 min, damit eine behobene Unit ihre Meldung bald wieder räumt. Gruppiert wird nach Alarm und Host, wiederholt alle 12 h. HostGone unterdrückt die übrigen Alarme desselben Hosts.
 
-**Host stummschalten (nixlab#942):** Für ein Gerät, das bekanntermaßen länger ausfällt, `mute` in `inventory.json` (`until`, `reason`; siehe [Inventar](#inventar)) statt eines offenen Issues oder eines Alertmanager-Silence. grammi macht daraus `nixlab_host_mute_until_timestamp{host,reason}` (Gruppe `nixlab-inventory`), und `hosts/grammi/alerting/host-mute.nix` hängt an jede Metrik-Alarmregel `unless on (host) (nixlab_host_mute_until_timestamp > time())` an – auch an kritische, ein stummer Host löst keinen Push aus. Die Alarme gehen auf „resolved“, ihre Issues schließen sich; um 00:00 UTC nach `until` kommen sie ohne Deploy zurück, und `HostMuteExpired` (warning) feuert, bis der Eintrag entfernt oder verlängert ist. Nie stumm: die Regeln in `alerting/security.nix`, der Watchdog und `AlertIssuesFailing`. Die Journal-Regeln (LogsQL) können keine Metrik verknüpfen und bleiben, wie sie sind – ein ausgefallener Host loggt ohnehin nichts. Stumm wird alles, was das Host-Label trägt, auch eine Probe, die auf dem Host läuft. `LuciCertNotSynced` trägt den Host, der das Zertifikat überträgt, und beachtet deshalb zusätzlich die Stummschaltung des Geräts selbst. Dashboard: „Homelab / Alert issues“, Tabelle „Muted hosts“. Test: `just test-vm host-mute`.
+**Host stummschalten (nixlab#942):** Ein absichtlich abgeschaltetes Gerät kommt mit `just maintenance <host> on` in Wartung – eine Alertmanager-Silence mit Enddatum, siehe [Wartungsmodus](#geräte). Seine Issues schließen sich, und ein stummgeschalteter Host pusht nichts, auch keine kritischen Alarme. Vom Recipe nie stummgeschaltet: die Regeln in `alerting/security.nix`, der Watchdog und `AlertIssuesFailing`.
 
 **Totmann-Schaltung:** Der Watchdog erreicht HA alle 5 min und startet dort den Timer `timer.nixlab_alerting_heartbeat` (20 min) neu. Läuft er ab, meldet die HA-Automation „nixlab Alerting stumm“: grammi, vmalert, Alertmanager oder der Weg zu HA ist ausgefallen. Ohne Internet zu Hause kommt nichts an. Alertmanager versucht es weiter, ein Alarm, der dann noch feuert, kommt danach an.
 
@@ -1419,12 +1516,13 @@ Was wirklich passiert, wenn ein Teil des Labs ausfällt: wer es wie schnell merk
 
 ### Wie Alarme laufen
 
-vmalert und Alertmanager auf **grammi** → Webhook über das **NetBird-Mesh** → **Home Assistant** zu Hause → Push aufs iPhone. Jedes Glied dieser Kette ist unten auch eine Zeile. Die Zeiten addieren sich: das `for` einer Regel, dann Alertmanagers `group_wait` von 1 min. Zwischen 04:00 und 06:00 ist alles außer dem Watchdog stumm und kommt um 06:00 an, wenn es dann noch feuert. HostGone unterdrückt die übrigen Alarme desselben Hosts. Details: [Monitoring](#alerting).
+vmalert und Alertmanager auf **grammi** → jede Alarmgruppe wird ein **GitHub-Issue** in admin/nixlab (Label `alert`, #920). Nur `severity=critical` (`hosts/grammi/alerting.nix`) geht zusätzlich per Webhook über das **NetBird-Mesh** → **Home Assistant** zu Hause → Push aufs iPhone; die Bark-App bekommt dasselbe wie HA. Jeder andere Alarm ist nur ein Issue. In der Matrix heißt „Issue“ genau das und „HA-Push“ ein kritischer Alarm. Die Zeiten addieren sich: das `for` einer Regel, dann Alertmanagers `group_wait` von 1 min. Zwischen 04:00 und 06:00 ist alles außer dem Watchdog stumm und kommt um 06:00 an, wenn es dann noch feuert. HostGone unterdrückt die übrigen Alarme desselben Hosts. Details: [Monitoring](#alerting).
 
 Zwei unabhängige Wege merken, wenn die Kette selbst reißt:
 
 - **HAs Timer** (`timer.nixlab_alerting_heartbeat`, 20 min), den der Watchdog alle 5 min neu startet. Deckt grammi, vmalert, Alertmanager und den Mesh-Weg zu HA ab.
 - **healthchecks.io** (#169), außerhalb des Labs, mit eigener E-Mail und eigenem Push: der Watchdog, grammis Ping, solange die Prüfungen von Pocket ID bestehen, und HAs eigener Ping. Deckt ab, was der Timer nicht kann: HA selbst und den Internetanschluss zu Hause.
+- **AlertIssuesFailing** (kritisch, geht also an HA), wenn der Issue-Empfänger oder sein GitHub-Token nicht mehr funktioniert; siehe die Zeilen zu GitHub und Token unten.
 
 ### Matrix
 
@@ -1434,31 +1532,82 @@ Zwei unabhängige Wege merken, wenn die Kette selbst reißt:
 | **Home Assistant aus** | healthchecks.io (HAs Ping bleibt aus) | nur healthchecks.io – der Push-Weg ist HA selbst | Kein Push für irgendeinen Alarm; Alertmanager versucht es weiter und liefert, was noch feuert, wenn HA zurück ist. Die Hausautomation steht | HA-OS-Backups (täglich, Nabu Casa) | nicht getestet |
 | **Internet zu Hause oder gruffi aus** | healthchecks.io (HAs Ping bleibt aus); grammi löst HostGone für die Hosts zu Hause aus, kann es aber nicht zustellen | nur healthchecks.io | Alles zu Hause ist von außen unerreichbar: ursalia, tummi, zorlock, HA. Der Push-Weg ist weg, Alarme kommen danach an. Öffentliche Dienste auf aldrin und zummi laufen weiter | Vor Ort: gruffi stromlos machen; ohne WLAN mit dem Knopf der Leiste. Der Power-Watchdog auf ursalia ist ein **Trockenlauf** und schaltet nicht (nixlab#177). Erster Start nach Stromausfall: PPPoE braucht 1–2 × 35 s | nicht getestet; gruffis WLAN kam 2026-11-06 durch eine Stromtrennung zurück (Vorfall) |
 | **gruffi an, WLAN-Modul fehlt** | GruffiWifiMissing nach 5 min; HA-Push, wenn die Leiste 5 min unerreichbar ist | grammi → HA, und HA allein | Kein WLAN zu Hause; die Leiste ist unerreichbar, also kein Kaltstart aus der Ferne | Vor Ort: `dmesg` sichern, 30 s stromlos, oder ap-og anstecken (nixlab#93) | Vorfall 2026-11-02 bis -06 |
-| **NetBird-Mesh gestört** (Management oder Weg grammi → HA) | HA-Timer nach ≤ 20 min; healthchecks.io nur, wenn auch grammis Ping scheitert | HA-Push (aus HAs eigenem Timer) | Alarme erreichen HA nicht. Kein eigener Alarm für den Management-Server; TargetDown/HostGone sehen es nur indirekt | admin-Sprung auf die eigene Mesh-Adresse des Hosts (`modules/ssh.nix`), Provider-Konsole mit root-Passwort | geprobt 2026-11-15 |
+| **NetBird-Mesh gestört** (Management oder Weg grammi → HA) | HA-Timer nach ≤ 20 min; healthchecks.io nur, wenn auch grammis Ping scheitert | HA-Push (aus HAs eigenem Timer) | Alarme erreichen HA nicht. Kein eigener Alarm für den Management-Server; TargetDown/HostGone sehen es nur indirekt | Provider-Konsole mit root-Passwort (`just root-password-show <host>`) | geprobt 2026-12-20 auf zummi |
 | **zummi aus** | healthchecks.io (grammis Ping endet mit Pocket ID); HostGone nach 10 min | healthchecks.io; HA-Push | Pocket ID aus: nirgends ein neuer Login (Dienste, NetBird). Die Prüfungen von aldrin enden (PublicProbeMissing) | Restore, RTO 48 s, sobald eine Maschine da ist; softdog setzt einen hängenden Kernel zurück | Restore 2026-11-02; softdog-Reset 2026-11-03 (Login ~9 min weg) |
 | **aldrin aus** | PublicServiceDown von zummi nach 5 min; HostGone nach 10 min | HA-Push | Garage S3 (restic-Ziel aller Hosts, Nix-Cache), OpenCloud, shortener, gw-remote und der Remote-Standort, ein Exit-Node. Backups laden nichts hoch, bis es zurück ist. Die nächtlichen Upgrades merken das vor dem Rebuild und laufen ohne den Lab-Cache: sie bauen, was nur er hat, ohne auf Abfragen zu warten (nixlab#460) | Provider-Konsole; aldrin hat kein Provider-Backup, btrbk ist lokal (nixlab#22) | nicht getestet |
 | **aldrins `/data` nicht eingehängt** | OptionalMountMissing nach 15 min; PublicServiceDown für S3 und OpenCloud von zummi nach 5 min | HA-Push | Garage S3 (restic-Ziel aller Hosts, Nix-Cache), OpenCloud und die btrbk-Snapshots stehen: ihre Units brauchen den Mount und starten ohne ihn nicht, und auch die tmpfiles-Regeln für `/data` warten auf ihn, sodass nichts in den leeren Mountpoint auf der Root-Platte geschrieben wird. Alles andere kommt hoch: sshd, das Mesh, nginx/WAF, CrowdSec, Metriken, shortener, gw-remote, der Exit-Node. Der Boot wartet nicht auf den Mount, der bis zu 10 min dauern darf (`modules/optional-mounts.nix`, nixlab#1327) | `systemctl status /data` und das Kernel-Log über das Mesh; `systemctl start /data` startet die Dienste mit. Ist die Platte weg: der Provider | VM-Test `just test-vm optional-mounts` (2026-12-13); am 2026-12-13 ließ ein langsames `/data` nach dem nächtlichen Neustart aldrin im Emergency-Modus, vor diesem Modul (Vorfall) |
+| **sunni aus** | HostGone nach 10 min | HA-Push | Mail für homelab.example, personal.example und family.example: Stalwart empfängt und liefert nichts mehr. Der Backup-MX (Postfix auf aldrin) hält eingehende Mails für Absender zurück, die es erneut versuchen. Alles andere bleibt unberührt | Provider-Konsole; Restore aus restic auf eine neue Maschine (siehe [Wiederherstellungsreihenfolge](#wiederherstellungsreihenfolge)) | nicht getestet |
+| **GitHub oder das Issue-Token fällt aus** | AlertIssuesFailing nach 15 min (wenn der Empfänger keine Issues anlegen kann) | HA-Push (kritisch); healthchecks.io nur, wenn auch grammi aus ist | Neue Alarme werden keine Issues mehr, jede Warnung bleibt also unsichtbar; kritische Alarme erreichen HA weiter. Ist auch HA aus, kommt nichts an | `journalctl -u alertmanager-github-issues` auf grammi; ein neues Token mit `just alert-issues-token` | nicht getestet |
+| **healthchecks.io selbst fällt aus** | niemand; die eigenen Wege des Labs laufen weiter | – | Die Sicht von außen fehlt: Ausfälle von HA und Internetanschluss werden nicht mehr von außen gemeldet | Konto bei healthchecks.io prüfen; Watchdog und HA-Timer decken grammi weiter ab | nicht getestet |
 | **ursalia aus** | HostGone nach 10 min (auch für gruffis Metriken, die ursalia abholt) | HA-Push | paperless, Immich, HealthLog, Doku, AdGuard (das LAN löst ohne Filter über gruffi auf, Mesh-Clients fallen auf ihr eigenes DNS zurück), der nächtliche Prebuild und das flake.lock-Update, der gruffi-Power-Watchdog | Hardware-Watchdog (60 s) bei hängendem Kernel; sonst vor Ort | AdGuard-Rückfall 2026-11-01; Watchdog-Resets 2026-11-02/03 (Vorfall, kein Test) |
 | **tummi aus** | HostGone nach 10 min | HA-Push | Samba-Freigabe „Daten“ und ihr restic-Job | Vor Ort | nicht getestet |
-| **Ein Remote-Uplink aus** | RemoteUplinkDown nach 30 min | HA-Push | Der Verkehr wechselt nach ~20 s auf den anderen Uplink (`keepalive 2 10`); kein Failover mehr übrig | Meist von selbst. Bekanntes Muster (#145): bis 2026-11-26 fiel uplink1 jede Nacht 22:55–03:05 aus; seitdem zweimal am Tag für ein paar Minuten, etwa 22:53–23:05 und 05:02–05:05, beide Uplinks zusammen etwa 2 Minuten, unter dem `for` der Alarme | Failover 2026-11-02 |
+| **Ein Remote-Uplink aus** | RemoteUplinkDown nach 30 min | Issue | Der Verkehr wechselt nach ~20 s auf den anderen Uplink (`keepalive 2 10`); kein Failover mehr übrig | Meist von selbst. Bekanntes Muster (#145): bis 2026-11-26 fiel uplink1 jede Nacht 22:55–03:05 aus; seitdem zweimal am Tag für ein paar Minuten, etwa 22:53–23:05 und 05:02–05:05, beide Uplinks zusammen etwa 2 Minuten, unter dem `for` der Alarme | Failover 2026-11-02 |
 | **Beide Remote-Uplinks aus** | RemoteSiteUnreachable nach 10 min | HA-Push | Der Remote-Standort ist unerreichbar | Am Standort (ER7206) | Isolationstest 2026-11-02; Totalausfall nicht getestet |
-| **Remote-Uplink flappt** | RemoteUplinkFlapping bei 4 neuen Sitzungen in 30 min, bleibt danach 15 min stehen | HA-Push | Wiederholte kurze Abbrüche von je ein paar Sekunden | Leitung beim Provider oder den ER7206 prüfen | Rückblick auf 2026-11-02 bis -15: hätte nie gefeuert |
-| **Exporter aus / flappt** | TargetDown nach 15 min; TargetFlapping bei 3 Ausfällen in einer Stunde | HA-Push | Fehlende Metriken dieses Exporters; der Dienst selbst kann in Ordnung sein | Exporter oder Scrape neu starten | Rückblick: TargetFlapping hätte in zwei Wochen zweimal gefeuert, beide Male bei Arbeiten am Netz |
+| **Remote-Uplink flappt** | RemoteUplinkFlapping bei 4 neuen Sitzungen in 30 min, bleibt danach 15 min stehen | Issue | Wiederholte kurze Abbrüche von je ein paar Sekunden | Leitung beim Provider oder den ER7206 prüfen | Rückblick auf 2026-11-02 bis -15: hätte nie gefeuert |
+| **Exporter aus / flappt** | TargetDown nach 15 min; TargetFlapping bei 3 Ausfällen in einer Stunde | Issue | Fehlende Metriken dieses Exporters; der Dienst selbst kann in Ordnung sein | Exporter oder Scrape neu starten | Rückblick: TargetFlapping hätte in zwei Wochen zweimal gefeuert, beide Male bei Arbeiten am Netz |
 | **Host liefert nichts mehr** | HostGone nach 10 min | HA-Push | Alle Metriken des Hosts; die übrigen Alarme des Hosts sind unterdrückt | Je nach Host, siehe dessen Zeile | nicht getestet |
 | **Kernel oder PID 1 hängt** | niemand: der Hardware-Watchdog setzt den Host zurück (60 s NUCs, 30 s VMs, softdog auf zummi) | – danach HostGone, wenn er nicht zurückkommt | Kurzer Ausfall, Neustart | Automatisch; HardwareWatchdogInactive, wenn systemd das Gerät nicht hält | zummi 2026-11-03; Ablauf mit `kill -SEGV 1` nicht ausgeführt |
-| **Unit schlägt fehl** | UnitFailed nach ~5 min (Journal), auch zwischen Switches | HA-Push | Dieser Dienst | Beheben und deployen; der Alarm geht, wenn der Fehlschlag aus dem 30-min-Fenster fällt | Selbsttest beschrieben, Datum nicht festgehalten |
-| **Nächtliches Upgrade scheitert** | NixosUpgradeStale nach 26 h (nicht bei Deploy-Hold) | HA-Push | Der Host bleibt auf der alten Generation; ein kaputter Boot legt ihn um 04:00 lahm | Provider-Konsole oder vor Ort; Rückfall auf die vorige Generation | nicht getestet |
-| **Backup scheitert** | BackupRunFailed nach 5 min, BackupNotVerified nach 26 h, BackupBucketNoNewObject (aldrins Sicht) | HA-Push (nachts erst ab 06:00) | Kein neuer verifizierter Snapshot | restic-verified versucht es um 05:15 und 07:15 erneut | `just test-vm restic-verified`, Datum nicht festgehalten |
+| **Unit schlägt fehl** | UnitFailed nach ~5 min (Journal), auch zwischen Switches | Issue | Dieser Dienst | Beheben und deployen; der Alarm geht, wenn der Fehlschlag aus dem 30-min-Fenster fällt | Selbsttest beschrieben, Datum nicht festgehalten |
+| **Nächtliches Upgrade scheitert** | NixosUpgradeStale nach 26 h (nicht bei Deploy-Hold) | Issue | Der Host bleibt auf der alten Generation; ein kaputter Boot legt ihn um 04:00 lahm | Provider-Konsole oder vor Ort; Rückfall auf die vorige Generation | nicht getestet |
+| **Backup scheitert** | BackupRunFailed nach 5 min, BackupNotVerified nach 26 h, BackupBucketNoNewObject (aldrins Sicht) | Issue (nachts erst ab 06:00) | Kein neuer verifizierter Snapshot | restic-verified versucht es um 05:15 und 07:15 erneut | `just test-vm restic-verified`, Datum nicht festgehalten |
 | **Platte voll** | DiskFull über 85 % für 15 min | HA-Push | Je nach Mount | Platz schaffen | nicht getestet |
-| **Zertifikat nicht erneuert** | CertExpiring unter 21 Tagen (Datei), ServedCertExpiring unter 14 Tagen (ausgeliefert) | HA-Push | Noch nichts – erneuert wird ab 30 Tagen | ACME/deSEC prüfen; den Listener neu laden | nicht getestet |
-| **Matter-Meldungen verworfen** | MatterReportsRejected 5 min nach einem einzelnen abgewiesenen Report (bleibt 30 min); MatterDevicesUnavailable nach 30 min | HA-Push (über HA, also nicht, wenn HA aus ist) | Bewegungs- und Türmeldungen erreichen HA nicht | Adresse in gruffis Matter-Regeln korrigieren (nixlab#46) | Vorfall 2026-11-14 |
+| **Zertifikat nicht erneuert** | CertExpiring unter 21 Tagen (Datei), ServedCertExpiring unter 14 Tagen (ausgeliefert) | Issue | Noch nichts – erneuert wird ab 30 Tagen | ACME/deSEC prüfen; den Listener neu laden | nicht getestet |
+| **Matter-Meldungen verworfen** | MatterReportsRejected 5 min nach einem einzelnen abgewiesenen Report (bleibt 30 min); MatterDevicesUnavailable nach 30 min | Issue | Bewegungs- und Türmeldungen erreichen HA nicht | Adresse in gruffis Matter-Regeln korrigieren (nixlab#46) | Vorfall 2026-11-14 |
 
 ### Lücken
 
 - Home Assistant und der Internetanschluss zu Hause sind nur über healthchecks.io abgedeckt. Dessen Karenzzeit ist dort eingestellt, nicht in diesem Repository.
 - Keine der Zeilen zum Alarmweg (grammi, HA, Mesh, Internet) ist Ende zu Ende geprobt.
 - Der gruffi-Power-Watchdog schaltet noch nicht; scharf geht er erst nach einer Woche Trockenlauf und einer Probe (nixlab#177).
-- Für den NetBird-Management-Server gibt es keinen eigenen Alarm.
+- NetBird-Management hat `NetbirdManagementDown`, das aber nur den Prozess sieht (die Metrik-Abfrage), keine hängende API. Kein Alarm verfolgt das Alter des OpenWrt-Releases von gruffi, den APs und den Switches: Die Geräte melden ihr Release (`node_os_info`), aber nichts im Lab kennt das neueste Upstream-Release, eine Metrik braucht also zuerst einen Schreiber (nixlab#1748).
+
+Weiter mit: [just-Rezepte](#just-rezepte).
+
+## Wiederherstellungsreihenfolge
+
+In welcher Reihenfolge das Lab nach einem Totalverlust neu aufgebaut wird, was jeder Schritt braucht und was verloren ist, wenn auch das Backup-Ziel fehlt. Die Seite fasst Fakten von anderen Seiten zusammen und bringt kein eigenes Verfahren mit. Nichts davon wurde als Ganzes geübt. Der Restore eines einzelnen Hosts ist getestet ([Restore testen](#restore-testen)); eine Maschine mieten, NixOS installieren und DNS umstellen nicht.
+
+### Voraussetzungen
+
+Ohne diese vier startet nichts von dem, was folgt.
+
+| Voraussetzung | Wofür | Wo sie liegt |
+| --- | --- | --- |
+| Recovery-Schlüssel `admin-pq` | Entschlüsselt die Secrets jedes Hosts (jede Host-Datei ist für den Host-Schlüssel und diesen Schlüssel verschlüsselt) und `terraform/secrets.yaml`, damit auch die Passphrase des OpenTofu-State | 1Password und eine Papierkopie offline ([Secrets](#secrets-sops-nix-age)) |
+| GitHub | Das Repository (Konfiguration, `inventory.json`, eingecheckter verschlüsselter OpenTofu-State) und die Alarm-Issues | github.com/admin/nixlab; ein Klon auf der Workstation reicht zum Start |
+| deSEC | Öffentliches DNS, Zertifikatsprüfung (DNS-01) | Zugangsdaten in `dns/creds.sops.json`, für `admin-pq` verschlüsselt |
+| Garage S3 auf aldrin | Das restic-Ziel jedes Hosts | Wird als Erstes aufgebaut (Schritt 3), siehe [aldrin verloren](#aldrin-verloren-die-restic-quelle-ist-weg) |
+
+### Reihenfolge
+
+1. **Workstation.** Repository klonen, den sops-Schlüssel aus `admin-pq` einrichten ([Rezepte](#just-rezepte)). Der OpenTofu-State kommt mit dem Checkout ([OpenTofu](#nixos--opentofu)).
+2. **DNS.** deSEC-Einträge aus `dns/dnsconfig.js` mit `just/dns.just`. Spätere Schritte brauchen auflösbare Namen.
+3. **aldrin.** Installieren und zuerst Garage S3 hochbringen: Es ist das restic-Ziel, also kann kein anderer Host zurückspielen, bevor es antwortet. Die eigenen Daten (S3-Buckets, OpenCloud) haben keine restic-Kopie, siehe [aldrin verloren](#aldrin-verloren-die-restic-quelle-ist-weg). Danach OpenCloud, shortener, gw-remote und die Doku-Seite.
+4. **zummi** (Pocket ID), aus restic. Grist auf grammi braucht es zum Start, und jeder Login hängt daran.
+5. **grammi**, aus restic. NetBird-Management, Traefik, Monitoring und Alerting. Bis es zurück ist, können keine neuen Mesh-Peers beitreten.
+6. **sunni.** Mail (Stalwart), aus restic. Der Backup-MX auf aldrin hat inzwischen Mails zwischengespeichert; Absender versuchen es begrenzte Zeit erneut.
+7. **ursalia, tummi, zorlock, cuckoosegg, remote-collector.** Zu Hause und vor Ort. ursalia, tummi und zorlock kommen aus restic. cuckoosegg und remote-collector haben keinen restic-Job: Sie werden aus der Konfiguration neu aufgebaut, und die lokalen Metriken und Logs von remote-collector gehen mit der Maschine verloren.
+8. **gruffi und die übrigen Appliances.** OpenWrt- und Hersteller-Geräte liegen nicht in restic; ihre Konfiguration steht in diesem Repository.
+
+Für jeden NixOS-Host: installieren, `/var/lib/nixos` **vor der ersten Aktivierung** zurückspielen (uid-Maps, siehe [Befund 4 des Restore-Tests](#was-der-test-gefunden-hat)), den neuesten Snapshot zurückspielen, prüfen, dass Host-Schlüssel und age-Schlüssel `/var/lib/sops-nix/key.txt` zu `inventory.json` und `.sops.yaml` passen, dann aktivieren.
+
+> **Reihenfolge der Schritte 4 und 5**
+>
+> Der Start von grammi braucht keinen Login, aber grist-core auf grammi braucht Pocket ID. Der Restore-Test fand das am 2026-11-02 ([Befunde](#was-der-test-gefunden-hat)). zummi zuerst zurückspielen.
+
+### aldrin verloren, die restic-Quelle ist weg
+
+Das restic-Repository jedes Hosts liegt in Garage auf aldrin. Gehen aldrin und sein `/data` verloren, sind die Backups von grammi, zummi, sunni, ursalia, tummi und zorlock in Garage mit weg, bis auf den Paperless-Export, den ursalia zusätzlich nach BorgBase schreibt (siehe unten). aldrin hat kein Provider-Backup; die btrbk-Snapshots liegen lokal auf derselben Platte ([Ausfallverhalten](#ausfallverhalten), nixlab#22).
+
+Was ohne Garage überlebt: die Konfiguration (GitHub), die Secrets (verschlüsselt im Repository, mit `admin-pq` lesbar), das DNS (Repository), der nächtliche Paperless-Export, den ursalia nach BorgBase schreibt (restic-Job `borgbase`, append-only; Restore-Schritte im Kopf von `hosts/ursalia/backup.nix`), und alles, was ein Host noch auf der eigenen Platte hat.
+
+Was nicht: die Historie jedes restic-Repositorys. Ein Host, der noch läuft, behält seine Daten, und sein nächstes Backup kann ein neues Repository beginnen, sobald es ein neues Garage gibt. Ein Host, der zugleich mit aldrin verloren geht, verliert seine Daten.
+
+Entschieden am 2026-12-21: Es wird eine zweite Kopie der Repositories außerhalb von aldrin geben. Sie wird in [nixlab#1745](https://github.com/admin/nixlab/issues/1745) verfolgt (zweite Backup-Kopie bei einem anderen Anbieter) und ist noch nicht eingerichtet.
+
+### Probelauf
+
+Die Seite soll einmal im Jahr durchgegangen werden, am besten mit einem Host, der auf einer Ersatzmaschine neu aufgebaut wird. Das Datum des ersten Probelaufs kommt in nixlab#1742. Befunde fließen in diese Seite zurück.
 
 Weiter mit: [just-Rezepte](#just-rezepte).
 
@@ -1507,7 +1656,8 @@ Weiter mit: [just-Rezepte](#just-rezepte).
 | `just garage-admin-token` | Garages Admin-Token per SSH von aldrin nach `terraform/secrets.yaml` kopieren – einmal, und wieder nach jeder Rotation |
 | `just spamhaus-dqs-key` | Spamhaus-DQS-Key für aldrins Backup-MX (`hosts/aldrin/backup-mx.nix`), ohne Echo eingelesen und auf aldrin gesetzt (die Workstation kann dessen `secrets.yaml` nicht öffnen), dann zurückgeholt; auch zum Rotieren. Danach committen und aldrin deployen |
 | `just desec-key <host>` / `desec-verify` | deSEC-Token tauschen (Konto nach den Namen des Hosts) bzw. Scopes von jedem Host aus prüfen |
-| `just desec-expiry` | Ablaufdaten der ACME-Tokens mit Laufzeit (ursalia, zorlock) nach `terraform/desec-tokens/acme-expiry.json` schreiben; läuft nach `desec-apply` und `desec-key` (committen, grammi deployen; Alarm DesecTokenExpiring 30 Tage vorher) |
+| `just desec-expiry` | Ablaufdaten der Tokens mit Laufzeit schreiben: ACME-Tokens (ursalia, zorlock) nach `terraform/desec-tokens/acme-expiry.json`, DNSControl-Tokens und dyndns-Token nach `token-expiry.json`; läuft nach `desec-apply`, `desec-key`, `desec-dnscontrol-key` und `desec-ddns-key` (committen, grammi deployen; Alarm DesecTokenExpiring 30 Tage vorher) |
+| `just pocketid-api-key` / `pocketid-api-key-expiry` | Tofus Pocket-ID-API-Key in `terraform/secrets.yaml` ablegen und sein Ablaufdatum nach `terraform/pocket-id/api-key-expiry.json` schreiben (das zweite Rezept allein aktualisiert nur das Datum, von einem Admin-Gerät; `pocketid-plan` und `pocketid-apply` rufen es zuerst auf). Beide Dateien committen, grammi deployen; Alarm PocketIdApiKeyExpiring 30 Tage vorher |
 | `just desec-plan [konto]` / `desec-apply [konto]` | Tofu für die Tokens eines deSEC-Kontos aus `terraform/desec-accounts.json` (Standard `homelab`, sonst `remote`) |
 | `just desec-remote-adopt` | Einmal: die Tokens im deSEC-Konto des Remote anlegen (nur bei leerem State) |
 | `just desec-dnscontrol-key [konto]` | DNSControl-Token eines deSEC-Kontos (nur dessen Zonen, `terraform/modules/desec-zone-token`) nach `dns/creds.sops.json`, unter dem Schlüssel `dnscontrolCreds` aus `terraform/desec-accounts.json` (`desec` für `homelab`, `desec_remote` für `remote`) |
@@ -1515,7 +1665,7 @@ Weiter mit: [just-Rezepte](#just-rezepte).
 | `just gruffi-ddns-token` | Den dyndns-Token nach einer Rotation mit `just desec-ddns-key` auf das laufende gruffi bringen (von gusto, LAN oder Mesh) |
 | `just dns-gen` | `dns/generated.js` aus den Host-Konfigurationen (`services.dnscontrol`) neu schreiben; danach `dns-preview`, `dns-push` |
 | `just dns-check`, `just dns-preview`, `just dns-push` | DNSControl auf `dns/`: Offline-Prüfung, Vorschau, Push nach Rückfrage (Zugangsdaten per sops) |
-| `just host-roles` | `lib/host-roles.json` aus den Host-Konfigurationen neu schreiben (Deploy-Art für `hosts`/`push_hosts` im `justfile`, NetBird-Setup-Key-Gruppe, Exit-Nodes und Namen nur im Mesh für `terraform/netbird`, Deploy-Key für `terraform/github`, Wartungsmodus für `maintenance_hosts`: `maintenance`, `maintenance-list`, `maintenance-token`); bei einem neuen Host danach `netbird-plan` und `github-key <host>` |
+| `just host-roles` | `lib/host-roles.json` aus den Host-Konfigurationen neu schreiben (Deploy-Art für `hosts`/`push_hosts` im `justfile`, NetBird-Setup-Key-Gruppe, Exit-Nodes und Namen nur im Mesh für `terraform/netbird`, Deploy-Key für `terraform/github`, Wartungsmodus für `maintenance_hosts`: `maintenance`, `maintenance-token`); bei einem neuen Host danach `netbird-plan` und `github-key <host>` |
 | `just public-addresses` | `lib/public-addresses.json` aus `lab.publicAddress` der Hosts neu schreiben (CrowdSec-Allowlist, Pinning der deSEC-Tokens); danach öffentliche VMs deployen und `desec-apply` |
 | `just desec-names` | `terraform/desec-tokens/acme-names.json` aus der Flake neu schreiben (Namen, die jeder Token schreiben darf); danach `desec-apply` |
 | `just nanokvm-mcp-key` | MCP-API-Key des NanoKVM Go+ verschlüsselt für ursalia ablegen (danach committen, ursalia deployen) |
@@ -1543,11 +1693,11 @@ Weiter mit: [Troubleshooting](#troubleshooting).
 ## Troubleshooting
 
 - Nach einem `nixos-rebuild` sagt `systemctl --failed` nichts über die Vergangenheit – der Switch räumt Failed-States ab. Stattdessen `journalctl -u <unit>`.
-- Mesh weg (grammi ausgefallen, gusto nicht im Mesh): root auf aldrin, grammi und zummi (öffentliche Adresse) über den admin-Sprung, `ssh -i ~/.ssh/pub/<host>.homelab.example.pub -J admin@<host>.homelab.example root@<eigene nb-mesh-Adresse>`; nach einem Neustart während des Ausfalls nur die Provider-Konsole mit `just root-password-show <host>` – siehe [Notzugang](#netzwerk).
+- Mesh weg (grammi ausgefallen, gusto nicht im Mesh): root auf aldrin, grammi, sunni und zummi nur über die Provider-Konsole mit `just root-password-show <host>`. Die Konsole von IONOS (zummi) nimmt kein Einfügen an: erst in das schwarze Bild klicken, dann tippt `just root-password-type zummi` das Passwort – siehe [Notzugang](#netzwerk).
 - Netz eines NixOS-Hosts (systemd-networkd seit #664): `networkctl` listet die Links – verwaltete `routable (configured)`, `nb-mesh`, `ve-*`, `podman*` absichtlich `unmanaged`; `networkctl status <if>` zeigt Adressen, Routen und die `.network`-Datei, `journalctl -u systemd-networkd` den Verlauf. Routen und Policy-Regeln von NetBird sind fremder Zustand, den networkd in Ruhe lässt (`ManageForeign* = false`). Das Netz nur mit `just try-confirm <host> 10 rollback=reboot` ändern ([Branch vor dem Merge testen](#branch-vor-dem-merge-auf-einem-host-testen)); kommt ein Host nicht zurück, im Boot-Menü die vorige Generation, dann Provider-Konsole (VMs) oder lokale Konsole (NUCs).
 - Tofu-Rezepte verweigern den Lauf gegen leeren State, damit keine zweite `servers`-Gruppe oder Token-Garnitur entsteht.
 - WLAN auf tummi: `iw dev wlo1 link` zeigt Band, Signal und PHY-Modus. Das 5-GHz-Netz des Routers liegt auf Kanal 36–48 ohne DFS mit 100 TU Beacon-Intervall; Band, Signal, Raten und PHY-Modus gehen auch an VictoriaMetrics (node_exporter-Collector `wifi` plus `wifi_link_*`), Grafana-Dashboard „Homelab / Wi-Fi“.
-- Nach einem Netzwechsel kann NetBird minutenlang an einem toten P2P-Weg festhalten und trotzdem `Connected` zeigen (gesehen auf ursalia, 2026-10-19). Abhilfe: `systemctl restart netbird-mesh` auf dem Host; bei totem Mesh auf aldrin, grammi und zummi über den admin-Sprung, auf den Heim-Hosts (ursalia, tummi) nur aus dem Heim-LAN oder vor Ort.
+- Nach einem Netzwechsel kann NetBird minutenlang an einem toten P2P-Weg festhalten und trotzdem `Connected` zeigen (gesehen auf ursalia, 2026-10-19). Abhilfe: `systemctl restart netbird-mesh` auf dem Host; bei totem Mesh auf aldrin, grammi, sunni und zummi über die Provider-Konsole, auf den Heim-Hosts (ursalia, tummi) nur aus dem Heim-LAN oder vor Ort.
 - Ein Proxy-Dienst hängt im NetBird-Dashboard bei „Issuing certificate…“ oder liefert von außen einen TLS-Fehler („internal error“): `just netbird-proxy-certs` – fragt die Namen ohne Zertifikat von außen ab und startet `netbird-proxy` auf grammi neu (NetBird-Diskussion #7118). Läuft auch am Ende von `just netbird-apply`.
 - Ein Host ist ohne Shutdown im Journal neu gestartet: im vorigen Boot nach dem Hardware-Watchdog suchen, `journalctl -b -1 -k | grep -i watchdog` („watchdog did not stop!“ heißt, ein Prozess hat ihn scharf geschaltet und ohne Magic Close losgelassen). Wo `services.hardwareWatchdog` an ist, hält systemd das Gerät, jeder andere Prozess bekommt EBUSY; `fuser -v /dev/watchdog0` zeigt den Halter, `wdctl` den Timeout. Test: `kill -SEGV 1` muss den Host innerhalb eines Timeouts zurücksetzen (#117).
 
@@ -1572,6 +1722,7 @@ Das NetBird-Mesh, DNS, der Reverse Proxy und wer was erreichen darf.
     - [Öffentliche DNS-Records anlegen](#öffentliche-dns-records-anlegen)
     - [Zertifikat für eine Shelly-Steckerleiste](#zertifikat-für-eine-shelly-steckerleiste)
     - [Zertifikat für das LuCI eines OpenWrt-Geräts](#zertifikat-für-das-luci-eines-openwrt-geräts)
+    - [30-Minuten-SSH-Zertifikate für den Agenten](#30-minuten-ssh-zertifikate-für-den-agenten)
 
 -   **Verstehen**: warum es so gebaut ist
 
@@ -1824,6 +1975,59 @@ Das LuCI der OpenWrt-Geräte im Verwaltungsnetz (APs, Switches) bekommt ein Let'
 
 Weiter mit: [Netzwerk](#netzwerk).
 
+## 30-Minuten-SSH-Zertifikate für den Agenten
+
+`lab-cert` auf gusto signiert ein kurzlebiges SSH-Zertifikat mit der User-CA des Labs (ein YubiKey-Schlüssel) und gibt es dem ssh von Claude Code. Die Seite der Hosts steht unter [sshd: User-CA](#sshd-user-ca-für-die-zertifikate-des-agenten) ([admin/nixlab#1962](https://github.com/admin/nixlab/issues/1962)); diese Seite beschreibt die Signier-Routine ([admin/nixlab#1964](https://github.com/admin/nixlab/issues/1964), Spezifikation [#1960](https://github.com/admin/nixlab/issues/1960)). Code: `hosts/gusto/lab-cert.sh`, `hosts/gusto/lab-cert.nix`.
+
+### Zertifikat ausstellen
+
+```sh
+lab-cert read [--issue <n>] [--reason <text>]
+lab-cert root <host>... --issue <n> --reason <text>
+```
+
+- `read` signiert den Principal `agent-read` (Anmeldung als Benutzer `agent`, Forced Command mit fester Liste lesender Fragen).
+- `root` signiert je Host einen Principal `agent-root@<host>`. `--issue` und `--reason` sind Pflicht; die Key-ID ist `claude/<session>/<issue>/<reason>` (der Grund wird auf einfache Zeichen gekürzt). Die Session kommt aus `CLAUDE_CODE_SESSION_ID`, dann `LAB_CERT_SESSION`, sonst `none`.
+
+Pro Aufruf: ein flüchtiger ed25519-Schlüssel, signiert mit `-V +30m` und einer eindeutigen Seriennummer (die Millisekunde), ein Arbeitsverzeichnis je Ausstellung. Schlüssel und Zertifikat kommen in einen eigenen ssh-agent (`ssh-add -t 1800`, Socket `$XDG_STATE_HOME/lab-cert/agent.sock`), danach werden die Schlüsseldateien gelöscht. Vor dem Antippen erscheint die Benachrichtigung „Antippen: cert agent-root@zummi: <Grund>“ ([`yubikey-touch.nix`](https://github.com/admin/nixlab/blob/main/hosts/gusto/yubikey-touch.nix)).
+
+Abgelehnt, solange ein anderer `ssh-sk-helper` oder `ssh-keygen` den YubiKey belegt (eine Git-Signatur, eine ssh-Anmeldung): `lab-cert` versucht es einmal nach 3 Sekunden erneut und bricht dann ab.
+
+Jede Ausstellung hängt eine JSON-Zeile an `$XDG_STATE_HOME/lab-cert/issuances.jsonl`: `v`, `serial`, `keyid`, `kind`, `principals`, `hosts`, `session`, `issue`, `reason`, `issued_at`, `valid_until`.
+
+### Status
+
+```sh
+lab-cert status          # lesbar
+lab-cert status --json   # Schema 1
+```
+
+Das JSON hat `schema`, `now`, `agent` (`socket`, `running`, `identities`) und `certificates`: ein Eintrag je Zertifikat, das jetzt gültig ist und dessen Schlüssel der Agent noch hält, mit `remaining_seconds`.
+
+### Wie ssh es benutzt
+
+`hosts/gusto/ssh.nix` hat `Match exec`-Blöcke (vor den YubiKey-Blöcken) für jeden NixOS-Host, mit Kurz- und Mesh-Namen: für `root@<host>` und für `agent@<host>`. Sie gelten nur, wenn **beides** zutrifft:
+
+1. ssh läuft in einer Claude-Code-Session (`CLAUDECODE` ist gesetzt).
+2. `lab-cert match` findet ein gültiges Zertifikat für diesen Host (Principal und Host im Log, nicht abgelaufen, vom Agenten noch gehalten).
+
+Dann nutzt ssh den eigenen Agenten und das öffentliche Zertifikat `$XDG_STATE_HOME/lab-cert/pub/<principal>.pub`. Es baut jedes Mal eine eigene Verbindung auf (kein `ControlMaster`), teilt also nie eine mit deinen Logins, und keine überdauert den Befehl. Sonst gelten die Blöcke nicht, und dein eigenes ssh behält seine Schlüssel und sein Verhalten. Prüfung: `ssh -G zummi | grep -i lab-cert` zeigt in einer normalen Shell nichts, in einer Session mit gültigem Zertifikat den Agent-Pfad.
+
+### Einstellungen (Umgebung, für Tests)
+
+| Variable | Standard |
+| --- | --- |
+| `LAB_CERT_CA_KEYS` | die YubiKey-Handles `~/.ssh/yubikey/id_ed25519_sk_rk_lab-user-ca-{s,r}`, in dieser Reihenfolge |
+| `LAB_CERT_STATE_DIR` | `$XDG_STATE_HOME/lab-cert` |
+| `LAB_CERT_VALIDITY` | `+30m` |
+| `LAB_CERT_AGENT_LIFETIME` | `1800` (Sekunden) |
+
+### Test und Ausrollen
+
+`just test-vm lab-cert` nutzt eine Software-CA und einen Test-sshd: ausstellen, anmelden, Ablehnung nach Ablauf, `status --json`, die Match-Blöcke in und außerhalb einer Session, der Wiederholversuch bei belegtem YubiKey. Der YubiKey selbst gehört nicht dazu.
+
+Nach dem Merge: `just mac-switch gusto`, dann ein Live-Test mit dem YubiKey, sobald der CA-Schlüssel existiert und die Hosts ihm vertrauen (`lab.ssh.userCA.keyFiles`).
+
 ## Netzwerk
 
 - **NetBird-Mesh** (`192.0.2.0/24` und `2001:db8:203:0::/64`, Peer-Namen unter `peer.homelab.example`): Control Plane auf grammi, Login über Pocket ID. Private Range (RFC 1918) statt CGNAT, weil tailscaled Pakete aus 100.64/10 verwarf, solange beide Clients parallel liefen; ein Umnummerieren würde heute jeden Peer verschieben.
@@ -1836,7 +2040,7 @@ Weiter mit: [Netzwerk](#netzwerk).
 - **Exit-Nodes und IPv6:** aldrin und zummi als Exit-Nodes für die Gruppe `exit-nodes`; das Mesh ist Dualstack (`2001:db8:203:0::/64`) – siehe [Exit-Nodes & IPv6](#exit-nodes--ipv6).
 - **Hackspace:** Route über cuckoosegg für `hackspace-access`. cuckoosegg selbst darf nur grammis Ingest (TCP 8437, vmauth: nur schreiben, nur als es selbst) erreichen und nur vom MacBook per SSH erreicht werden.
 - **Hackspace-Namen pro Gerät:** Die Domain-Resource `hackspace-names` (`*.internal.hackspace.example`, seit 2026-11-13) gibt `hackspace-access`-Geräten außerhalb des Hackspaces die interne Sicht des Hackspace-Routers: A-Records und ULAs statt nur öffentlicher GUAs. Der NetBird-Client schickt die Anfragen an den DNS-Forwarder auf cuckoosegg und routet jede Antwort-Adresse, IPv4 wie IPv6, über cuckoosegg. Standardmäßig ausgewählt; abschalten im Networks-Menü oder mit `netbird networks deselect hackspace-names`, dann gilt wieder die öffentliche Sicht. Im Hackspace selbst greift der Posture-Check `not-in-hackspace`. Die Apex `internal.hackspace.example` bleibt öffentlich. cuckoosegg nimmt DNS nur per DHCPv4 vom Hackspace-Router an, nicht aus Router Advertisements – ein zweites Gerät in VLAN 10 kündigt sich dort als DNS-Server an und liefert keine A-Records.
-- **Notzugang bei totem Mesh** (grammi weg, gusto aus dem Mesh): für die Hosts mit öffentlicher Adresse (aldrin, grammi, zummi) über admin auf dem öffentlichen Namen des Hosts zu seiner eigenen Mesh-Adresse springen, `ssh -i ~/.ssh/pub/<host>.homelab.example.pub -J admin@<host>.homelab.example root@<eigene nb-mesh-Adresse>` (die Adresse: `ip -4 -o addr show dev nb-mesh` als admin). root kommt hinein, weil die Verbindung auf der Mesh-Adresse ankommt (`modules/ssh.nix`); ein funktionierendes Mesh braucht es nicht, nur die Adresse noch auf `nb-mesh` – also nicht nach einem Neustart während des Ausfalls. Dann: Provider-Konsole (realtox: aldrin, grammi; IONOS: zummi) mit dem root-Passwort aus `just root-password-show <host>`. Beides am 2026-11-15 geprobt. Tailscale, der frühere Notzugang, ist seit [nixlab#360](https://github.com/admin/nixlab/issues/360) weg.
+- **Notzugang bei totem Mesh** (grammi weg, gusto aus dem Mesh): die Provider-Konsole des Hosts (realtox: aldrin, grammi; IONOS: zummi; auch sunni, eine gemietete VM) mit dem root-Passwort aus `just root-password-show <host>`. Seit [nixlab#1727](https://github.com/admin/nixlab/issues/1727) erlaubt sshd TCP-Weiterleitung nur auf der Mesh-Adresse und listet die Konten, die sich anmelden dürfen (`AllowUsers`, `modules/ssh.nix`); admin kann auf der öffentlichen Adresse also nicht mehr zu root auf der eigenen Mesh-Adresse des Hosts springen (`ssh -J`, der Weg der Proben vom 2026-11-15). Tailscale, der frühere Notzugang, ist seit [nixlab#360](https://github.com/admin/nixlab/issues/360) weg.
 
 ### Exit-Nodes & IPv6
 
@@ -1898,7 +2102,7 @@ Warum NAT66 und keine öffentlichen Adressen für die Clients: Die Overlay-Adres
 
 #### Dualstack im Mesh
 
-Seit 2026-10-25 ist das ganze Mesh Dualstack. Jeder Peer bekommt neben seiner Adresse aus `192.0.2.0/24` eine aus der ULA `2001:db8:203:0::/64` (`ipv6_enabled_groups` = All, `terraform/netbird/main.tf`). Peer-Namen unter `peer.homelab.example` und die Dienstnamen (`garage-ui`, `dokumente`, `doku`, `ollama`, `acme`, `terraform/netbird/mesh-services.tf`) haben AAAA neben A; NetBird liefert AAAA nur an Peers, die selbst v6 haben. Die Apple TVs (Client 0.66) bleiben bei v4.
+Seit 2026-10-25 ist das ganze Mesh Dualstack. Jeder Peer bekommt neben seiner Adresse aus `192.0.2.0/24` eine aus der ULA `2001:db8:203:0::/64` (`ipv6_enabled_groups` = All, `terraform/netbird/main.tf`). Peer-Namen unter `peer.homelab.example` und die Dienstnamen (`garage-ui`, `paperless`, `doku`, `ollama`, `acme`, `terraform/netbird/mesh-services.tf`) haben AAAA neben A; NetBird liefert AAAA nur an Peers, die selbst v6 haben. Die Apple TVs (Client 0.66) bleiben bei v4.
 
 Die Range steht überall neben `192.0.2.0/24`: root-SSH (`modules/ssh.nix`), CrowdSec-Whitelist, Doku-Site, garage-ui auf aldrin, Paperless und Samba auf ursalia, Traefiks `trustedIPs` auf grammi, Caddy auf zorlock. `admin-peers.json` führt pro Gerät v4 und v6. Wer eine neue Allowlist für das Mesh anlegt, trägt beide Ranges ein.
 
@@ -1980,7 +2184,7 @@ Weiter mit: [Zugriff](#zugriff).
 
 ## Zugriff
 
-Öffentlich offen sind nur 22/80/443. root-SSH lässt `modules/ssh.nix` nur auf der Mesh-Adresse des Hosts zu (auch über den admin-Sprung oben); jeder Host hat ein eigenes Login-Keypair. Mesh heißt dabei beide Ranges, `192.0.2.0/24` und `2001:db8:203:0::/64` ([Dualstack](#dualstack-im-mesh)).
+Öffentlich offen sind nur 22/80/443. root-SSH lässt `modules/ssh.nix` nur auf der Mesh-Adresse des Hosts zu; jeder Host hat ein eigenes Login-Keypair. Mesh heißt dabei beide Ranges, `192.0.2.0/24` und `2001:db8:203:0::/64` ([Dualstack](#dualstack-im-mesh)).
 
 ### Wer erreicht die Server
 
@@ -2062,6 +2266,23 @@ Seitdem setzt `modules/ssh.nix` auf jedem NixOS-Host `PerSourcePenaltyExemptList
 - **Ein neues oder geändertes Admin-Gerät:** `just netbird-apply`, danach deployen. Bis dahin wird das Gerät wie jede andere Quelle bestraft, nie härter als vorher ausgesperrt.
 - **OpenWrt-Geräte** (gruffi, chummi, die APs, die Switches): `openwrt/sshd-admin-exempt.sh` schreibt dieselbe Zeile in die sshd-Drop-ins aus `openwrt/*/gen-files.sh`, mit den Mesh-Adressen aus `admin-peers.json` und zusätzlich gustos LAN-Adresse aus `inventory.json`. Ein Gerät bekommt sie mit seinem nächsten Image-Build (gruffi seit 2026-12-12 auch live). Über das Mesh wirkt sie nur auf gruffi und chummi, die selbst NetBird-Peers sind: Die APs und Switches sehen Mesh-Verkehr maskiert vom Routing-Peer (gruffi oder ursalia), dort gilt die Ausnahme nur aus dem LAN. Die Adressen der Routing-Peers stehen bewusst nicht in der Liste, sonst wäre jeder ausgenommen, der über das Mesh hereinkommt.
 
+### sshd: User-CA für die Zertifikate des Agenten
+
+`modules/ssh-user-ca.nix` (von `modules/ssh.nix` eingebunden, [admin/nixlab#1962](https://github.com/admin/nixlab/issues/1962), Spezifikation [#1960](https://github.com/admin/nixlab/issues/1960)) lässt die NixOS-Hosts der SSH-User-CA des Labs vertrauen. Die Option `lab.ssh.userCA.keyFiles` listet die öffentlichen CA-Schlüssel (eine zweite Zeile ersetzt eine CA ohne Lücke). **Leer ändert sie nichts**; die echten Schlüssel (`hosts/gusto/ssh/yubikey/lab-user-ca-s.pub` des primären YubiKeys und `lab-user-ca-r.pub` des Ersatzes) werden für jeden NixOS-Host in `profiles/common.nix` gesetzt, nicht im Modul.
+
+Mit gesetzter CA bekommt sshd `TrustedUserCAKeys`, `ExposeAuthInfo` und `AuthorizedPrincipalsFile /etc/ssh/authorized_principals.d/%u`. Nur zwei Benutzer haben so eine Datei, ein Zertifikat gilt also für niemanden sonst:
+
+| Principal | Login als | Forced Command |
+| --- | --- | --- |
+| `agent-read` | `agent` (unprivilegiert) | `lab-agent-read`: `version`, `failed`, `active <Unit>`, `journal <Unit>` (Units aus `lab.ssh.userCA.readJournalUnits`, eine Allowlist); nur einfache Wörter |
+| `agent-root@<Host>` | `root`, nur auf der Mesh-Adresse | `lab-agent-root`: protokolliert, führt den Befehl dann wie `$SHELL -c` aus, damit `nix copy`, `nixos-rebuild --target-host` und `just try` laufen |
+
+Beide Wrapper schreiben je Anfrage eine JSON-Zeile ins Journal (`journalctl -t lab-agent-read` / `-t lab-agent-root`): `{"v":1,"keyid":…,"serial":…,"command":…,"verdict":…}`; lässt sich die Zeile nicht schreiben, läuft nichts. Auch sshds eigene Login-Zeile trägt Key-ID und Serial. Die Schlüssel der einzelnen Hosts bleiben unverändert. Ein Principal nennt genau einen Host, ein Root-Zertifikat für einen anderen Host wird abgelehnt. Test: `just test-vm ssh-user-ca` (Software-CA; abgelaufene Zertifikate, fremde Principals und Zertifikate für andere Hosts werden abgelehnt).
+
+**Gültigkeitsgrenze:** sshd begrenzt die Gültigkeit eines Zertifikats nicht, daher lesen beide Wrapper sie aus dem Zertifikat und verweigern (mit Log `refused-lifetime`) alles, was länger als `lab.ssh.userCA.maxValiditySeconds` (Standard 3600) gilt oder kein Ende hat. Eine Sperrliste gibt es nicht; ein Zertifikat endet durch Ablauf.
+
+**Dashboard:** `hosts/grammi/dashboards/agent-certificates.json` (Homelab / Agent SSH certificates, [admin/nixlab#1965](https://github.com/admin/nixlab/issues/1965)) liest die JSON-Zeilen der Wrapper (Journal-Tags `lab-agent-read` und `lab-agent-root`) und sshds Login-Zeilen aus VictoriaLogs: Zertifikat-Logins, Root-Zertifikat-Logins, Befehle und Ablehnungen je Host und Key-ID. Kein neuer Shipper: Die Zeilen kommen mit dem Journal jedes Hosts. `tests/agent-certificates-dashboard.nix` führt die Abfragen der Panels gegen Beispielzeilen aus.
+
 ### Zertifikate: deSEC-Tokens und CAA
 
 Jeder Host holt seine Zertifikate per DNS-01 mit einem eigenen deSEC-Token (`terraform/desec-tokens`). Seit 2026-11-15 darf jeder Token nur die `_acme-challenge`-TXT-Records der Namen seines Hosts schreiben (`acme-names.json`, von `just desec-names` aus `security.acme.certs` abgeleitet), sonst nichts; die Tokens der VMs sind zusätzlich an die öffentliche Adresse des Hosts gebunden (`lib/public-addresses.json`, von `just public-addresses` aus `lab.publicAddress` der Hosts). Kein Token kann ein Zertifikat für den Namen eines anderen Hosts oder eine Wildcard bekommen. Die beiden Tokens, die sich an keine Adresse binden lassen (ursalia, zorlock an der Heimleitung), laufen zusätzlich nach 365 Tagen ab (`max_age`, nixlab#359): Der Alarm DesecTokenExpiring warnt 30 Tage vorher, `just desec-key <host>` erneuert, und `terraform/desec-tokens/acme-expiry.json` (von `just desec-expiry` geschrieben) bringt das Datum zu grammi.
@@ -2072,7 +2293,7 @@ Let's Encrypt sucht CAA am Namen, folgt einem CNAME und steigt, wenn dort nichts
 
 | Record an | Gilt für | Erlaubt (Konto, Methode) |
 |---|---|---|
-| `netbird-proxy.homelab.example` | jeden Namen mit CNAME auf `netbird-proxy` (die Dienste des NetBird-Reverse-Proxys: `dokumente`, `doku`, `fotos`, `mqtt`, `grist`, …) | NetBird-Proxy `3880222517` tls-alpn-01; ursalia `3915581512` dns-01 (`doku`, `dokumente`, `fotos` im Mesh); aldrin `3616075631` dns-01 (`doku`); das Add-on von Home Assistant `3887858217` dns-01 (`mqtt`) |
+| `netbird-proxy.homelab.example` | jeden Namen mit CNAME auf `netbird-proxy` (die Dienste des NetBird-Reverse-Proxys: `paperless`, `doku`, `fotos`, `mqtt`, `grist`, …) | NetBird-Proxy `3880222517` tls-alpn-01; ursalia `3915581512` dns-01 (`doku`, `paperless`, `fotos` im Mesh); aldrin `3616075631` dns-01 (`doku`); das Add-on von Home Assistant `3887858217` dns-01 (`mqtt`) |
 | `grammi.homelab.example` | grammi, `mesh`, `*.proxy` | grammi `3632644011` dns-01 (kein Dienst nutzt einen `<name>.proxy`-Namen; einer, der das tut, steht in `proxy-names.json`, und das Konto des Proxys kommt mit) |
 | `aldrin.homelab.example` | aldrin, `cloud`, `s3.aldrin` | aldrin `3616075631` dns-01 |
 | `zummi.homelab.example` | zummi, `auth` | zummi `3599937201` dns-01 |
@@ -2112,9 +2333,11 @@ Danach jeweils Commit und Deploy von grammi. **Alarme** (`hosts/grammi/alerting/
 
 ### Paperless: von außen Freigabelinks (offen) und App (SSO)
 
-Im Mesh löst `dokumente.homelab.example` über die NetBird-Zone direkt zu ursalia auf (volle App, Login per Pocket ID).
+Im Mesh löst `paperless.homelab.example` über die NetBird-Zone direkt zu ursalia auf (volle App, Login per Pocket ID).
 
-**Von außen** ist `dokumente` ein CNAME auf den Reverse Proxy. Dessen Dienst `dokumente` hat drei Ziele, beide ein Listener auf ursalia (Port 8092, nur Mesh, HTTP durch den Tunnel), unterschieden nach Pfad (`access_action`, ab NetBird 0.81):
+**Aliase:** `dokumente` (der Name bis Dezember 2026) und `documents` leiten nur auf `paperless` weiter, Pfad und Query bleiben erhalten, im Mesh und von außen, dort ohne eigene Anmeldung. Unter dem alten Namen verschickte Freigabelinks funktionieren weiter. Apps und API-Clients brauchen `paperless` selbst: Bei einer Weiterleitung gehen Uploads und meist auch der Token verloren.
+
+**Von außen** ist `paperless` ein CNAME auf den Reverse Proxy. Dessen Dienst `paperless` hat drei Ziele, beide ein Listener auf ursalia (Port 8092, nur Mesh, HTTP durch den Tunnel), unterschieden nach Pfad (`access_action`, ab NetBird 0.81):
 
 - **`/share/` ohne Anmeldung**, für Dritte mit einem Freigabelink: nur `share/<slug>` (Dokumente und Bündel, beides `SharedLinkView` in Paperless), sonst 404. Ein abgelaufener oder unbekannter Link führt in Paperless auf die Login-Seite; der Listener fängt diese Weiterleitung ab und antwortet mit einem kurzen Hinweistext.
 - **`/admin/` gesperrt** (403): Paperless' regulärer Login ist abgeschaltet, aber das Break-glass `admin` meldet sich unter `/admin/login/` an, das sonst jeder SSO-Nutzer von außen erreichen würde. Im Mesh bleibt es erreichbar.
@@ -2128,7 +2351,7 @@ Im Mesh löst `dokumente.homelab.example` über die NetBird-Zone direkt zu ursal
 
 **Woran der Listener SSO erkennt:** am Header `X-NetBird-User`. Der Proxy löscht bei jeder Anfrage, was der Client unter diesem Namen schickt – auch auf dem offenen Pfad –, und setzt ihn nur bei SSO-Sitzungen auf die E-Mail-Adresse (`stampNetBirdIdentity` in NetBird, geprüft mit 0.81.0; ein gefälschter Header auf dem offenen Pfad mit 0.82.0 als entfernt getestet – bei NetBird-Updates erneut prüfen). Der Header wählt nur die Pfade, er meldet niemanden an: Paperless verlangt weiter seinen eigenen Login. Ein Mesh-Peer, der den Header direkt an Port 8092 schickt, bekommt nichts, was er über 443 nicht ohnehin bekäme.
 
-**Warum derselbe Name:** Paperless baut den Freigabelink aus dem Origin der Oberfläche. Ein Link `https://dokumente.homelab.example/share/<slug>` funktioniert so für Dritte ohne Umschreiben – egal ob im Mesh oder per SSO erzeugt. Eine eigene Adresse für Freigabelinks kennt Paperless nicht (upstream abgelehnt, [paperless-ngx#14251](https://github.com/paperless-ngx/paperless-ngx/pull/14251)).
+**Warum derselbe Name:** Paperless baut den Freigabelink aus dem Origin der Oberfläche. Ein Link `https://paperless.homelab.example/share/<slug>` funktioniert so für Dritte ohne Umschreiben – egal ob im Mesh oder per SSO erzeugt. Eine eigene Adresse für Freigabelinks kennt Paperless nicht (upstream abgelehnt, [paperless-ngx#14251](https://github.com/paperless-ngx/paperless-ngx/pull/14251)).
 
 **Zwei Filter:** Der Proxy lässt nur `/share/` ohne Anmeldung durch (wörtliches Präfix mit Groß-/Kleinschreibung: `/share` ohne Schrägstrich und `/SHARE/` gehen zum SSO; Traversal wird abgewiesen). Dahinter liefert ursalias Listener einer Anfrage ohne `X-NetBird-User` nur `share/<slug>`. Jeder der beiden hielte die App allein schon zu.
 
@@ -2361,6 +2584,15 @@ gw-remote schickt Metriken und Logs an grammi wie jeder Host. Dazu kommen je Upl
 - **Erstes Deploy:** Die NetBird-Anmeldung im Container ist bewusst kein Boot-Job (`Type=exec`). aldrin bringt seine Seite der Container-Verbindung erst hoch, wenn der Container „gebootet“ meldet – eine wartende Anmeldung hatte das verklemmt.
 - **Adresse von uplink2 geändert:** RemoteUplinkDown feuert, die neue Adresse steht in OpenVPNs Log oder per `tcpdump` auf aldrin; dann `sources.uplink2` in `hosts/aldrin/gw-remote.nix` anpassen. Ob die zusätzlich erlaubte Einzeladresse noch gebraucht wird, wird Ende November 2026 anhand der Logs geprüft.
 
+### Ein zweites Gateway: gw-dect
+
+Dasselbe Muster trägt die mobile DECT/SIP-Box (`fritz7412-dect`, eine FRITZ!Box 7412 mit openDECTcell, Issue #1762). Die Box hängt an einem beliebigen Netz und wählt einen schlichten WireGuard-Tunnel zu **gw-dect**, einem Container auf aldrin (`hosts/aldrin/gw-dect.nix`, `hosts/gw-dect/`, öffentlicher Name `dect.homelab.example`, udp/51830). gw-dect ist der Tunnel-Server und im Mesh der Routing-Peer für die Tunneladresse der Box (`terraform/netbird/dect.tf`).
+
+- **Wer darf rein:** nur das Admin-Gerät, und nur SSH und LuCI (TCP 22 und 443). Die Box erreicht nichts im Lab; der Container fragt ihren Node-Exporter durch den Tunnel ab, nimmt ihr Syslog an (UDP 5514) und schickt beides an grammi.
+- **Was den Tunnel verlässt:** nichts außer dem SIP-Ziel und dessen Medien-Ports. Beides bleibt leer, bis die offene Entscheidung fällt (Provider-Konto oder Telefonanlage zu Hause); der eine Ort dafür ist `sip` in `hosts/gw-dect/box.json`, den der Filter des Gateways und die Routen der Box gleichermaßen lesen.
+- **Auf der Box:** Das Rezept `openwrt/fritz7412-dect/` (von `apply.sh` angewendet, zugleich die Wiederherstellung nach einem Sysupgrade) legt den LAN-Port in eine Uplink-Zone mit Input REJECT und ohne DHCP-Server, bindet SSH (openssh-server statt dropbear), LuCI, den Exporter und SIP an die Tunneladresse und routet nur das Tunnelnetz und das SIP-Ziel durch den Tunnel. DNS und NTP bleiben beim lokalen Uplink: Die Box braucht beides, bevor der Tunnel steht.
+- **Überwachung:** `nixlab_dect_tunnel_*` aus `wg show` (Alarm **DectTunnelDown**) und aus der Zustandsdatei von openDECTcell `nixlab_dect_radio_up` und weitere (Alarm **DectRadioDown**).
+
 Weiter mit: [Web Application Firewall](#web-application-firewall).
 
 ## Web Application Firewall
@@ -2419,10 +2651,11 @@ Alle pro Name, unter `services.crowdsecWaf.hosts."<name>"`:
 | NetBird API, gRPC, Relay | nie hinter der WAF | authentifizierter Maschinenverkehr |
 | `s3.aldrin.homelab.example` (S3, `/nix-cache/`), `garage-ui`, `doku` | nicht hinter der WAF | signierte oder binäre Bodies bzw. nur im Mesh; Bucket-Whitelist aus #307 |
 | `cloud.homelab.example` (OpenCloud) | Block; `no-server-side-scripts` aus auf `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 aus für WebDAV-Methoden, PUT, PATCH und DELETE, CRS 942290 aus auf `/graph/`; POST/PUT/PATCH-Bodies auf `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` ungeprüft | die Sync-Clients nutzen ownClouds Pfade und WebDAV; Uploads mit `proxy_request_buffering off` |
-| `mail.homelab.example` (Stalwart: OAuth-Login, JMAP) und `webmail.homelab.example` (Bulwark) | Detect ab dem ersten Deploy (mit #911), danach Block; webmail: CRS 911100 aus für PUT und DELETE unter `/api/auth/` (Bulwarks Session- und Token-Routen) und auf `/api/plugin-secrets` (Plugin-Zugangsdaten), POST-Bodies unter `/api/plugin-proxy` ungeprüft (Paperless-Uploads, #1169); mail: `no-server-side-scripts` und `foreign-stack-probing` aus auf `/jmap/download/`; POST-Bodies unter `/jmap` ungeprüft | Downloads tragen den Dateinamen des Anhangs im Pfad; Uploads bis 50 MB und Entwürfe mit HTML, das die Out-of-Band-CRS als XSS liest (#853, #695) |
+| `mail.homelab.example` (Stalwart: OAuth-Login, JMAP) und `webmail.homelab.example` (Bulwark) | Detect ab dem ersten Deploy (mit #911), danach Block; webmail: CRS 911100 aus für PUT und DELETE unter `/api/auth/` (Bulwarks Session- und Token-Routen) und auf `/api/plugin-secrets` (Plugin-Zugangsdaten), POST-Bodies unter `/api/plugin-proxy` ungeprüft (Paperless-Uploads, #1169); mail: `no-server-side-scripts` und `foreign-stack-probing` aus auf `/jmap/download/`; POST-Bodies unter `/jmap` ungeprüft | Downloads tragen den Dateinamen des Anhangs im Pfad; Uploads bis 50 MB und Entwürfe mit HTML, das die Out-of-Band-CRS als XSS liest (#853, #695); Fehlalarme des CRS (out-of-band) abgeschaltet (#968): webmail 930120 unter `/api/auth/` (Refresh-Token im Cookie); mail 932115 bei `POST /api/auth`, 930120 bei `POST /auth/token`, 941370 unter `/jmap/download/`, 911100 für die DAV-Methoden unter `/dav/` |
 | `karakeep.homelab.example` (Proxy-Listener von Karakeep) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/v1/` | die REST-API (floccus, Apps) nutzt sie; sechs in einem Sync sperrten die Heimleitung (#544) |
-| `inv.homelab.example` (Proxy-Listener von OpenInvento) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/` | die App ändert und löscht über ihre REST-API |
+| `openinvento.homelab.example` (Proxy-Listener von OpenInvento) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/` | die App ändert und löscht über ihre REST-API |
 | `readeck.homelab.example` (Proxy-Listener von Readeck) | Block, CRS in Band (siehe Hosts); CRS 911100 aus für PATCH und DELETE | Labels, Markierungen und Löschen nutzen sie; die Methoden-Allowlist gilt weiter (#571) |
+| `miniflux.homelab.example` (Proxy-Listener von Miniflux) | Block; CRS 911100 aus für PUT und DELETE unter `/v1/` | die REST-API ändert und löscht damit Feeds, Einträge und Kategorien (#1556) |
 | `short.homelab.example`, `fotos.homelab.example`, `grafana.homelab.example` (nur die Pfade öffentlicher Dashboards) | Block | öffentlich, ohne Login, in den Detect-Daten nur Scanner |
 | ACME, MQTT 8883, Home-Assistant-App | nichts zu tun | DNS-01 / tls-alpn, reines TCP, und HA läuft über den NetBird-Proxy, nicht über diese Front Doors |
 
@@ -2479,9 +2712,10 @@ Alarme (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (5 Minuten keine 
 | --- | --- | --- |
 | zummi | `auth.homelab.example` | Block (seit 2026-11-08) |
 | aldrin | `short.homelab.example`, `fotos.homelab.example` | Block (#4) |
-| ursalia | `inv.homelab.example` (Proxy-Listener von OpenInvento, vor den öffentlichen Fundseiten-Pfaden) | Block (#503); Ausnahme unter `/api/` siehe oben |
+| ursalia | `openinvento.homelab.example` (Proxy-Listener von OpenInvento, vor den öffentlichen Fundseiten-Pfaden) | Block (#503); Ausnahme unter `/api/` siehe oben |
 | ursalia | `karakeep.homelab.example` (Proxy-Listener) | Block (Standard des Hosts); Ausnahme unter `/api/v1/` siehe oben |
 | ursalia | `readeck.homelab.example` (Proxy-Listener) | Block, mit Methoden-Allowlist (GET, HEAD, POST, PATCH, DELETE, OPTIONS); CRS in Band im Modus `detect` seit dem Deploy von #571 (Treffer alarmiert, nicht abgewiesen; `block` folgt nach ein, zwei Tagen ohne Fehlalarme; Option `crsInBand`, reine CRS-Treffer füttern keinen Ban) |
+| ursalia | `miniflux.homelab.example` (Proxy-Listener) | Block, mit Methoden-Allowlist (GET, HEAD, POST, PUT, DELETE, OPTIONS); Ausnahme unter `/v1/` siehe oben |
 | aldrin | `cloud.homelab.example` | Block (seit 2026-11-30, #4) |
 | grammi | `grafana.homelab.example` (nur die Pfade öffentlicher Dashboards) | Block (#4) |
 | grammi | `mesh.homelab.example` (Dashboard, `/oauth2/`) | Block (seit 2026-12-03) |
@@ -3125,6 +3359,8 @@ Dienste veröffentlichen und betreiben: Module, Container-Images, Mail.
     - [OpenTodo betreiben und aktualisieren](#opentodo-betreiben-und-aktualisieren)
     - [OpenTodoFamily betreiben](#opentodofamily-betreiben)
     - [Mealie-Rezepte auf einer techo5-Show](#mealie-rezepte-auf-einer-techo5-show)
+    - [RSS mit Miniflux](#rss-mit-miniflux)
+    - [Texte mit dem eigenen LanguageTool-Server prüfen](#texte-mit-dem-eigenen-languagetool-server-prüfen)
 
 -   **Verstehen**: warum es so gebaut ist
 
@@ -3216,7 +3452,7 @@ Dienste hinter SSO und reine Mesh-Dienste heißen nach dem Produkt (`mealie`, `g
 | Erreichbarkeit | Für | Beispiele |
 | --- | --- | --- |
 | Nur im Mesh | Admin-Oberflächen, Dienste für die eigenen Geräte | `garage-ui`, `ollama` |
-| Öffentlich hinter dem Reverse Proxy mit SSO | Web-Apps, die auch von unterwegs ohne NetBird-App erreichbar sein sollen | `mealie`, `grist`, `grafana`, `dokumente` |
+| Öffentlich hinter dem Reverse Proxy mit SSO | Web-Apps, die auch von unterwegs ohne NetBird-App erreichbar sein sollen | `mealie`, `grist`, `grafana`, `paperless` |
 | Direkt öffentlich | Dienste mit eigenem Login für Maschinen oder alle | `auth`, `s3.aldrin` |
 
 ### Nur im Mesh
@@ -3236,7 +3472,7 @@ Für Dienste auf grammi:
 3. `just dns-gen`, `just dns-push`: Der CNAME `<name>` → `netbird-proxy.homelab.example` entsteht aus derselben Datei (`hosts/grammi/netbird-proxy.nix`) – einige Minuten vor dem Apply pushen, sonst cacht der Resolver NXDOMAIN.
 4. Erst grammi deployen, dann `just netbird-apply`. Das ruft am Ende `just netbird-proxy-certs` auf: Es fragt jeden neuen Namen einmal von außen ab, damit der Proxy sein Zertifikat holt, und startet `netbird-proxy` danach einmal neu – sonst hängt das Dashboard bei „Issuing certificate…“ (NetBird-Diskussion #7118).
 
-Dienste auf anderen Hosts bekommen eine eigene Ressource in `terraform/netbird/reverse-proxy.tf` mit dem Host als Peer-Ziel (Beispiele: `dokumente` auf ursalia – SSO für die App, Freigabelinks unter `/share/` ohne Anmeldung –, `doku` auf aldrin). Ihr Name kommt in `terraform/netbird/proxy-names.json` (Ressourcenname → Name), die Ressource nimmt ihn von dort (`domain = local.proxy_names.services.<ressource>`) und kommt in den `check`-Block am Ende der Datei. Auch hier: erst `just dns-gen` und `just dns-push`, `just netbird-apply` erledigt die Zertifikate.
+Dienste auf anderen Hosts bekommen eine eigene Ressource in `terraform/netbird/reverse-proxy.tf` mit dem Host als Peer-Ziel (Beispiele: `paperless` auf ursalia – SSO für die App, Freigabelinks unter `/share/` ohne Anmeldung –, `doku` auf aldrin). Ihr Name kommt in `terraform/netbird/proxy-names.json` (Ressourcenname → Name), die Ressource nimmt ihn von dort (`domain = local.proxy_names.services.<ressource>`) und kommt in den `check`-Block am Ende der Datei. Auch hier: erst `just dns-gen` und `just dns-push`, `just netbird-apply` erledigt die Zertifikate.
 
 **Ein Name, mehrere Pfade** (öffentlich und SSO nebeneinander, oder ein Pfad gesperrt): den Dienst in `local.path_services` in `reverse-proxy.tf` eintragen – Pfad, `access_action` (`inherit` = SSO, `bypass` = ohne Anmeldung, `block` = 403), Optionen – und die Targets aus `local.path_targets` nehmen. Der Helper baut ein Target je Pfad, schaltet alle gemeinsam auf die Wartungsseite und prüft beim Plan die Regeln: bypass-/block-Pfade enden auf `/`, das Catch-all `/` ist `inherit`, ein Target mit Secret-Header bleibt `inherit`. Danach die Pfade in `just netbird-proxy-smoke` ergänzen (Prüfung von außen per `curl --resolve`) und es nach dem Apply laufen lassen, auch im Wartungsmodus.
 
@@ -3254,7 +3490,7 @@ Weiter mit: [Container-Image aktualisieren](#container-image-aktualisieren).
 
 ## Container-Image aktualisieren
 
-Die wenigen Dienste, die als Podman-Container laufen (auf ursalia: Bambuddy, HealthLog, ph-intercept, der ESPHome-Builder), ziehen ihre Images per Digest, nicht per Tag. Ein Tag wie `latest` oder `1.3.1` ist das, was die Registry heute dafür hält; ein Digest ist der Inhalt selbst, so wie der Hash eines Fetchers in Nix. Nichts aktualisiert sich von selbst: kein `podman auto-update` und kein Auto-Update-Label. [`modules/container-pins.nix`](modules/container-pins.nix) lässt einen Host mit einem davon nicht auswerten (admin/nixlab#305).
+Die wenigen Dienste, die als Podman-Container laufen (auf ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, der ESPHome-Builder), ziehen ihre Images per Digest, nicht per Tag. Ein Tag wie `latest` oder `1.3.1` ist das, was die Registry heute dafür hält; ein Digest ist der Inhalt selbst, so wie der Hash eines Fetchers in Nix. Nichts aktualisiert sich von selbst: kein `podman auto-update` und kein Auto-Update-Label. [`modules/container-pins.nix`](modules/container-pins.nix) lässt einen Host mit einem davon nicht auswerten (admin/nixlab#305).
 
 ### Wo die Pins liegen
 
@@ -3551,7 +3787,7 @@ Beide Plugins sind privilegiert (`crypto:full`; PGP zusätzlich `email:raw-send`
 
 ### Paperless
 
-Das Plugin spricht den Mesh-Namen `dokumente.*` von ursalia über Bulwarks serverseitigen Proxy an.
+Das Plugin spricht den Mesh-Namen `paperless.*` von ursalia über Bulwarks serverseitigen Proxy an.
 
 - Der Proxy lehnt private Adressen ab; die Origin ist per Name erlaubt (`PLUGIN_PROXY_PRIVATE_ORIGINS`, aus `lib/host-roles.json`). Der Weg sunni nach ursalia ist durch die Policy `servers-to-servers` (TCP 443) gedeckt.
 - ursalia puffert Uploads auf `= /api/documents/post_document/` (`proxy_request_buffering on`): Der Proxy streamt chunked, und Django läse das als leer („No file was submitted“).
@@ -3594,6 +3830,8 @@ OpenTodo ist eine Local-first-Aufgabenverwaltung: ein Go-Binary mit eingebettete
 
 Der Dienst lauscht nur auf `127.0.0.1:7610`. Der NetBird-Reverse-Proxy erreicht ihn über den Traefik-Entrypoint `apps` und erzwingt SSO für die Gruppen `homelab` und `homelab_admins` ([Dienst veröffentlichen](#neuen-dienst-veröffentlichen)). Das Datenverzeichnis ist `/var/lib/private/opentodo` (`DynamicUser`, `StateDirectory`, Modus 0700).
 
+**Kurzname:** `todo.homelab.example` antwortet auf jede Anfrage mit einer permanenten Weiterleitung (301 bei GET, 308 bei anderen Methoden) auf denselben Pfad und dieselbe Query unter `https://opentodo.homelab.example`, wie `rezepte` auf `mealie` (Eintrag `todo` mit `redirectTo` in `hosts/grammi/proxy-services.json`, admin/nixlab#1869). `opentodo.homelab.example` bleibt der kanonische Name: `OPENTODO_BASE_URL`, der Pocket-ID-Client und der Entrypoint `opentodo-api` ändern sich nicht. Prüfung auf grammi: `curl -s -o /dev/null -w '%{http_code} %{redirect_url}\n' -H 'Host: todo.homelab.example' 'http://127.0.0.1:8090/x?y=1'` gibt `301 https://opentodo.homelab.example/x?y=1` aus. Nimm ein GET: Eine HEAD-Anfrage (`curl -I`) bekommt ein 308.
+
 ### Einstellungen und Gründe
 
 | Einstellung | Wert | Grund |
@@ -3625,6 +3863,25 @@ OpenTodo meldet Personen mit Pocket ID an, hinter der SSO des Proxys (admin/nixl
 - **Notzugang:** Der Owner behält das Passwortformular unter `/?owner=1`. Ist Pocket ID ausgefallen, `OPENTODO_OIDC_SSO_ONLY = "false"` in `hosts/grammi/opentodo.nix` setzen und deployen: Die Umgebung gewinnt gegen den gespeicherten Schalter.
 - **Owner-Passwort verloren:** `just opentodo-owner-reset-link` führt `opentodo reset-owner-password` auf grammi aus (als Benutzer des Dienstes, in seinem Mount-Namespace) und legt den einmaligen, 24 Stunden gültigen Link im 1Password-Eintrag „OpenTodo owner reset link“ ab, nie auf dem Bildschirm. Öffnen, Passwort setzen, als Login-Eintrag aufheben, den Link-Eintrag löschen.
 - **Secret rotieren:** `tofu apply -replace=pocketid_client.opentodo` in `terraform/pocket-id`, dann `just opentodo-oidc-secret`, committen, grammi deployen.
+
+### Test der Anmeldung
+
+`tests/testbed/opentodo.nix` testet die Anmeldung gegen Pocket ID und Keycloak, hinter nginx und Traefik, in Chromium, Firefox und WebKit ([Testumgebung](#eine-app-gegen-oidc-provider-proxies-und-datenbanken-testen), admin/nixlab#1653). Es nutzt `modules/opentodo.nix` unverändert, in der Version, die `pkgs/opentodo.nix` festlegt (1.21.1).
+
+```bash
+just testbed opentodo
+```
+
+Was es über die Einstellungen zeigt:
+
+- **Nötig für OIDC:** `OPENTODO_BASE_URL` auf https (die Redirect-URI ist `<Basis-URL>/api/v1/auth/oidc/callback`), `OPENTODO_OIDC_ISSUER`, `_CLIENT_ID` und `_CLIENT_SECRET`. Der Server holt das Discovery-Dokument des Issuers selbst, ohne Proxy, und vertraut dem CA-Speicher des Systems.
+- **Neue Konten:** Eine erste Anmeldung legt nur dann ein Mitgliedskonto an, wenn „Allow new accounts via SSO“ (Panel) an ist oder `OPENTODO_ALLOW_SIGNUP=true` gesetzt ist. Der Test nutzt die Variable, weil der Schalter in der Datenbank liegt; grammi nutzt den Schalter.
+- **Gruppen:** OpenTodo kennt weder eine Gruppenzuordnung noch eine Beschränkung nach Gruppe. Wer keine Gruppe hat (carol), hält nur der Anbieter fern: Pocket ID weist sie über die erlaubten Gruppen des Clients ab, wie auf grammi; Keycloak prüft die Gruppen des Clients so, wie die Testumgebung es einrichtet, nicht, und carol bekommt ein Mitgliedskonto. bob aus der Viewer-Gruppe bekommt dasselbe Mitgliedskonto wie alice.
+- **Unbestätigte Mail-Adresse** (dave): abgewiesen mit `oidc_email_unverified`.
+- **Nur SSO an:** Passwort-Anmeldung und Registrierung mit Passwort werden mit 403 `sso_required` abgewiesen; der Owner behält das Passwort, OIDC funktioniert wie vorher. **Aus:** Ein lokales Konto registriert sich und meldet sich neben OIDC mit Passwort an. Mit offener Registrierung und ausgehender Mail antwortet die Registrierung mit 202 `verificationRequired` und schickt einen Link `<Basis-URL>/verify/<Token>`; `POST /api/v1/auth/verify/<Token>` legt das Konto an.
+- **Abmelden** beendet nur die OpenTodo-Sitzung. Die Sitzung beim Anbieter endet nur mit dem Panel-Schalter „Sign out of … too“, bei Pocket ID wie bei Keycloak.
+- **Mail:** Ein Passwort-Reset kommt über `OPENTODO_SMTP_HOST` und `_FROM` an.
+- **Rate-Limits:** Pocket ID beantwortet den Tausch des Einmalcodes nach etwa acht Anmeldungen in Folge von einer Adresse mit 429, und OpenTodo beantwortet `/api/v1/auth/oidc/start` nach etwa zwölf schnellen Anmeldungen mit 429 `rate_limited`. Das Skript wartet vor jeder Anmeldung 12 Sekunden. Ein Lauf aller vier Kombinationen dauert etwa 15 Minuten.
 
 ### Ausgehende Mail
 
@@ -3789,6 +4046,180 @@ Dieser Port umgeht das SSO, deshalb lässt die NetBird-Policy `techo5-mealie-api
 
 Weiter mit: [Services](#services).
 
+## RSS mit Miniflux
+
+Miniflux ist der Feed-Reader des Labs auf ursalia unter `https://miniflux.homelab.example` und ersetzt den gehosteten Feedbin-Account (admin/nixlab#1556). Reeder Classic auf macOS und iOS bleibt der Client, über Minifluxs Google-Reader-API. Diese Seite sagt, wie es verdrahtet ist, wie du dich zum ersten Mal anmeldest, wie die Feeds aus Feedbin herüberkommen und wie du die Clients einrichtest.
+
+### Wo was liegt
+
+| Was | Wo |
+| --- | --- |
+| Host-Teil (Dienst, nginx, WAF, Metriken, Backup) und die Begründungen | `hosts/ursalia/miniflux.nix` |
+| ReactFlux, die Web-Oberfläche mit drei Spalten (statische Dateien) | `pkgs/reactflux.nix`, ausgeliefert von `hosts/ursalia/miniflux.nix` |
+| VM-Test | `tests/miniflux.nix` (`just test-vm miniflux`) |
+| Pocket-ID-Client | `terraform/pocket-id/miniflux.tf` |
+| OIDC-Client-Secret (sops, `just miniflux-oidc-secret`) | `hosts/ursalia/miniflux-oidc.yaml` |
+| Notfall-Admin-Passwort (sops, `just miniflux-secrets`) | `hosts/ursalia/miniflux.yaml` |
+| Reverse-Proxy-Dienst, Zugriff pro Pfad | `terraform/netbird/reverse-proxy.tf` (`local.path_services.miniflux`) |
+| SSO-Gruppen `miniflux_users`, `miniflux_admins` | `terraform/netbird/people.tf` |
+| Dashboard | `hosts/grammi/dashboards/miniflux.json` |
+
+Miniflux lauscht nur auf `127.0.0.1:8150`. Im Mesh beantwortet nginx auf ursalia `miniflux.homelab.example`; aus dem Internet erreicht der NetBird-Proxy einen nginx-Listener auf Port 8101. Die Datenbank ist PostgreSQL auf ursalia, im nächtlichen Dump, den der restic-Job nach aldrin mitnimmt.
+
+### Wer ohne die Anmeldung des Proxys hineinkommt
+
+Die Web-Oberfläche liegt hinter der SSO des Proxys (`miniflux_users`, `miniflux_admins`). Drei Pfad-Präfixe gehen ohne sie durch, weil die Clients kein SSO können und Miniflux dort die eigenen Zugangsdaten prüft:
+
+| Präfix | Was | Zugangsdaten |
+| --- | --- | --- |
+| `/v1/` | REST-API | API-Schlüssel (Einstellungen > API-Schlüssel) |
+| `/reader/` | Google-Reader-API (Reeder Classic, NetNewsWire) | Integrations-Benutzername und -Passwort |
+| `/accounts/` | `/accounts/ClientLogin` der Google-Reader-API | Integrations-Benutzername und -Passwort |
+
+Der Proxy-Listener begrenzt die Anfragen auf diese Präfixe (429 über 10 pro Sekunde je Client-Adresse und über 10 pro Minute auf `/accounts/ClientLogin`), weil Miniflux kein eigenes Limit für Anmeldeversuche hat. Die Fever-API steht nicht in der Liste; sie geht nur im Mesh.
+
+`/metrics` liefert nginx nicht aus. Alles andere, auch die OIDC-Anmeldung unter `/oauth2/`, braucht die SSO des Proxys oder das Mesh.
+
+### Erste Anmeldung
+
+1. Nach dem Merge, von `main` aus: `just netbird-apply`, `just pocketid-apply`, `just desec-names`, `just dns-push`. Danach `just miniflux-secrets` und `just miniflux-oidc-secret`, die beiden sops-Dateien in einem Folge-Commit auf `main` einchecken und ursalia mit `just try-confirm` ausrollen.
+2. Das Notfall-Passwort in 1Password ablegen: `sops decrypt --extract '["miniflux_admin_password"]' hosts/ursalia/miniflux.yaml`. Das Konto heißt `breakglass`.
+3. `https://miniflux.homelab.example` öffnen, die Schaltfläche „Homelab SSO“ drücken und mit Pocket ID anmelden. Miniflux legt einen normalen Benutzer mit deinem Pocket-ID-Benutzernamen an.
+4. Sobald das klappt, `disableLocalAuth = true` in `hosts/ursalia/miniflux.nix` setzen und ausrollen. Das Passwortformular verschwindet, das Notfallkonto mit ihm. Zurück kommst du mit `miniflux -reset-password` auf ursalia oder mit dem Schalter auf `false` für ein Deploy.
+
+Miniflux kennt keine Gruppenzuordnung: Mitglieder von `miniflux_users` und `miniflux_admins` sind alle normale Benutzer. Adminrechte (Benutzerverwaltung) hat das Notfallkonto, bis du sie einem Benutzer unter Einstellungen > Benutzer gibst.
+
+Endet der Callback in einem 403 (Upstream-Issue miniflux/v2#4259), notiere die Uhrzeit und sieh ins nginx-Journal auf ursalia. Callback-URL und `BASE_URL` müssen genau `https://miniflux.homelab.example/oauth2/oidc/callback` und `https://miniflux.homelab.example` sein.
+
+### Feeds aus Feedbin übernehmen
+
+1. In Feedbin: Einstellungen > Konto > Abonnements exportieren (OPML).
+2. In Miniflux: Feeds > Import, die OPML-Datei wählen.
+
+Die OPML-Datei enthält Feeds und Ordner, aber weder den Gelesen-Status noch die markierten Artikel. Beides lässt sich über die APIs übernehmen: Feedbin listet ungelesene und markierte Artikel, und Miniflux nimmt alte Artikel samt Status und Stern über `POST /v1/feeds/{feedID}/entries/import` an. Das ist am 2026-12-19 mit einem einmaligen Skript geschehen (admin/nixlab#1556). Markierte Artikel aus nicht mehr abonnierten Feeds liegen im deaktivierten Feed „Feedbin-Archiv“; wer ihn löscht, löscht auch sie. Behalte den Feedbin-Account, bis die Clients unten laufen, und kündige ihn dann.
+
+### Drei Spalten im Browser: ReactFlux
+
+[ReactFlux](https://github.com/electh/ReactFlux) zeigt links Ordner und Feeds, in der Mitte die Artikelliste und rechts den Artikel, auf denselben Daten wie die eigene Oberfläche von Miniflux. Es liegt unter `https://miniflux.homelab.example/ReactFlux/`; von außen kommt zuerst die SSO des Proxys.
+
+1. ReactFlux öffnen und „Mit Pocket ID anmelden“ wählen. Nach der Anmeldung legt ReactFlux für diesen Browser einen eigenen API-Schlüssel an.
+2. Der Browser behält den Schlüssel in seinem lokalen Speicher, jeder Browser braucht das also einmal. Um ein Gerät abzumelden, den Schlüssel in Miniflux unter Einstellungen > API-Schlüssel löschen; im Namen stehen „ReactFlux“, das Gerät und die Uhrzeit.
+3. Einstellungen > Erscheinungsbild: „Layout der Artikelliste“ = Spalte für die drei Spalten, „Titelbild-Anzeigemodus“ = Miniaturbild für kleine Bilder in der Liste.
+
+Die Seite darf nur die eigene Adresse ansprechen (Content-Security-Policy); Bilder und eingebettete Player in Artikeln laden weiterhin von ihren Seiten. Feeds ohne Symbol in Miniflux zeigen ein Standardsymbol, weil die App sonst DuckDuckGo danach fragen würde. Ihre Update-Prüfung und HLS-Videostreams gehen aus demselben Grund nicht.
+
+### Reeder Classic
+
+Reeder Classic kann kein OIDC. Es meldet sich mit einem Integrations-Passwort an, das du in der Miniflux-Oberfläche setzt:
+
+1. Einstellungen > Integrationen > Google Reader: einschalten, einen Benutzernamen und ein langes Passwort wählen, speichern. Beides kommt in 1Password. Das ist nicht deine SSO-Anmeldung.
+2. In Reeder Classic (Mac und iPhone): ein Konto vom Typ Google Reader anlegen (oder „Miniflux“, falls deine Version den Eintrag hat), Server `https://miniflux.homelab.example`, Integrations-Benutzername und -Passwort.
+3. NetNewsWire und Reeder Classic nutzen beide die Google-Reader-API; die Fever-API ist von außen nicht erreichbar.
+
+Ob das Serverfeld die reine URL oder den Endpunkt `https://miniflux.homelab.example/reader/api/0/` will, hängt von der Reeder-Version ab; beide führen auf die oben genannten Pfade. Auf einem Gerät ist das beim Schreiben der Seite nicht ausprobiert.
+
+### NetNewsWire
+
+NetNewsWire ist die offene Alternative: ein Konto vom Typ „FreshRSS“ anlegen (es spricht die Google-Reader-API), Server `https://miniflux.homelab.example`, derselbe Integrations-Benutzername und dasselbe Passwort.
+
+### Später lesen in Readeck, Links merken in Karakeep
+
+„Speichern“ in Miniflux schickt einen Artikel an alle aktivierten Integrationen. Deshalb ist nur Readeck als Integration eingetragen, Karakeep hat in ReactFlux einen eigenen Knopf.
+
+- **Readeck:** dort einen API-Schlüssel erzeugen, der Lesezeichen anlegen darf. In Miniflux unter Einstellungen > Integrationen die URL `https://readeck.homelab.example` und den Schlüssel eintragen. Das automatische Senden neuer Artikel bleibt aus, sonst landet jeder Artikel dort. In ReactFlux heißt der Knopf „In Readeck speichern“. Von ursalia aus löst sich der Name zu einer Mesh-Adresse auf, deshalb setzt der Host `INTEGRATION_ALLOW_PRIVATE_NETWORKS`.
+- **Karakeep:** dort unter Einstellungen > API-Schlüssel einen Schlüssel mit dem Recht `bookmarks:readwrite` erzeugen, `just miniflux-karakeep-key` ausführen, die Datei committen und ursalia deployen. Der Knopf „In Karakeep merken“ legt die Adresse des Artikels als Lesezeichen an. nginx setzt den Schlüssel ein, der Browser sieht ihn nicht. Wer den Knopf benutzt, speichert in das Karakeep-Konto, zu dem der Schlüssel gehört.
+
+### KI-Zusammenfassungen (Probe)
+
+[miniflux-ai](https://github.com/Qetesh/miniflux-ai) setzt deutsche Zusammenfassungen über neue ungelesene Artikel einiger Feeds. Es fragt alle 15 Minuten nach und nutzt das Modell `qwen3:14b` auf zorlock, kein Artikel geht in eine Cloud. Die Feeds stehen in `hosts/ursalia/miniflux-ai.nix`.
+
+- **Feed hinzufügen:** die Adresse der Website in `feeds` eintragen und in Miniflux beim Feed entweder den Volltext einschalten oder „Updates ignorieren“. Sonst überschreibt der nächste Abruf die Zusammenfassung.
+- **Schlüssel:** in Miniflux unter Einstellungen > API-Schlüssel einen Schlüssel erzeugen, `just miniflux-ai-key` ausführen, die Datei committen und ursalia deployen.
+- **Abschalten:** `systemctl stop podman-miniflux-ai` hält es bis zum nächsten Deploy oder Neustart an. Die Zusammenfassungen stehen im gespeicherten Artikel und bleiben dort.
+
+### Optionales Theme
+
+Einstellungen > Darstellung > Eigenes CSS nimmt eingefügtes CSS. Ein Theme wie [modernflux](https://github.com/ryanccn/modernflux) lässt sich dort einfügen (das Stylesheet in das Feld kopieren, kein `@import` einer externen URL, das hält das Lab aus seinen Seiten heraus). Prüfe die Lizenz des Themes, bevor du es in eine Datei dieses Repos kopierst.
+
+### Betrieb
+
+- **Metriken:** `miniflux_*` und Go-Laufzeitmetriken auf Loopback, von victoria auf grammi abgefragt (Job `ursalia-miniflux`), Dashboard Homelab / Miniflux.
+- **Aktualisieren:** Das Paket kommt aus nixpkgs. `PinnedPackageNewerRelease` meldet sich, wenn Upstream eine Woche ein Release hat und nixpkgs hinterherhinkt. Miniflux migriert seine Datenbank beim Start, nur vorwärts. ReactFlux wird aus einem Versions-Tag gebaut. Eine neuere Version meldet kein Alert, weil Upstream keine GitHub-Releases veröffentlicht; überwacht werden nur die Sicherheitshinweise. Die Schritte stehen in `pkgs/reactflux.nix`.
+- **Wiederherstellen:** der Dump in `/var/backup/postgresql` (restic-Job nach aldrin); die Hinweise stehen in `hosts/ursalia/backup.nix`.
+- **Entfernen:** die Schritte stehen am Ende des Kopfes von `hosts/ursalia/miniflux.nix`.
+
+## Texte mit dem eigenen LanguageTool-Server prüfen
+
+LanguageTool prüft Grammatik und Stil auf Deutsch und Englisch. Das Lab betreibt einen eigenen Server auf ursalia, damit die Editoren und die Browser-Erweiterung auf den Macs keinen Text an den öffentlichen LanguageTool-Dienst schicken (admin/nixlab#1559). Diese Seite sagt, wie du die Clients darauf zeigst, was der Server nicht kann und wie er überwacht wird.
+
+### Adressen
+
+| Name | Verwendung |
+| --- | --- |
+| `https://languagetool.homelab.example` | der Name, den die Doku verwendet |
+| `https://lt.homelab.example` | kürzerer zweiter Name desselben Servers |
+
+Beide Namen gibt es nur im NetBird-Mesh (kein öffentlicher Eintrag, nginx antwortet allen anderen mit 403). Der Mac muss ein Mesh-Peer sein, nimm also gusto oder einen Mac mit laufendem NetBird. Die API hat keinen Login: Das Mesh ist die Zugangskontrolle.
+
+Test von einem Mesh-Peer:
+
+```bash
+curl -s --data 'language=de-DE&text=Das ist ein Tset.' https://languagetool.homelab.example/v2/check
+```
+
+Die Antwort ist JSON mit einem Treffer für „Tset“.
+
+### Editoren (LTeX+)
+
+LTeX+ spricht über `ltex.languageToolHttpServerUri` mit einem LanguageTool-Server. Gib die Basisadresse an, ohne `/v2`.
+
+VS Code, in `settings.json`:
+
+```json
+{
+  "ltex.languageToolHttpServerUri": "https://languagetool.homelab.example"
+}
+```
+
+Zed, in `settings.json`, beim LTeX+-Sprachserver (`ltex-ls-plus`):
+
+```json
+{
+  "lsp": {
+    "ltex-ls-plus": {
+      "settings": {
+        "ltex": {
+          "languageToolHttpServerUri": "https://languagetool.homelab.example"
+        }
+      }
+    }
+  }
+}
+```
+
+Heißt der Sprachserver in deiner Zed-Erweiterung für LTeX+ anders, nimm den Namen unter `lsp`, den die Erweiterung anlegt. Ohne NetBird bekommt LTeX+ keine Antwort und meldet einen Fehler; auf den öffentlichen Dienst fällt es nicht zurück.
+
+### Browser-Erweiterung
+
+In der LanguageTool-Erweiterung (Chrome, Firefox, Safari): Einstellungen, Erweiterte Einstellungen, die Option für einen lokalen oder anderen Server einschalten und `https://languagetool.homelab.example/v2` eintragen. Der Server lässt jeden Origin zu (CORS), also funktioniert der Origin der Erweiterung. Die Bezeichnung im Menü unterscheidet sich je nach Version („Local server“, „Other server“).
+
+### Was der Server nicht kann
+
+- **n-Gramme**: Die Daten für bessere Erkennung verwechselter Wörter sind nicht geladen. nixpkgs hat dafür noch keine Option ([NixOS/nixpkgs#530324](https://github.com/NixOS/nixpkgs/issues/530324)). Die Daten sind einige GB je Sprache groß; ursalia hat den Platz, es kann also folgen, sobald es eine Option oder einen Abruf gibt.
+- **Wortliste**: Der Server kann über nixpkgs keine eigene Wortliste laden ([NixOS/nixpkgs#217318](https://github.com/NixOS/nixpkgs/issues/217318)). Die Liste bleibt in den Clients: die Wörterbuch-Einstellung von LTeX+ und das eigene Wörterbuch der Erweiterung.
+- **Version**: nixpkgs liefert LanguageTool 6.6, Upstream steht bei 6.8. Die Pin-Überwachung (`services.pinnedReleases`) löst `PinnedPackageNewerRelease` aus, sobald Upstream eine Woche voraus ist.
+
+### Wo was liegt und wie es überwacht wird
+
+| Was | Wo |
+| --- | --- |
+| Host-Teil: Dienst, Heap-Grenze (2 GB), nginx-Namen, Prüfung, Pin-Überwachung | `hosts/ursalia/languagetool.nix` |
+| Mesh-DNS-Zonen, Zertifikatsnamen | `lib/host-roles.json`, `terraform/desec-tokens/acme-names.json` (`just host-roles`, `just desec-names`) |
+| Prüfung | lokale Prüfung von `/v2/languages` auf ursalia, Dashboard Homelab / Public endpoints (Abschnitt für lokale Prüfungen) |
+| Alarm | `LocalProbeDown`, kritisch nach 5 Minuten ohne erfolgreiche Prüfung |
+
+Der Dienst lauscht nur auf `127.0.0.1:8160`. Speicher: Der JVM-Heap ist auf 2 GB begrenzt. Hängt der Dienst, genügt ein Neustart von `languagetool.service`; er hat keinen Zustand.
+
 ## Services
 
 Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der Erreichbarkeit: direkt öffentlich, öffentlich hinter dem NetBird-Reverse-Proxy mit SSO, oder nur im Mesh.
@@ -3812,14 +4243,16 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 | `victoriametrics` / `victorialogs` | VictoriaMetrics / VictoriaLogs UI | grammi | Reverse Proxy + SSO |
 | `alertmanager` / `alerts` | Alertmanager UI (Alarme, Silences) | grammi | Reverse Proxy + SSO, nur `homelab_admins` ([Alerting](#alerting)) |
 | `garage-ui` | garage-ui | aldrin | nur Mesh |
-| `dokumente` | Paperless + paperless-gpt (`/paperless-gpt/`) | ursalia | im Mesh direkt; von außen über den Reverse Proxy Freigabelinks ohne Anmeldung und die App per SSO ([warum](#paperless-von-außen-freigabelinks-offen-und-app-sso)) |
+| `paperless` | Paperless + paperless-gpt (`/paperless-gpt/`) | ursalia | im Mesh direkt; von außen über den Reverse Proxy Freigabelinks ohne Anmeldung und die App per SSO; `dokumente` und `documents` leiten hierher weiter ([warum](#paperless-von-außen-freigabelinks-offen-und-app-sso)) |
 | `ollama` | Ollama (hinter Caddy) | zorlock | nur Mesh |
 | `healthlog` | [HealthLog](https://github.com/MBombeck/HealthLog) ([`0497d60`](https://github.com/MBombeck/HealthLog/tree/0497d60a893784e709899cdb6fbdf155ef29e3e3) von Marc Bombeck) | ursalia | nur Mesh (auch die iOS-App braucht NetBird), Login nur über Pocket ID (Gruppe `healthlog_users`); eigene verschlüsselte Off-host-Kopien in Garage auf aldrin (Bucket `healthlog-backups`, 30 Tage) |
 | `bambuddy` | [Bambuddy](https://github.com/maziggy/bambuddy) ([`98ecaf5`](https://github.com/maziggy/bambuddy/tree/98ecaf5020e3a20a5de49859b8ad5a754d5ad85c) von MartinNYHC) | ursalia | über den Reverse Proxy mit SSO (Gruppen `bambuddy_user` / `bambuddy_admin`), danach Bambuddys eigener Login über Pocket ID; Drucker per IP im LAN-Modus; virtueller Drucker für Bambu Studio auf der LAN-Adresse von ursalia (Ports nur im Heimnetz, von außen über die NetBird-Route ins Heimnetz) |
-| `inv` | [OpenInvento](https://github.com/openinvento/openinvento) (mrtncode), Testsystem aus upstream `main` und unveröffentlichten Branches | ursalia | über den Reverse Proxy mit SSO (Gruppen `inventar_users` / `inventar_admins`), danach Login über Pocket ID ohne weitere Abfrage; die Finderseite des Moduls publicpage (`/i/…` und `/api/publicpage/scan/…`; die Eigentümer-Pfade `/api/publicpage/entries/…` bleiben hinter SSO) ist öffentlich (`openinvento_publicpage` in `reverse-proxy.tf`, an seit 2026-11-20; das Kontakt-Limit zählt pro Worker, also bis zu 10 Nachrichten pro Stunde und IP, openinvento#168); Image lokal gebaut mit `just openinvento-image` |
+| `openinvento` | [OpenInvento](https://github.com/openinvento/openinvento) (mrtncode), Testsystem aus upstream `main` und unveröffentlichten Branches | ursalia | über den Reverse Proxy mit SSO (Gruppen `inventar_users` / `inventar_admins`), danach Login über Pocket ID ohne weitere Abfrage; die Finderseite des Moduls publicpage (`/i/…` und `/api/publicpage/scan/…`; die Eigentümer-Pfade `/api/publicpage/entries/…` bleiben hinter SSO) ist öffentlich (`openinvento_publicpage` in `reverse-proxy.tf`, an seit 2026-11-20; das Kontakt-Limit zählt pro Worker, also bis zu 10 Nachrichten pro Stunde und IP, openinvento#168); `inventar` leitet hierher weiter; Image lokal gebaut mit `just openinvento-image` |
 | `karakeep` | [Karakeep](https://github.com/karakeep-app/karakeep) (Lesezeichen, Smart Lists, KI-Tags) | ursalia | im Mesh direkt (App, Browser-Erweiterung, floccus mit ihren API-Schlüsseln); von außen über den Reverse Proxy: die Weboberfläche nach SSO (`karakeep_users`), die REST-API `/api/v1/` ohne den Login des Proxys (API-Schlüssel); Login nur über Pocket ID |
 | `readeck` | [Readeck](https://codeberg.org/readeck/readeck) (Später-Lesen, OPDS) | ursalia | im Mesh direkt; von außen über den Reverse Proxy: die Weboberfläche nach SSO (`readeck_users` / `readeck_admins`), die Pfade der Apps (`/api/`, `/opds/`, `/bm/`, `/.well-known/`, Freigabelinks unter `/@b/`) ohne Login am Proxy, Readeck prüft seine eigenen Token |
+| `miniflux` | [Miniflux](https://miniflux.app) (Feed-Reader, Google-Reader-API für Reeder Classic) | ursalia | im Mesh direkt; von außen über den Reverse Proxy: die Weboberfläche nach SSO (`miniflux_users` / `miniflux_admins`), die Client-APIs (`/v1/`, `/reader/`, `/accounts/`) ohne Login am Proxy, Miniflux prüft seine eigenen Zugangsdaten; Login über Pocket ID ([RSS mit Miniflux](#rss-mit-miniflux)) |
 | `atuin` | [Atuin](https://github.com/atuinsh/atuin)-Sync-Server (Shell-History) | ursalia | nur im Mesh, keine Weboberfläche; die Clients melden sich mit Benutzer und Passwort an und verschlüsseln die History selbst ([admin/nixlab#1123](https://github.com/admin/nixlab/issues/1123)) |
+| `languagetool` | [LanguageTool](https://languagetool.org)-Server (Grammatik- und Stilprüfung, Deutsch und Englisch) | ursalia | nur im Mesh, ohne Login; `lt.homelab.example` ist ein kürzerer zweiter Name; für LTeX+ und die Browser-Erweiterung ([Anleitung](#texte-mit-dem-eigenen-languagetool-server-prüfen), [admin/nixlab#1559](https://github.com/admin/nixlab/issues/1559)) |
 | `fotos` | [Immich](https://github.com/immich-app/immich) (Fotos und Videos) | ursalia | im Mesh direkt, Browser und App, Login nur über Pocket ID (Gruppen `immich_users` / `immich_admins`); von außen nur Freigabelinks, über den Reverse Proxy ohne Login zum [Immich Public Proxy](https://github.com/alangrainger/immich-public-proxy) (Alan Grainger) auf aldrin, dort mit WAF und CrowdSec; Uploads von Besuchern in Freigaben, die es erlauben |
 | `dns` | [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) | ursalia | DNS für Heim-LAN (53, DoT/DoQ 853, DoH) und Personengeräte im Mesh (NetBird-Nameserver-Gruppe) ([warum](#dns-mit-adguard-home)) |
 | `adguard` | AdGuard Home, Admin-UI | ursalia | über den Reverse Proxy mit SSO (`homelab_admins`), danach AdGuards eigener Login ([warum](#dns-mit-adguard-home)) |
@@ -3831,7 +4264,7 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 | `doku` | Diese Dokumentation (private Fassung) | aldrin + ursalia | im Mesh nur Admin-Geräte ([warum](#private-doku-admin-geräte-heimnetz-login)), ein A-Record je Host; im Heimnetz über einen eigenen Eintrag des Routers ursalia, außer einer Deny-Liste; von außen über den Reverse Proxy eine Weiterleitung auf die öffentliche Doku, `/login` auf `doku-login` |
 | `doku-login` | Diese Dokumentation (private Fassung) aus dem Internet | aldrin | über den Reverse Proxy mit SSO (Gruppe `docs-readers`), nur mit dem geheimen Header des Proxys |
 
-**Reverse Proxy:** Traefik auf grammi besitzt Port 443. `mesh.homelab.example` terminiert es selbst, alles andere reicht es per TCP-Passthrough mit PROXY-Protokoll v2 an `netbird-proxy` weiter, das TLS und ACME (tls-alpn-01) selbst macht. Login am Proxy ist SSO gegen Pocket ID, begrenzt auf die NetBird-Gruppen der jeweiligen App; bei `dokumente` brauchen die Freigabelinks (`/share/`) keine Anmeldung. Die Dienste auf grammi erreicht der Proxy alle über den Traefik-Entrypoint `apps` (Port 8090), der Wartungsschalter und Fehlerseiten davorsetzt ([Wartungsmodus](#wartungsmodus)).
+**Reverse Proxy:** Traefik auf grammi besitzt Port 443. `mesh.homelab.example` terminiert es selbst, alles andere reicht es per TCP-Passthrough mit PROXY-Protokoll v2 an `netbird-proxy` weiter, das TLS und ACME (tls-alpn-01) selbst macht. Login am Proxy ist SSO gegen Pocket ID, begrenzt auf die NetBird-Gruppen der jeweiligen App; bei `paperless` brauchen die Freigabelinks (`/share/`) keine Anmeldung. Die Dienste auf grammi erreicht der Proxy alle über den Traefik-Entrypoint `apps` (Port 8090), der Wartungsschalter und Fehlerseiten davorsetzt ([Wartungsmodus](#wartungsmodus)).
 
 **Mesh-only-Namen:** Jeder Name ist eine eigene NetBird-DNS-Zone mit einem A-Record auf die Mesh-Adresse (192.0.2.x). Öffentliches DNS kennt sie nicht; das Zertifikat kommt per DNS-01 über deSEC.
 
@@ -3862,6 +4295,7 @@ Die Module unter `modules/` tragen die gemeinsame Konfiguration aller Hosts; jed
 | [try-confirm-watchdog.nix](https://github.com/tioan/nixos-git-deploy/blob/v0.2.1/modules/try-confirm-watchdog.nix) | Input `git-deploy`: zweites Netz von `just try-confirm`: Solange ein Versuch offen ist, nimmt es dessen Weg zurück früher, wenn einige Minuten weder die Mesh-Ziele noch die Default-Gateways geantwortet haben; scharf gestellt nur vom Arm-Skript | `services.gitDeploy.tryConfirm.watchdog`: `enable`, `targets`, `defaultGateways`, `checkInterval`, `pingTimeout`, `cutOffAfter`; auf jedem NixOS-Host, zwei Mesh-Server als Ziele (`profiles/common.nix`) – [Zweites Netz: der Watchdog](#zweites-netz-der-watchdog), #664 |
 | [deploy.nix](modules/deploy.nix) | Die Lab-Policy für das nächtliche Upgrade (Input `git-deploy`): GitHub-Deploy-Key, gepinnter Hostkey, Reboot-Fenster 04:00–06:00 | getrennt vom Mechanismus, damit der wiederverwendbar bleibt |
 | [planned-reboot.nix](modules/planned-reboot.nix) | Planmäßiger Neustart an einem Wochentag, sobald der Boot alt genug ist (`planned-reboot-due`, das Skript in `planned-reboot-due.nix`), Metrik `nixlab_reboot_pending`; die Tage stehen in `profiles/planned-reboot.nix` | `services.plannedReboot`: `weekday`, `minAgeDays`, `window.lower`, `window.upper`; jeder NixOS-Host |
+| [drain.nix](modules/drain.nix) | Drain-Modus (#1904): `drain start [Grund]` sorgt dafür, dass der Host vor einem Herunterfahren keine neue Arbeit annimmt (gelistete Services starten nicht, ein pre-build-hook lehnt neue Nix-Builds ab); `drain idle` / `just drained <host>` endet mit 0, sobald laufende Arbeit beendet ist, `drain stop` / `just undrain <host>` beendet den Modus; Zustand in `/run/drain`, nach einem Neustart weg; Login-Warnung und Metriken `nixlab_drain_active`, `nixlab_drain_since_timestamp_seconds`. Wartungsmodus und `nixos-hold` bleiben unverändert | `services.drain`: `enable`, `units`, `nixBuilds`; auf jedem NixOS-Host importiert, auf ursalia aktiv |
 | [nix-cache-lab.nix](modules/nix-cache-lab.nix) | Eigener Binary-Cache in Garage (`s3://nix-cache`): Endpoint, Bucket, Public Key und Read-Key auf jedem Host; auf ursalia der Upload des nächtlichen Prebuilds und seine Schlüssel | der Prebuild selbst: `services.gitDeploy.prebuild` ([Input git-deploy](https://github.com/tioan/nixos-git-deploy/blob/v0.2.1/modules/prebuild.nix): `enable`, `updateInputs`, `hosts`, `dates`, `flakeCheck`, `uploadCommand`, `signingKeyFile`); Secrets aus `just nix-cache-secrets` |
 | [s3-binary-cache.nix](https://github.com/tioan/nixos-s3-binary-cache/blob/v0.1.0/modules/s3-binary-cache.nix) | Input `s3-binary-cache`: ein S3-Bucket als Substituter mit seinen Credentials, vom nächtlichen Upgrade weggelassen, wenn der Endpoint nicht antwortet; das Upload-Werkzeug, das auslässt, was cache.nixos.org signiert hat | `services.s3BinaryCache`: `endpoint`, `bucket`, `region`, `profile`, `credentialsFile`, `publicKey`, `alwaysAllowSubstitutes`, `skipWhenUnreachable` |
 | [acme.nix](modules/acme.nix) | ACME-Defaults für jeden TLS-Host: DNS-01 gegen deSEC | Token aus `hosts/<host>/desec.yaml` (von Tofu) |
@@ -3872,7 +4306,8 @@ Die Module unter `modules/` tragen die gemeinsame Konfiguration aller Hosts; jed
 | [alertmanager-bark.nix](modules/alertmanager-bark.nix) | der Alarm-Empfänger für die Bark-App: ein Push je Gruppe, bei Entwarnung ersetzt |
 | [intruvia.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/intruvia.nix) | Intruvia auf grammi, ein Viewer für die CrowdSec-Alarme des Labs: OCI-Container aus einem auf dem Host gebauten Image, PostgreSQL-Rolle mit Passwort über Loopback, Traefik-Router für einen Namen, den es nur im Mesh gibt | Version, Commit und Basis-Images in `hosts/grammi/intruvia.json`; Datenbankpasswort aus `hosts/grammi/intruvia.yaml` (`just intruvia-secret`); `just intruvia-image`, `just intruvia-password`; Ablaufdaten der Ingest-Tokens der Hosts in `hosts/grammi/intruvia-tokens.json` (Alarm IntruviaTokenExpiring) |
 | [netbird.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird.nix), [netbird-proxy.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-proxy.nix), [netbird-debug-upload.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-debug-upload.nix), [netbird-geolite.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-geolite.nix) | grammis Teil der NetBird-Steuerebene; die Module kommen aus dem Input [netbird-server](https://github.com/tioan/nixos-netbird-server) (#763): Combined-Server auf lokalem PostgreSQL mit Secrets aus sops, Traefik-Router `mesh-*` mit den Middlewares des Labs, Reverse-Proxy hinter Traefiks SNI-Durchreichung, Upload-Server für Debug-Bundles, GeoLite-Alter `nixlab_netbird_geolite_*` | `services.netbirdCombined` (`domain`, Ports, `secretFiles`, `store.engine`, `database.createLocally`, `settings`, `setupPat`, `traefik.*`, `geoliteMetrics.*`), `services.netbirdProxy`, `services.netbirdUpload` (`name` = `netbird-debug-upload`); VM-Tests `netbird-server-combined`, `netbird-server-proxy`, `netbird-server-upload`, Check `netbird-server-eval` |
-| [ssh.nix](modules/ssh.nix) | Wer sich von wo anmelden darf: root nur auf der Mesh-Adresse (admin-Sprung als Notzugang); keine sshd-Strafen für die Admin-Geräte | Schlüssel bleiben pro Host |
+| [ssh.nix](modules/ssh.nix) | Wer sich von wo anmelden darf: root nur auf der Mesh-Adresse, TCP-Weiterleitung nur im Mesh, `AllowUsers`; keine sshd-Strafen für die Admin-Geräte | Schlüssel bleiben pro Host |
+| [ssh-user-ca.nix](modules/ssh-user-ca.nix) | SSH-User-CA für die kurzlebigen Zertifikate des Agenten: Principals `agent-read` und `agent-root@<Host>` mit Forced Commands, die ins Journal protokollieren; aus, solange `lab.ssh.userCA.keyFiles` leer ist (#1962) | `lab.ssh.userCA`: `keyFiles`, `maxValiditySeconds`, `readJournalUnits` |
 | [firewall.nix](modules/firewall.nix) | Standardmäßig öffentlich 22/80/443; Hosts überschreiben es: grammi öffnet zusätzlich 8883 (MQTT, ratenbegrenzt), ursalia und tummi nur 22, cuckoosegg nur 22 während des Aufsetzens, remote-collector nichts | das Mesh-Interface ist in netbird.nix vertrauenswürdig |
 | [crowdsec.nix](modules/crowdsec.nix) | CrowdSec-Engine und Firewall-Bouncer, Whitelist für die Lab-Hosts und für Abfragen an den Nix-Cache | Umgehungen für Fehler in den nixpkgs-Modulen, im Kopf dokumentiert |
 | [crowdsec-dynamic-allow.nix](modules/crowdsec-dynamic-allow.nix) | Postoverflow-Whitelist (`LookupHost`) nur für die konfigurierten Szenarien: keine Sperren für die A-Adresse eines DNS-Namens und das Präfix seines AAAA; dazu ein Writer, der prüft, ob der Name auflöst | der dyndns-Name des Heimanschlusses, gesetzt in `crowdsec.nix` (#444) |
@@ -4229,6 +4664,7 @@ Der Ablauf für einen neuen Host: Tofu legt den Setup-Key an, `just netbird-key`
 | Richtung | Datei | Erzeugt von | Gelesen von | Inhalt |
 | --- | --- | --- | --- | --- |
 | NixOS → Tofu | NetBird-Server auf grammi | `hosts/grammi/netbird.nix` | Provider über `https://mesh.homelab.example` | Die API, gegen die Tofu überhaupt erst läuft |
+| NixOS → Tofu | Pocket-ID-API-Key von Tofu | Pocket-ID-Admin-Oberfläche, `just pocketid-api-key` | `terraform/secrets.yaml` (`pocketid_api_token`, `terraform/lib.sh` `pocketid_env`) für `terraform/pocket-id` und `terraform/netbird`; sein Ablaufdatum (kein Secret) in `terraform/pocket-id/api-key-expiry.json`, von grammi exportiert, Alarm PocketIdApiKeyExpiring 30 Tage vorher | Admin-API-Key; erneuern: neuen Key in der Admin-Oberfläche anlegen, den alten löschen, `just pocketid-api-key`, beide Dateien committen, grammi deployen |
 | NixOS → Tofu | Bootstrap-Tokens | `just netbird-setup-owner`, `netbird-proxy-token` (SSH auf grammi, Server-API) | `terraform/netbird/secrets.yaml` bzw. `hosts/grammi/netbird-proxy.yaml` | Owner-PAT, Proxy-Token |
 | NixOS → Tofu | Garage-Admin-Token | `hosts/aldrin/secrets.yaml` (`garage_admin_token`), kopiert von `just garage-admin-token` (SSH auf aldrin) | `terraform/secrets.yaml`, `terraform/lib.sh` (`garage_env`) für `terraform/garage` und `just healthlog-offhost` | Volle Admin-API unter `http://aldrin.peer.homelab.example:3903` (nur Admin-Geräte im Mesh, `admin-peers.json`); nach einer Rotation das Recipe erneut ausführen |
 
@@ -4290,6 +4726,7 @@ und `homebrew.taps` (die Liste, die nix-darwin in den Brewfile schreibt) ergibt 
 - `onActivation.upgrade = false`: auch kein `brew upgrade` beim Switch; ein installierter Cask bleibt auf seiner Version, bis er gezielt aktualisiert wird.
 - `onActivation.cleanup = "zap"`: Was installiert, aber nicht deklariert ist, wird entfernt, Casks samt ihren App-Daten (`brew uninstall --zap`). Einen Cask aus der Konfiguration (`apps.json`) zu löschen, deinstalliert die App also wirklich mit ihren Einstellungen. Das gilt auch für Mac-App-Store-Apps (früher ließ Homebrew sie in Ruhe). `just mac-diff` zeigt das, bevor es passiert, und `just mac-switch` hält davor an: Würde der Switch etwas entfernen, zeigt er die Liste und fragt `[y/N]`, ohne Terminal bricht er ab. `MAC_SWITCH_ALLOW_REMOVALS=1 just mac-switch` geht ohne Frage weiter. Meist ist die Lösung aber, das Fehlende in `apps.json` einzutragen (entschieden am 2026-10-23, nachdem ein Switch drei von Hand installierte App-Store-Apps entfernt hätte).
 - Ein Downgrade hält `just mac-switch` genauso an: Meldet `nvd` ein Paket mit älterer Version (`[D.]`, etwa ein Switch aus einem Branch ohne einen neueren Pin wie eine Beta), zeigt er die Liste und fragt `[y/N]`, ohne Terminal bricht er ab. `MAC_SWITCH_ALLOW_DOWNGRADES=1 just mac-switch` geht ohne Frage weiter (darwin-rebuild-guard 0.2.0, seit 2026-12-05, nachdem zwei Switches aus `main` HyprMac von der Beta auf 0.29.0 zurückgesetzt hatten).
+- Die eigenen Namen des Guards, `DARWIN_REBUILD_ALLOW_REMOVALS` und `DARWIN_REBUILD_ALLOW_DOWNGRADES`, die sein Hinweis nennt, wirken auch über `just`. Sind beide Namen gesetzt, gilt der `MAC_SWITCH_*`-Name.
 - `global.autoUpdate = false` und `global.brewfile = true`: dasselbe für `brew` von Hand, und `HOMEBREW_BUNDLE_FILE` zeigt auf den erzeugten Brewfile, sodass ein einfaches `brew bundle check` gegen die Konfig vergleicht.
 
 Apps mit eigenem Updater und Mac-App-Store-Apps aktualisieren sich weiter selbst; die Richtlinie betrifft nur, was Homebrew tut.
@@ -4403,12 +4840,12 @@ git: Name `admin`, Standardadresse `mail@personal.example`; für alles unter `~/
 
 #### SSH: zuerst YubiKey, 1Password als Fallback
 
-Für die Lab-Hosts und GitHub meldet sich gusto mit residenten FIDO-Schlüsseln auf dem YubiKey an (Seriennummer 41184579, ein Schlüssel pro Ziel, nur antippen), solange er steckt; sonst, und für alle anderen Ziele, mit den Schlüsseln aus 1Password (admin/nixlab#651). Die 1Password-Schlüssel bleiben auf den Hosts eingetragen, bis es einen zweiten YubiKey gibt. Die privaten 1Password-Schlüssel gibt es nur in 1Password; dessen Agent bietet sie an. Zwei Links machen den Agent unter einem Pfad ohne Leerzeichen erreichbar: `~/.1password/agent.sock` (home-manager) und `SSH_AUTH_SOCK` – in jeder Shell (home-manager) und für GUI-Apps über `launchd.user.envVariables`.
+Für die Lab-Hosts und GitHub meldet sich gusto mit residenten FIDO-Schlüsseln auf einem YubiKey an (ein Schlüssel pro Ziel und YubiKey, nur antippen), solange einer steckt; sonst, und für alle anderen Ziele, mit den Schlüsseln aus 1Password (admin/nixlab#651). Es gibt zwei YubiKeys (beide 5C NFC, dieselben Schlüssel): den primären mit Seriennummer 41184579 und schwarzem Gehäuse (Dateien und Handles mit Suffix `-s`) und den Ersatz mit Seriennummer 40723684 und rotem Gehäuse (`-r`). Die 1Password-Schlüssel bleiben als Rückfall auf den Hosts eingetragen. PINs und PUK stehen in 1Password, eine Notiz je Key. Die privaten 1Password-Schlüssel gibt es nur in 1Password; dessen Agent bietet sie an. Zwei Links machen den Agent unter einem Pfad ohne Leerzeichen erreichbar: `~/.1password/agent.sock` (home-manager) und `SSH_AUTH_SOCK` – in jeder Shell (home-manager) und für GUI-Apps über `launchd.user.envVariables`.
 
 `~/.ssh/config` erzeugt home-manager (`hosts/gusto/ssh.nix`):
 
 - **Globale Zeilen zuerst**, vor jedem `Host`-Block (`extraOptionOverrides`): `IdentitiesOnly`, `Compression`, `SendEnv`. Der erste Wert, den ssh findet, gewinnt – kein späterer Block und keine eingebundene Datei kann sie ändern. Genau daran war die alte Konfig gescheitert: Ein `Host *` in einer eingebundenen Datei schickte IdentityAgent zum Agent eines anderen Benutzers. `IdentityAgent` selbst steht ganz am Ende in `Host *`, damit die YubiKey-Blöcke ihn abschalten können.
-- **YubiKey-Blöcke zuerst** (`ykBlocks`): Ein `Match originalhost … exec`-Block pro Ziel mit YubiKey-Schlüssel setzt `IdentityAgent none` und nennt nur die Schlüsseldatei `~/.ssh/yubikey/id_ed25519_sk_rk_<name>`. Er greift nur, wenn die Datei existiert, das aufrufende ssh das aus nixpkgs ist (Apples `/usr/bin/ssh` kann keine FIDO-Schlüssel; GUI-Apps bleiben bei 1Password) und der YubiKey steckt (`~/.ssh/yubikey-usable`). Ein Match-Block statt einer `IdentityFile`-Reihenfolge, weil ssh Agent-Schlüssel immer vor Schlüsseldateien probiert. ControlMaster hält es bei einem Antippen pro Host und Stunde. Auf einem anderen Rechner: `cd ~/.ssh/yubikey && ssh-keygen -K` mit der FIDO2-PIN.
+- **YubiKey-Blöcke zuerst** (`ykBlocks`): Ein `Match originalhost … exec`-Block pro Ziel mit YubiKey-Schlüssel setzt `IdentityAgent none` und nennt nur die beiden Schlüsseldateien `~/.ssh/yubikey/id_ed25519_sk_rk_<name>-s` und `-r` (die, deren YubiKey nicht steckt, scheitert ohne Antippen). Er greift nur, wenn eine davon existiert, das aufrufende ssh das aus nixpkgs ist (Apples `/usr/bin/ssh` kann keine FIDO-Schlüssel; GUI-Apps bleiben bei 1Password) und der YubiKey steckt (`~/.ssh/yubikey-usable`). Ein Match-Block statt einer `IdentityFile`-Reihenfolge, weil ssh Agent-Schlüssel immer vor Schlüsseldateien probiert. ControlMaster hält es bei einem Antippen pro Host und Stunde. Auf einem anderen Rechner: `cd ~/.ssh/yubikey && ssh-keygen -K` mit der FIDO2-PIN.
 - **Ein Schlüssel pro Ziel**: `IdentityFile` nennt die *öffentliche* Hälfte (`hosts/gusto/ssh/*.pub`, verlinkt nach `~/.ssh/pub/`). Daran erkennt der Agent, welchen Schlüssel er anbieten soll; die private Hälfte liegt nie auf der Platte.
 - **Lab-Hosts werden erzeugt** aus `inventory.json` – jeder verwaltete Host außer gusto: `<host>` / `<host>.peer.homelab.example` über das Mesh als root (zorlock als admin); und für Hosts mit öffentlicher Adresse (aldrin, grammi, zummi) `<host>.homelab.example` als admin – root ist auf öffentlichen Adressen gesperrt (`modules/ssh.nix`), so funktioniert dieser Ausweg, wenn das Mesh nicht geht. Die öffentlichen Namen nutzen `HostKeyAlias <host>.peer.homelab.example`, damit alle gegen den einen Host-Key aus dem Inventar geprüft werden.
 - **Host-Keys** kommen aus dem Inventar (`/etc/ssh/ssh_known_hosts`, wie auf jedem Host); GitHubs Schlüssel ist in `configuration.nix` festgeschrieben. `just known-hosts` braucht es auf gusto nicht.
@@ -4418,7 +4855,7 @@ Für die Lab-Hosts und GitHub meldet sich gusto mit residenten FIDO-Schlüsseln 
 
 Die Werkzeuge des Repos werden nicht global installiert. `flake.nix` hat `devShells.aarch64-darwin.default` mit sops, age, opentofu, dnscontrol und nvd aus den Pins des Flakes; `.envrc` (`use flake`) lässt direnv sie laden, sobald eine Shell den Checkout betritt – einmal pro Checkout `direnv allow`. nix-direnv cacht die Shell und schützt sie vor der Garbage Collection. Die Doku-Werkzeuge sind nicht drin: `just docs` und `just docs-serve` holen sich ihre eigenen per `nix shell`.
 
-sops nimmt auf gusto den post-quanten-sicheren age-Schlüssel der Workstation (`workstation-pq`, #857) über `SOPS_AGE_KEY_CMD` (`sops-age-key`, `hosts/gusto/sops-yubikey.nix`): Mit gestecktem YubiKey entschlüsselt dieser `~/.config/sops/age/workstation-pq.age` (ein Antippen), sonst liest `op` den Schlüssel aus 1Password (`op://<vault>/<item>/password`), per Touch ID über die App – kein `op signin`, keine Klartext-Schlüsseldatei. Einzelheiten: [gusto](#gusto--die-admin-workstation).
+sops nimmt auf gusto den post-quanten-sicheren age-Schlüssel der Workstation (`workstation-pq`, #857) über `SOPS_AGE_KEY_CMD` (`sops-age-key`, `hosts/gusto/sops-yubikey.nix`): Mit gestecktem YubiKey entschlüsselt dieser seine eigene Kopie (`~/.config/sops/age/workstation-pq.age` beim primären, `workstation-pq-40723684.age` beim Ersatz; ein Antippen), sonst liest `op` den Schlüssel aus 1Password (`op://<vault>/<item>/password`), per Touch ID über die App – kein `op signin`, keine Klartext-Schlüsseldatei. Einzelheiten: [gusto](#gusto--die-admin-workstation).
 
 #### DNSControl
 
@@ -4438,14 +4875,16 @@ Weiter mit: [Hosts & Rollen](#hosts--rollen).
 
 ## Hosts & Rollen
 
-Drei gemietete VMs tragen die öffentlichen Dienste, ursalia, tummi und zorlock stehen zu Hause, cuckoosegg im Hackspace, remote-collector am Remote-Standort; gusto ist die Admin-Workstation (ein MacBook). Alle Server sind über `<host>.peer.homelab.example` im NetBird-Mesh erreichbar; root-SSH gibt es nur dort. Art, Site, Uplink und Entsperren jeder Maschine – auch von Routern, KVM und Appliances – stehen im [Inventar](#inventar), alles zusammen auf einen Blick in der [Lagekarte](#lagekarte).
+Vier gemietete VMs (grammi, zummi, aldrin, sunni) tragen die öffentlichen Dienste, ursalia, tummi und zorlock stehen zu Hause, cuckoosegg im Hackspace, remote-collector am Remote-Standort; gusto ist die Admin-Workstation (ein MacBook). Alle Server sind über `<host>.peer.homelab.example` im NetBird-Mesh erreichbar; root-SSH gibt es nur dort. Art, Site, Uplink und Entsperren jeder Maschine – auch von Routern, KVM und Appliances – stehen im [Inventar](#inventar), alles zusammen auf einen Blick in der [Lagekarte](#lagekarte).
 
 | Host | Plattform | Rolle | Besonderheiten |
 | --- | --- | --- | --- |
 | grammi | NixOS, gemietete VM | NetBird-Server (`mesh.homelab.example`) + Reverse Proxy, Traefik, Monitoring (VictoriaMetrics/-Logs, Grafana, logchef), Mealie, Grist, OpenTodo, OpenTodoFamily, PostgreSQL | Zentrale Senke für Metriken und Logs aller Hosts; Secure Boot mit lanzaboote: UEFI (Proxmox-OVMF bei realtox), eigener PK/KEK offline in sops (`hosts/grammi/secureboot-{pk,kek}.yaml`), nur der db-Schlüssel des Hosts eingerollt, keine Microsoft-Schlüssel; seit 2026-12-15 an (user), Setup Mode aus, per SSH geprüft (#418) |
 | zummi | NixOS, gemietete VM | Pocket ID (`auth.homelab.example`) – Login für alle Dienste und NetBird | pocket-id separat gepinnt; Legacy-BIOS mit GRUB, kein Secure Boot (#418) |
 | aldrin | NixOS, gemietete VM | Garage S3 (`s3.aldrin.homelab.example`), `garage-ui`, Backup-Ziel für restic, Doku-Site (`doku`), Immich Public Proxy (`fotos` von außen), OpenCloud (`cloud`), Chhoto URL (`short.homelab.example`) | Eigenes garage-ui-Paket aus dem Upstream (`pkgs/garage-ui.nix`, seit 0.13.0 kein Fork mehr); Secure Boot mit lanzaboote: UEFI (Proxmox-OVMF bei realtox), eigener PK/KEK offline in sops (`hosts/aldrin/secureboot-{pk,kek}.yaml`), nur der db-Schlüssel des Hosts eingerollt, keine Microsoft-Schlüssel; seit 2026-12-15 an (user), Setup Mode aus, per SSH geprüft (#418) |
-| ursalia | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Paperless-ngx 3 + paperless-gpt (`dokumente`), HealthLog (`healthlog`), Immich (`fotos`), Karakeep (`karakeep`), Readeck (`readeck`), Atuin-Sync (`atuin`), OpenInvento (`inv`), Bambuddy (`bambuddy`), AdGuard Home (`dns`, `adguard`), ph-intercept (`intercept`), Doku-Site (`doku`), Samba für den Scanner, Routing-Peer ins Heim-LAN, Build-Host für cuckoosegg und remote-collector, ESPHome-Build-Server für Home Assistant (nur Heim-LAN, Port 6055), Claude-Code-Brücke zum NanoKVM Go+ (nur bei Bedarf) | LUKS + btrfs via disko, TPM-Unlock, Secure Boot (lanzaboote), nur Kabel (kein WLAN seit 2026-11-02; die AX211 bleibt für Bluetooth), eigene CrowdSec-Engine nur für die NetBird-Proxy-Listener mit öffentlichen Pfaden (#503) |
+| sunni | NixOS, gemietete VM (eth-fra) | Mail: Stalwart für homelab.example, personal.example und family.example (ersetzt mailbox.org, #853) | Der Backup-MX ist Postfix auf aldrin; vTPM vorhanden, aber ungenutzt, kein LUKS (Entscheidung 2026-12-05); den Vertrag nennt das [Inventar](#inventar) |
+| gw-remote | NixOS-Container in der Konfiguration von aldrin (`containers.gw-remote`, `hosts/gw-remote/`) | OpenVPN-Server für den Router ER7206 am Remote-Standort, NetBird-Routing-Peer in dessen Netze (#84) | Keine eigene Flake-Konfiguration; fällt aus, wenn aldrin ausfällt |
+| ursalia | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Paperless-ngx 3 + paperless-gpt (`paperless`), HealthLog (`healthlog`), Immich (`fotos`), Karakeep (`karakeep`), Readeck (`readeck`), Atuin-Sync (`atuin`), OpenInvento (`openinvento`), Bambuddy (`bambuddy`), AdGuard Home (`dns`, `adguard`), ph-intercept (`intercept`), Doku-Site (`doku`), Samba für den Scanner, Routing-Peer ins Heim-LAN, Build-Host für cuckoosegg und remote-collector, ESPHome-Build-Server für Home Assistant (nur Heim-LAN, Port 6055), Claude-Code-Brücke zum NanoKVM Go+ (nur bei Bedarf) | LUKS + btrfs via disko, TPM-Unlock, Secure Boot (lanzaboote), nur Kabel (kein WLAN seit 2026-11-02; die AX211 bleibt für Bluetooth), eigene CrowdSec-Engine nur für die NetBird-Proxy-Listener mit öffentlichen Pfaden (#503) |
 | tummi | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Dateien kopieren und sortieren: 8 TB auf `/data`, SMB-Freigabe „Daten“ im Mesh, ganz `/data` gesichert nach Garage auf aldrin; die Tests des KI-Agenten (VM-Tests, Container, VMs – Benutzer `agent-test`, siehe [gusto](#agent-gate)) | Aufbau wie ursalia (disko, TPM-Unlock, Secure Boot), WLAN mit Kabel als Fallback, keine Dienste nach außen |
 | cuckoosegg | NixOS, VM auf dem Hackspace-Proxmox | NetBird-Routing-Peer in die Hackspace-Netze | Gruppe `hackspace-devices` statt `servers`, kein Repo/Deploy-Key, wird per Push deployed; Legacy-BIOS mit GRUB (Stand der Prüfung vom 2026-11-17), kein Secure Boot (#418) |
 | remote-collector | NixOS, Bare Metal (Acer Veriton N4680GT) am Remote-Standort | Syslog und Metriken von Omada-Router und Synology der Remote, bleiben auf der Box: eigenes VictoriaMetrics, VictoriaLogs, Grafana (#622) | Aufbau wie tummi (disko, TPM-Entsperrung, Secure Boot mit lanzaboote), dazu SSH im initrd als Entsperr-Rückfall; NetBird-Gruppe `remote-appliances`, erreicht nichts im Mesh; kein Repo/Deploy-Key, wird von ursalia gepusht; nichts geht an grammi, eigenes Disk-Alerting an ntfy.sh ([Monitoring](#remote-collector-eigenes-alerting), #804) |
@@ -4487,7 +4926,7 @@ Was heute drinsteht, zeigt die [Lagekarte](#lagekarte): jeder Host und jeder Die
 | --- | --- |
 | `inventory.json` | Die Daten. JSON, damit Nix (`builtins.fromJSON`) und OpenTofu (`jsondecode`) sie beide ohne Umweg lesen. |
 | [`lib/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/inventory.nix) aus [nixos-homelab-inventory](https://github.com/tioan/nixos-homelab-inventory) | Format (`spec`), Validierung, abgeleitete Sicht, Generator für das JSON-Schema (`mkInventory`, der Flake-Input `homelab-inventory`). |
-| `lib/inventory-lab.nix` | Der Lab-Teil: Mesh-Domain, die OpenWrt-Hosts, die Felder `dnsGroup`, `web` und `mute`, die gruffi-Uplink-Regel und die Web-Regeln. Damit stellt `flake.nix` `lib.inventory` bereit. |
+| `lib/inventory-lab.nix` | Der Lab-Teil: Mesh-Domain, die OpenWrt-Hosts, die Felder `dnsGroup` und `web`, die gruffi-Uplink-Regel und die Web-Regeln. Damit stellt `flake.nix` `lib.inventory` bereit. |
 | `inventory.schema.json` | JSON-Schema für den Editor (Vervollständigung, Hover-Hilfe, Fehler direkt im Text). Generiert, nie von Hand ändern. |
 | [`tests/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/tests/inventory.nix) des Inputs, `tests/inventory-lab.nix` | Tests für die Validierung: ein vollständiges Beispielinventar und ein Fall je Regel; die Lab-Felder und -Regeln auf derselben Grundlage. |
 | [`lib/software.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/software.nix) des Inputs | Was die Dienste betreiben, gelesen aus den Host-Konfigurationen (`lib.software`, `just services`). |
@@ -4555,8 +4994,6 @@ Alle Felder mit Typ, Standardwert und Bedeutung: [Inventar-Schema → hosts](#ho
 
 **Weboberfläche.** `web` hält fest, wie die eigene Weboberfläche eines nicht verwalteten Geräts zur Web-Baseline der NixOS-Hosts steht (`modules/web-baseline.nix`): `redirect` – Port 80 leitet nur auf https um und wird von ursalia geprüft wie der Port 80 der eigenen Hosts (`modules/public-probes-targets.nix`, außer bei `availability: intermittent`); `plain` – Seiten über reines HTTP, eine akzeptierte Lücke mit Begründung in `gap`; `none` – keine Weboberfläche. Ohne `web`-Eintrag zählt ein Gerät als `none`. In `gap` steht auch, was einem umleitenden Gerät noch fehlt, etwa Header oder ein vertrauenswürdiges Zertifikat.
 
-**Stummschaltung.** `mute` mit `until` (ein Datum) und `reason` (Pflicht, mit dem Issue) schaltet die Alarme eines Hosts bis einschließlich dieses Tages stumm: grammi exportiert `nixlab_host_mute_until_timestamp{host,reason}` (00:00 UTC am Folgetag), und jede Metrik-Alarmregel lässt die Serien des Hosts weg, solange der Zeitpunkt in der Zukunft liegt. Die Alarme gehen auf „resolved“, ihre Issues schließen sich; nach `until` kommen sie ohne Deploy von selbst zurück, und `HostMuteExpired` erinnert daran, den Eintrag zu entfernen. Beispiel: `"mute": { "until": "2026-12-21", "reason": "unreachable since 2026-12-06, physical check pending (#942)" }`. Was nie stumm wird, steht unter [Monitoring](#alerting).
-
 Ob ein Host virtuell ist, folgt aus `kind` (`vm`, `container`) – nicht aus `runsOn`. Eine gemietete VM ist eine `vm` ohne `runsOn`: Der Hypervisor des Anbieters steht nicht im Inventar.
 
 ##### Betriebssystem
@@ -4580,7 +5017,7 @@ Außerhalb des Flakes bleibt das Feld weg, solange es nicht bekannt ist: Der Hos
 
 #### networks
 
-Ein Layer-2-Netz mit seinem IPv4-Präfix: das Heimnetz, ein VLAN im Hackerspace.
+Ein Layer-2-Netz mit seinem IPv4-Präfix: das Heimnetz, ein VLAN im Hackspace.
 
 Alle Felder mit Typ, Standardwert und Bedeutung: [Inventar-Schema → networks](#networks-1).
 
@@ -4594,7 +5031,7 @@ Alle Felder mit Typ, Standard und Bedeutung: [Inventar-Schema → overlays](#ove
 
 #### providers
 
-Eine Firma oder ein Verein, von dem das Lab abhängt: Provider, Hoster, ein von außen eingekaufter Dienst, der Hackerspace.
+Eine Firma oder ein Verein, von dem das Lab abhängt: Provider, Hoster, ein von außen eingekaufter Dienst, der Hackspace.
 
 Alle Felder mit Typ, Standardwert und Bedeutung: [Inventar-Schema → providers](#providers-1).
 
@@ -5052,1527 +5489,1497 @@ Jeder Abschnitt mit allen Feldern – **fett** sind Pflichtfelder, verschachtelt
 
 <figure class="nx-diagram nx-diagram-wide">
 <svg
- viewBox="0.00 0.00 1389.00 1527.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
-<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 1522.61)">
+ viewBox="0.00 0.00 1389.00 1468.00" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink">
+<g id="graph0" class="graph" transform="scale(1 1) rotate(0) translate(4 1464.46)">
 <title>inventory</title>
 <g id="node1" class="node">
 <title>contracts</title>
-<polygon fill="#f1efe8" stroke="none" points="1243.75,-845.11 1110.75,-845.11 1110.75,-612.61 1243.75,-612.61 1243.75,-845.11"/>
-<polygon fill="#f1efe8" stroke="none" points="1110.75,-612.61 1110.75,-845.11 1243.75,-845.11 1243.75,-612.61 1110.75,-612.61"/>
+<polygon fill="#f1efe8" stroke="none" points="1243.75,-779.96 1110.75,-779.96 1110.75,-547.46 1243.75,-547.46 1243.75,-779.96"/>
+<polygon fill="#f1efe8" stroke="none" points="1110.75,-547.46 1110.75,-779.96 1243.75,-779.96 1243.75,-547.46 1110.75,-547.46"/>
 <g id="a_node1_0"><a data-target="contracts" tabindex="0" role="link"><title>contracts</title>
-<polygon fill="#d3d1c7" stroke="none" points="1110.75,-825.86 1110.75,-845.11 1243.75,-845.11 1243.75,-825.86 1110.75,-825.86"/>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-825.86 1110.75,-845.11 1243.75,-845.11 1243.75,-825.86 1110.75,-825.86"/>
-<text xml:space="preserve" text-anchor="start" x="1155.88" y="-832.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">contracts</text>
+<polygon fill="#d3d1c7" stroke="none" points="1110.75,-760.71 1110.75,-779.96 1243.75,-779.96 1243.75,-760.71 1110.75,-760.71"/>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-760.71 1110.75,-779.96 1243.75,-779.96 1243.75,-760.71 1110.75,-760.71"/>
+<text xml:space="preserve" text-anchor="start" x="1155.88" y="-767.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
 <g id="a_node1_1"><a data-target="contracts-cost" tabindex="0" role="link"><title>contracts.cost</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-806.61 1110.75,-825.86 1183.25,-825.86 1183.25,-806.61 1110.75,-806.61"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-813.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-741.46 1110.75,-760.71 1183.25,-760.71 1183.25,-741.46 1110.75,-741.46"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-748.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost</text>
 </a>
 </g>
 <g id="a_node1_2"><a data-target="contracts-cost" tabindex="0" role="link"><title>contracts.cost</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-806.61 1183.25,-825.86 1243.75,-825.86 1243.75,-806.61 1183.25,-806.61"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-813.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-741.46 1183.25,-760.71 1243.75,-760.71 1243.75,-741.46 1183.25,-741.46"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-748.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
 <g id="a_node1_3"><a data-target="contracts-cost-amount" tabindex="0" role="link"><title>contracts.cost.amount</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-787.36 1110.75,-806.61 1183.25,-806.61 1183.25,-787.36 1110.75,-787.36"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-794.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.amount</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-722.21 1110.75,-741.46 1183.25,-741.46 1183.25,-722.21 1110.75,-722.21"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-728.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.amount</text>
 </a>
 </g>
 <g id="a_node1_4"><a data-target="contracts-cost-amount" tabindex="0" role="link"><title>contracts.cost.amount</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-787.36 1183.25,-806.61 1243.75,-806.61 1243.75,-787.36 1183.25,-787.36"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-794.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-722.21 1183.25,-741.46 1243.75,-741.46 1243.75,-722.21 1183.25,-722.21"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-729.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
 <g id="a_node1_5"><a data-target="contracts-cost-currency" tabindex="0" role="link"><title>contracts.cost.currency</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-768.11 1110.75,-787.36 1183.25,-787.36 1183.25,-768.11 1110.75,-768.11"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-774.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.currency</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-702.96 1110.75,-722.21 1183.25,-722.21 1183.25,-702.96 1110.75,-702.96"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-709.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.currency</text>
 </a>
 </g>
 <g id="a_node1_6"><a data-target="contracts-cost-currency" tabindex="0" role="link"><title>contracts.cost.currency</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-768.11 1183.25,-787.36 1243.75,-787.36 1243.75,-768.11 1183.25,-768.11"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-775.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-702.96 1183.25,-722.21 1243.75,-722.21 1243.75,-702.96 1183.25,-702.96"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-709.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node1_7"><a data-target="contracts-cost-duemonth" tabindex="0" role="link"><title>contracts.cost.dueMonth</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-748.86 1110.75,-768.11 1183.25,-768.11 1183.25,-748.86 1110.75,-748.86"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-755.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost.dueMonth</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-683.71 1110.75,-702.96 1183.25,-702.96 1183.25,-683.71 1110.75,-683.71"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-690.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">cost.dueMonth</text>
 </a>
 </g>
 <g id="a_node1_8"><a data-target="contracts-cost-duemonth" tabindex="0" role="link"><title>contracts.cost.dueMonth</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-748.86 1183.25,-768.11 1243.75,-768.11 1243.75,-748.86 1183.25,-748.86"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-755.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-683.71 1183.25,-702.96 1243.75,-702.96 1243.75,-683.71 1183.25,-683.71"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-690.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
 <g id="a_node1_9"><a data-target="contracts-cost-period" tabindex="0" role="link"><title>contracts.cost.period</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-729.61 1110.75,-748.86 1183.25,-748.86 1183.25,-729.61 1110.75,-729.61"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-736.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.period</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-664.46 1110.75,-683.71 1183.25,-683.71 1183.25,-664.46 1110.75,-664.46"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-671.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">cost.period</text>
 </a>
 </g>
 <g id="a_node1_10"><a data-target="contracts-cost-period" tabindex="0" role="link"><title>contracts.cost.period</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-729.61 1183.25,-748.86 1243.75,-748.86 1243.75,-729.61 1183.25,-729.61"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-736.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-664.46 1183.25,-683.71 1243.75,-683.71 1243.75,-664.46 1183.25,-664.46"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-671.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node1_11"><a data-target="contracts-note" tabindex="0" role="link"><title>contracts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-710.36 1110.75,-729.61 1183.25,-729.61 1183.25,-710.36 1110.75,-710.36"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-717.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-645.21 1110.75,-664.46 1183.25,-664.46 1183.25,-645.21 1110.75,-645.21"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-652.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
 <g id="a_node1_12"><a data-target="contracts-note" tabindex="0" role="link"><title>contracts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-710.36 1183.25,-729.61 1243.75,-729.61 1243.75,-710.36 1183.25,-710.36"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-717.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-645.21 1183.25,-664.46 1243.75,-664.46 1243.75,-645.21 1183.25,-645.21"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-652.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_13"><a data-target="contracts-notice" tabindex="0" role="link"><title>contracts.notice</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-691.11 1110.75,-710.36 1183.25,-710.36 1183.25,-691.11 1110.75,-691.11"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-698.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">notice</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-625.96 1110.75,-645.21 1183.25,-645.21 1183.25,-625.96 1110.75,-625.96"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-632.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">notice</text>
 </a>
 </g>
 <g id="a_node1_14"><a data-target="contracts-notice" tabindex="0" role="link"><title>contracts.notice</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-691.11 1183.25,-710.36 1243.75,-710.36 1243.75,-691.11 1183.25,-691.11"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-698.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-625.96 1183.25,-645.21 1243.75,-645.21 1243.75,-625.96 1183.25,-625.96"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-632.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_15"><a data-target="contracts-product" tabindex="0" role="link"><title>contracts.product</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-671.86 1110.75,-691.11 1183.25,-691.11 1183.25,-671.86 1110.75,-671.86"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-678.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">product</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-606.71 1110.75,-625.96 1183.25,-625.96 1183.25,-606.71 1110.75,-606.71"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-613.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">product</text>
 </a>
 </g>
 <g id="a_node1_16"><a data-target="contracts-product" tabindex="0" role="link"><title>contracts.product</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-671.86 1183.25,-691.11 1243.75,-691.11 1243.75,-671.86 1183.25,-671.86"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-678.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-606.71 1183.25,-625.96 1243.75,-625.96 1243.75,-606.71 1183.25,-606.71"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-613.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_17"><a data-target="contracts-provider" tabindex="0" role="link"><title>contracts.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-651.11 1110.75,-671.86 1183.25,-671.86 1183.25,-651.11 1110.75,-651.11"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-658.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">provider</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-585.96 1110.75,-606.71 1183.25,-606.71 1183.25,-585.96 1110.75,-585.96"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-593.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
 <g id="a_node1_18"><a data-target="contracts-provider" tabindex="0" role="link"><title>contracts.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-651.11 1183.25,-671.86 1243.75,-671.86 1243.75,-651.11 1183.25,-651.11"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-658.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-585.96 1183.25,-606.71 1243.75,-606.71 1243.75,-585.96 1183.25,-585.96"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-592.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
 <g id="a_node1_19"><a data-target="contracts-renews" tabindex="0" role="link"><title>contracts.renews</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-631.86 1110.75,-651.11 1183.25,-651.11 1183.25,-631.86 1110.75,-631.86"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-638.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">renews</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-566.71 1110.75,-585.96 1183.25,-585.96 1183.25,-566.71 1110.75,-566.71"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-573.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">renews</text>
 </a>
 </g>
 <g id="a_node1_20"><a data-target="contracts-renews" tabindex="0" role="link"><title>contracts.renews</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-631.86 1183.25,-651.11 1243.75,-651.11 1243.75,-631.86 1183.25,-631.86"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-638.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-566.71 1183.25,-585.96 1243.75,-585.96 1243.75,-566.71 1183.25,-566.71"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-573.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node1_21"><a data-target="contracts-since" tabindex="0" role="link"><title>contracts.since</title>
-<polygon fill="none" stroke="#b4b2a9" points="1110.75,-612.61 1110.75,-631.86 1183.25,-631.86 1183.25,-612.61 1110.75,-612.61"/>
-<text xml:space="preserve" text-anchor="start" x="1114.75" y="-619.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">since</text>
+<polygon fill="none" stroke="#b4b2a9" points="1110.75,-547.46 1110.75,-566.71 1183.25,-566.71 1183.25,-547.46 1110.75,-547.46"/>
+<text xml:space="preserve" text-anchor="start" x="1114.75" y="-554.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">since</text>
 </a>
 </g>
 <g id="a_node1_22"><a data-target="contracts-since" tabindex="0" role="link"><title>contracts.since</title>
-<polygon fill="none" stroke="#b4b2a9" points="1183.25,-612.61 1183.25,-631.86 1243.75,-631.86 1243.75,-612.61 1183.25,-612.61"/>
-<text xml:space="preserve" text-anchor="start" x="1187.25" y="-619.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1183.25,-547.46 1183.25,-566.71 1243.75,-566.71 1243.75,-547.46 1183.25,-547.46"/>
+<text xml:space="preserve" text-anchor="start" x="1187.25" y="-554.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="node6" class="node">
 <title>providers</title>
-<polygon fill="#f1efe8" stroke="none" points="1381,-443.99 1308.75,-443.99 1308.75,-347.74 1381,-347.74 1381,-443.99"/>
-<polygon fill="#f1efe8" stroke="none" points="1308.75,-347.74 1308.75,-443.99 1381,-443.99 1381,-347.74 1308.75,-347.74"/>
+<polygon fill="#f1efe8" stroke="none" points="1381,-324.84 1308.75,-324.84 1308.75,-228.59 1381,-228.59 1381,-324.84"/>
+<polygon fill="#f1efe8" stroke="none" points="1308.75,-228.59 1308.75,-324.84 1381,-324.84 1381,-228.59 1308.75,-228.59"/>
 <g id="a_node6_23"><a data-target="providers" tabindex="0" role="link"><title>providers</title>
-<polygon fill="#d3d1c7" stroke="none" points="1308.75,-424.74 1308.75,-443.99 1381,-443.99 1381,-424.74 1308.75,-424.74"/>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-424.74 1308.75,-443.99 1381,-443.99 1381,-424.74 1308.75,-424.74"/>
-<text xml:space="preserve" text-anchor="start" x="1322.75" y="-431.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">providers</text>
+<polygon fill="#d3d1c7" stroke="none" points="1308.75,-305.59 1308.75,-324.84 1381,-324.84 1381,-305.59 1308.75,-305.59"/>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-305.59 1308.75,-324.84 1381,-324.84 1381,-305.59 1308.75,-305.59"/>
+<text xml:space="preserve" text-anchor="start" x="1322.75" y="-312.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">providers</text>
 </a>
 </g>
 <g id="a_node6_24"><a data-target="providers-contact" tabindex="0" role="link"><title>providers.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-405.49 1308.75,-424.74 1349,-424.74 1349,-405.49 1308.75,-405.49"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-412.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-286.34 1308.75,-305.59 1349,-305.59 1349,-286.34 1308.75,-286.34"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-293.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
 </a>
 </g>
 <g id="a_node6_25"><a data-target="providers-contact" tabindex="0" role="link"><title>providers.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-405.49 1349,-424.74 1381,-424.74 1381,-405.49 1349,-405.49"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-412.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-286.34 1349,-305.59 1381,-305.59 1381,-286.34 1349,-286.34"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-293.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node6_26"><a data-target="providers-name" tabindex="0" role="link"><title>providers.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-386.24 1308.75,-405.49 1349,-405.49 1349,-386.24 1308.75,-386.24"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-392.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-267.09 1308.75,-286.34 1349,-286.34 1349,-267.09 1308.75,-267.09"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-273.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
 <g id="a_node6_27"><a data-target="providers-name" tabindex="0" role="link"><title>providers.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-386.24 1349,-405.49 1381,-405.49 1381,-386.24 1349,-386.24"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-393.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-267.09 1349,-286.34 1381,-286.34 1381,-267.09 1349,-267.09"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-274.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node6_28"><a data-target="providers-note" tabindex="0" role="link"><title>providers.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-366.99 1308.75,-386.24 1349,-386.24 1349,-366.99 1308.75,-366.99"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-373.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-247.84 1308.75,-267.09 1349,-267.09 1349,-247.84 1308.75,-247.84"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-254.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
 <g id="a_node6_29"><a data-target="providers-note" tabindex="0" role="link"><title>providers.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-366.99 1349,-386.24 1381,-386.24 1381,-366.99 1349,-366.99"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-373.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-247.84 1349,-267.09 1381,-267.09 1381,-247.84 1349,-247.84"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-254.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node6_30"><a data-target="providers-url" tabindex="0" role="link"><title>providers.url</title>
-<polygon fill="none" stroke="#b4b2a9" points="1308.75,-347.74 1308.75,-366.99 1349,-366.99 1349,-347.74 1308.75,-347.74"/>
-<text xml:space="preserve" text-anchor="start" x="1312.75" y="-354.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">url</text>
+<polygon fill="none" stroke="#b4b2a9" points="1308.75,-228.59 1308.75,-247.84 1349,-247.84 1349,-228.59 1308.75,-228.59"/>
+<text xml:space="preserve" text-anchor="start" x="1312.75" y="-235.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">url</text>
 </a>
 </g>
 <g id="a_node6_31"><a data-target="providers-url" tabindex="0" role="link"><title>providers.url</title>
-<polygon fill="none" stroke="#b4b2a9" points="1349,-347.74 1349,-366.99 1381,-366.99 1381,-347.74 1349,-347.74"/>
-<text xml:space="preserve" text-anchor="start" x="1353" y="-354.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="1349,-228.59 1349,-247.84 1381,-247.84 1381,-228.59 1349,-228.59"/>
+<text xml:space="preserve" text-anchor="start" x="1353" y="-235.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="edge1" class="edge">
 <title>contracts:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M1243.75,-661.49C1346.08,-661.49 1210.95,-445.75 1301.23,-434.8"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.22,-436.9 1307.09,-434.46 1300.98,-432.71 1301.22,-436.9"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M1243.75,-596.34C1369.36,-596.34 1188.23,-326.62 1301.26,-315.56"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.19,-317.67 1307.09,-315.29 1301,-313.47 1301.19,-317.67"/>
 </g>
 <g id="node2" class="node">
 <title>hosts</title>
-<polygon fill="#f1efe8" stroke="none" points="474.25,-1103.49 239.25,-1103.49 239.25,-68.24 474.25,-68.24 474.25,-1103.49"/>
-<polygon fill="#f1efe8" stroke="none" points="239.25,-68.24 239.25,-1103.49 474.25,-1103.49 474.25,-68.24 239.25,-68.24"/>
+<polygon fill="#f1efe8" stroke="none" points="474.25,-1045.46 239.25,-1045.46 239.25,-67.96 474.25,-67.96 474.25,-1045.46"/>
+<polygon fill="#f1efe8" stroke="none" points="239.25,-67.96 239.25,-1045.46 474.25,-1045.46 474.25,-67.96 239.25,-67.96"/>
 <g id="a_node2_32"><a data-target="hosts" tabindex="0" role="link"><title>hosts</title>
-<polygon fill="#d3d1c7" stroke="none" points="239.25,-1084.24 239.25,-1103.49 474.25,-1103.49 474.25,-1084.24 239.25,-1084.24"/>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-1084.24 239.25,-1103.49 474.25,-1103.49 474.25,-1084.24 239.25,-1084.24"/>
-<text xml:space="preserve" text-anchor="start" x="344" y="-1090.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">hosts</text>
+<polygon fill="#d3d1c7" stroke="none" points="239.25,-1026.21 239.25,-1045.46 474.25,-1045.46 474.25,-1026.21 239.25,-1026.21"/>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-1026.21 239.25,-1045.46 474.25,-1045.46 474.25,-1026.21 239.25,-1026.21"/>
+<text xml:space="preserve" text-anchor="start" x="344" y="-1032.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">hosts</text>
 </a>
 </g>
 <g id="a_node2_33"><a data-target="hosts-availability" tabindex="0" role="link"><title>hosts.availability</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-1064.99 239.25,-1084.24 404,-1084.24 404,-1064.99 239.25,-1064.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-1071.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">availability</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-1006.96 239.25,-1026.21 404,-1026.21 404,-1006.96 239.25,-1006.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-1013.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">availability</text>
 </a>
 </g>
 <g id="a_node2_34"><a data-target="hosts-availability" tabindex="0" role="link"><title>hosts.availability</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-1064.99 404,-1084.24 474.25,-1084.24 474.25,-1064.99 404,-1064.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-1071.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-1006.96 404,-1026.21 474.25,-1026.21 474.25,-1006.96 404,-1006.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-1013.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_35"><a data-target="hosts-contracts" tabindex="0" role="link"><title>hosts.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-1044.24 239.25,-1064.99 404,-1064.99 404,-1044.24 239.25,-1044.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-1051.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-986.21 239.25,-1006.96 404,-1006.96 404,-986.21 239.25,-986.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-993.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
 <g id="a_node2_36"><a data-target="hosts-contracts" tabindex="0" role="link"><title>hosts.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-1044.24 404,-1064.99 474.25,-1064.99 474.25,-1044.24 404,-1044.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-1051.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-986.21 404,-1006.96 474.25,-1006.96 474.25,-986.21 404,-986.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-993.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
 </a>
 </g>
 <g id="a_node2_37"><a data-target="hosts-criticality" tabindex="0" role="link"><title>hosts.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-1024.99 239.25,-1044.24 404,-1044.24 404,-1024.99 239.25,-1024.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-1031.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-966.96 239.25,-986.21 404,-986.21 404,-966.96 239.25,-966.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-973.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
 </a>
 </g>
 <g id="a_node2_38"><a data-target="hosts-criticality" tabindex="0" role="link"><title>hosts.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-1024.99 404,-1044.24 474.25,-1044.24 474.25,-1024.99 404,-1024.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-1031.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-966.96 404,-986.21 474.25,-986.21 474.25,-966.96 404,-966.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-973.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_39"><a data-target="hosts-description" tabindex="0" role="link"><title>hosts.description</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-1005.74 239.25,-1024.99 404,-1024.99 404,-1005.74 239.25,-1005.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-1012.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">description</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-947.71 239.25,-966.96 404,-966.96 404,-947.71 239.25,-947.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-954.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">description</text>
 </a>
 </g>
 <g id="a_node2_40"><a data-target="hosts-description" tabindex="0" role="link"><title>hosts.description</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-1005.74 404,-1024.99 474.25,-1024.99 474.25,-1005.74 404,-1005.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-1012.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-947.71 404,-966.96 474.25,-966.96 474.25,-947.71 404,-947.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-954.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_41"><a data-target="hosts-dnsgroup" tabindex="0" role="link"><title>hosts.dnsGroup</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-986.49 239.25,-1005.74 404,-1005.74 404,-986.49 239.25,-986.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-993.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dnsGroup</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-928.46 239.25,-947.71 404,-947.71 404,-928.46 239.25,-928.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-935.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dnsGroup</text>
 </a>
 </g>
 <g id="a_node2_42"><a data-target="hosts-dnsgroup" tabindex="0" role="link"><title>hosts.dnsGroup</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-986.49 404,-1005.74 474.25,-1005.74 474.25,-986.49 404,-986.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-993.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-928.46 404,-947.71 474.25,-947.71 474.25,-928.46 404,-928.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-935.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_43"><a data-target="hosts-inside" tabindex="0" role="link"><title>hosts.inside</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-965.74 239.25,-986.49 404,-986.49 404,-965.74 239.25,-965.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-973.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">inside</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-907.71 239.25,-928.46 404,-928.46 404,-907.71 239.25,-907.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-915.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">inside</text>
 </a>
 </g>
 <g id="a_node2_44"><a data-target="hosts-inside" tabindex="0" role="link"><title>hosts.inside</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-965.74 404,-986.49 474.25,-986.49 474.25,-965.74 404,-965.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-972.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-907.71 404,-928.46 474.25,-928.46 474.25,-907.71 404,-907.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-914.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
 <g id="a_node2_45"><a data-target="hosts-interfaces" tabindex="0" role="link"><title>hosts.interfaces</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-946.49 239.25,-965.74 404,-965.74 404,-946.49 239.25,-946.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-953.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-888.46 239.25,-907.71 404,-907.71 404,-888.46 239.25,-888.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-895.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces</text>
 </a>
 </g>
 <g id="a_node2_46"><a data-target="hosts-interfaces" tabindex="0" role="link"><title>hosts.interfaces</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-946.49 404,-965.74 474.25,-965.74 474.25,-946.49 404,-946.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-953.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">{name: object}</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-888.46 404,-907.71 474.25,-907.71 474.25,-888.46 404,-888.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-895.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">{name: object}</text>
 </a>
 </g>
 <g id="a_node2_47"><a data-target="hosts-interfaces-name-connector" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.connector</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-927.24 239.25,-946.49 404,-946.49 404,-927.24 239.25,-927.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-934.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.connector</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-869.21 239.25,-888.46 404,-888.46 404,-869.21 239.25,-869.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-876.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.connector</text>
 </a>
 </g>
 <g id="a_node2_48"><a data-target="hosts-interfaces-name-connector" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.connector</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-927.24 404,-946.49 474.25,-946.49 474.25,-927.24 404,-927.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-934.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-869.21 404,-888.46 474.25,-888.46 474.25,-869.21 404,-869.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-876.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_49"><a data-target="hosts-interfaces-name-dhcpv6duid" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.dhcpv6Duid</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-907.99 239.25,-927.24 404,-927.24 404,-907.99 239.25,-907.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-914.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.dhcpv6Duid</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-849.96 239.25,-869.21 404,-869.21 404,-849.96 239.25,-849.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-856.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.dhcpv6Duid</text>
 </a>
 </g>
 <g id="a_node2_50"><a data-target="hosts-interfaces-name-dhcpv6duid" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.dhcpv6Duid</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-907.99 404,-927.24 474.25,-927.24 474.25,-907.99 404,-907.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-914.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-849.96 404,-869.21 474.25,-869.21 474.25,-849.96 404,-849.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-856.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_51"><a data-target="hosts-interfaces-name-ipv4" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-888.74 239.25,-907.99 404,-907.99 404,-888.74 239.25,-888.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-895.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-830.71 239.25,-849.96 404,-849.96 404,-830.71 239.25,-830.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-837.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4</text>
 </a>
 </g>
 <g id="a_node2_52"><a data-target="hosts-interfaces-name-ipv4" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-888.74 404,-907.99 474.25,-907.99 474.25,-888.74 404,-888.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-895.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-830.71 404,-849.96 474.25,-849.96 474.25,-830.71 404,-830.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-837.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
 <g id="a_node2_53"><a data-target="hosts-interfaces-name-ipv4-address" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.address</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-869.49 239.25,-888.74 404,-888.74 404,-869.49 239.25,-869.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-876.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.address</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-811.46 239.25,-830.71 404,-830.71 404,-811.46 239.25,-811.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-818.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.address</text>
 </a>
 </g>
 <g id="a_node2_54"><a data-target="hosts-interfaces-name-ipv4-address" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.address</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-869.49 404,-888.74 474.25,-888.74 474.25,-869.49 404,-869.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-876.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-811.46 404,-830.71 474.25,-830.71 474.25,-811.46 404,-811.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-818.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_55"><a data-target="hosts-interfaces-name-ipv4-mode" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.mode</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-850.24 239.25,-869.49 404,-869.49 404,-850.24 239.25,-850.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-856.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.mode</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-792.21 239.25,-811.46 404,-811.46 404,-792.21 239.25,-792.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-798.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.ipv4.mode</text>
 </a>
 </g>
 <g id="a_node2_56"><a data-target="hosts-interfaces-name-ipv4-mode" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.ipv4.mode</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-850.24 404,-869.49 474.25,-869.49 474.25,-850.24 404,-850.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-857.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-792.21 404,-811.46 474.25,-811.46 474.25,-792.21 404,-792.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-799.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_57"><a data-target="hosts-interfaces-name-linklocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.linkLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-830.99 239.25,-850.24 404,-850.24 404,-830.99 239.25,-830.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-837.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.linkLocal</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-772.96 239.25,-792.21 404,-792.21 404,-772.96 239.25,-772.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-779.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.linkLocal</text>
 </a>
 </g>
 <g id="a_node2_58"><a data-target="hosts-interfaces-name-linklocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.linkLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-830.99 404,-850.24 474.25,-850.24 474.25,-830.99 404,-830.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-837.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-772.96 404,-792.21 474.25,-792.21 474.25,-772.96 404,-772.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-779.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_59"><a data-target="hosts-interfaces-name-mac" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.mac</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-811.74 239.25,-830.99 404,-830.99 404,-811.74 239.25,-811.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-818.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.mac</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-753.71 239.25,-772.96 404,-772.96 404,-753.71 239.25,-753.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-760.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.mac</text>
 </a>
 </g>
 <g id="a_node2_60"><a data-target="hosts-interfaces-name-mac" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.mac</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-811.74 404,-830.99 474.25,-830.99 474.25,-811.74 404,-811.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-818.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-753.71 404,-772.96 474.25,-772.96 474.25,-753.71 404,-753.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-760.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_61"><a data-target="hosts-interfaces-name-maclocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.macLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-792.49 239.25,-811.74 404,-811.74 404,-792.49 239.25,-792.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-799.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.macLocal</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-734.46 239.25,-753.71 404,-753.71 404,-734.46 239.25,-734.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-741.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.macLocal</text>
 </a>
 </g>
 <g id="a_node2_62"><a data-target="hosts-interfaces-name-maclocal" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.macLocal</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-792.49 404,-811.74 474.25,-811.74 474.25,-792.49 404,-792.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-799.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-734.46 404,-753.71 474.25,-753.71 474.25,-734.46 404,-734.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-741.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
 <g id="a_node2_63"><a data-target="hosts-interfaces-name-medium" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-773.24 239.25,-792.49 404,-792.49 404,-773.24 239.25,-773.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-780.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.medium</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-715.21 239.25,-734.46 404,-734.46 404,-715.21 239.25,-715.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-722.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.medium</text>
 </a>
 </g>
 <g id="a_node2_64"><a data-target="hosts-interfaces-name-medium" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-773.24 404,-792.49 474.25,-792.49 474.25,-773.24 404,-773.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-780.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-715.21 404,-734.46 474.25,-734.46 474.25,-715.21 404,-715.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-722.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_65"><a data-target="hosts-interfaces-name-module" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-753.99 239.25,-773.24 404,-773.24 404,-753.99 239.25,-753.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-760.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-695.96 239.25,-715.21 404,-715.21 404,-695.96 239.25,-695.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-702.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module</text>
 </a>
 </g>
 <g id="a_node2_66"><a data-target="hosts-interfaces-name-module" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-753.99 404,-773.24 474.25,-773.24 474.25,-753.99 404,-753.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-760.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-695.96 404,-715.21 474.25,-715.21 474.25,-695.96 404,-695.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-702.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
 <g id="a_node2_67"><a data-target="hosts-interfaces-name-module-kind" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-734.74 239.25,-753.99 404,-753.99 404,-734.74 239.25,-734.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-741.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.kind</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-676.71 239.25,-695.96 404,-695.96 404,-676.71 239.25,-676.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-683.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.kind</text>
 </a>
 </g>
 <g id="a_node2_68"><a data-target="hosts-interfaces-name-module-kind" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-734.74 404,-753.99 474.25,-753.99 474.25,-734.74 404,-734.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-741.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-676.71 404,-695.96 474.25,-695.96 474.25,-676.71 404,-676.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-683.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_69"><a data-target="hosts-interfaces-name-module-standard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.standard</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-715.49 239.25,-734.74 404,-734.74 404,-715.49 239.25,-715.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-722.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.standard</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-657.46 239.25,-676.71 404,-676.71 404,-657.46 239.25,-657.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-664.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.module.standard</text>
 </a>
 </g>
 <g id="a_node2_70"><a data-target="hosts-interfaces-name-module-standard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.module.standard</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-715.49 404,-734.74 474.25,-734.74 474.25,-715.49 404,-715.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-722.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-657.46 404,-676.71 474.25,-676.71 474.25,-657.46 404,-657.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-664.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_71"><a data-target="hosts-interfaces-name-network" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.network</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-694.74 239.25,-715.49 404,-715.49 404,-694.74 239.25,-694.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-702.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.network</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-636.71 239.25,-657.46 404,-657.46 404,-636.71 239.25,-636.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-644.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.network</text>
 </a>
 </g>
 <g id="a_node2_72"><a data-target="hosts-interfaces-name-network" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.network</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-694.74 404,-715.49 474.25,-715.49 474.25,-694.74 404,-694.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-701.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ networks</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-636.71 404,-657.46 474.25,-657.46 474.25,-636.71 404,-636.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-643.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ networks</text>
 </a>
 </g>
 <g id="a_node2_73"><a data-target="hosts-interfaces-name-note" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-675.49 239.25,-694.74 404,-694.74 404,-675.49 239.25,-675.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-682.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.note</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-617.46 239.25,-636.71 404,-636.71 404,-617.46 239.25,-617.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-624.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.note</text>
 </a>
 </g>
 <g id="a_node2_74"><a data-target="hosts-interfaces-name-note" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-675.49 404,-694.74 474.25,-694.74 474.25,-675.49 404,-675.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-682.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-617.46 404,-636.71 474.25,-636.71 474.25,-617.46 404,-617.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-624.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_75"><a data-target="hosts-interfaces-name-peer" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-656.24 239.25,-675.49 404,-675.49 404,-656.24 239.25,-656.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-663.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-598.21 239.25,-617.46 404,-617.46 404,-598.21 239.25,-598.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-605.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer</text>
 </a>
 </g>
 <g id="a_node2_76"><a data-target="hosts-interfaces-name-peer" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-656.24 404,-675.49 474.25,-675.49 474.25,-656.24 404,-656.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-663.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-598.21 404,-617.46 474.25,-617.46 474.25,-598.21 404,-598.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-605.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
 <g id="a_node2_77"><a data-target="hosts-interfaces-name-peer-host" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.host</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-635.49 239.25,-656.24 404,-656.24 404,-635.49 239.25,-635.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-642.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer.host</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-577.46 239.25,-598.21 404,-598.21 404,-577.46 239.25,-577.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-584.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer.host</text>
 </a>
 </g>
 <g id="a_node2_78"><a data-target="hosts-interfaces-name-peer-host" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.host</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-635.49 404,-656.24 474.25,-656.24 474.25,-635.49 404,-635.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-642.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-577.46 404,-598.21 474.25,-598.21 474.25,-577.46 404,-577.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-584.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
 <g id="a_node2_79"><a data-target="hosts-interfaces-name-peer-interface" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.interface</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-616.24 239.25,-635.49 404,-635.49 404,-616.24 239.25,-616.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-622.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer.interface</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-558.21 239.25,-577.46 404,-577.46 404,-558.21 239.25,-558.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-564.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.peer.interface</text>
 </a>
 </g>
 <g id="a_node2_80"><a data-target="hosts-interfaces-name-peer-interface" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.peer.interface</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-616.24 404,-635.49 474.25,-635.49 474.25,-616.24 404,-616.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-623.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-558.21 404,-577.46 474.25,-577.46 474.25,-558.21 404,-558.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-565.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 <g id="a_node2_81"><a data-target="hosts-interfaces-name-speed" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.speed</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-596.99 239.25,-616.24 404,-616.24 404,-596.99 239.25,-596.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-603.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.speed</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-538.96 239.25,-558.21 404,-558.21 404,-538.96 239.25,-538.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-545.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.speed</text>
 </a>
 </g>
 <g id="a_node2_82"><a data-target="hosts-interfaces-name-speed" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.speed</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-596.99 404,-616.24 474.25,-616.24 474.25,-596.99 404,-596.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-603.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-538.96 404,-558.21 474.25,-558.21 474.25,-538.96 404,-538.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-545.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_83"><a data-target="hosts-interfaces-name-wifistandard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.wifiStandard</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-577.74 239.25,-596.99 404,-596.99 404,-577.74 239.25,-577.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-584.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.wifiStandard</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-519.71 239.25,-538.96 404,-538.96 404,-519.71 239.25,-519.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-526.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">interfaces.&lt;name&gt;.wifiStandard</text>
 </a>
 </g>
 <g id="a_node2_84"><a data-target="hosts-interfaces-name-wifistandard" tabindex="0" role="link"><title>hosts.interfaces.&lt;name&gt;.wifiStandard</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-577.74 404,-596.99 474.25,-596.99 474.25,-577.74 404,-577.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-584.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-519.71 404,-538.96 474.25,-538.96 474.25,-519.71 404,-519.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-526.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_85"><a data-target="hosts-ipv6ulaonhost" tabindex="0" role="link"><title>hosts.ipv6UlaOnHost</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-558.49 239.25,-577.74 404,-577.74 404,-558.49 239.25,-558.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-565.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6UlaOnHost</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-500.46 239.25,-519.71 404,-519.71 404,-500.46 239.25,-500.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-507.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6UlaOnHost</text>
 </a>
 </g>
 <g id="a_node2_86"><a data-target="hosts-ipv6ulaonhost" tabindex="0" role="link"><title>hosts.ipv6UlaOnHost</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-558.49 404,-577.74 474.25,-577.74 474.25,-558.49 404,-558.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-565.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-500.46 404,-519.71 474.25,-519.71 474.25,-500.46 404,-500.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-507.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
 <g id="a_node2_87"><a data-target="hosts-kind" tabindex="0" role="link"><title>hosts.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-539.24 239.25,-558.49 404,-558.49 404,-539.24 239.25,-539.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-545.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-481.21 239.25,-500.46 404,-500.46 404,-481.21 239.25,-481.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-487.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
 </a>
 </g>
 <g id="a_node2_88"><a data-target="hosts-kind" tabindex="0" role="link"><title>hosts.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-539.24 404,-558.49 474.25,-558.49 474.25,-539.24 404,-539.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-546.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-481.21 404,-500.46 474.25,-500.46 474.25,-481.21 404,-481.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-488.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 <g id="a_node2_89"><a data-target="hosts-managed" tabindex="0" role="link"><title>hosts.managed</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-519.99 239.25,-539.24 404,-539.24 404,-519.99 239.25,-519.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-526.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">managed</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-461.96 239.25,-481.21 404,-481.21 404,-461.96 239.25,-461.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-468.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">managed</text>
 </a>
 </g>
 <g id="a_node2_90"><a data-target="hosts-managed" tabindex="0" role="link"><title>hosts.managed</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-519.99 404,-539.24 474.25,-539.24 474.25,-519.99 404,-519.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-526.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-461.96 404,-481.21 474.25,-481.21 474.25,-461.96 404,-461.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-468.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
 <g id="a_node2_91"><a data-target="hosts-manages" tabindex="0" role="link"><title>hosts.manages</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-499.24 239.25,-519.99 404,-519.99 404,-499.24 239.25,-499.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-506.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">manages</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-441.21 239.25,-461.96 404,-461.96 404,-441.21 239.25,-441.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-448.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">manages</text>
 </a>
 </g>
 <g id="a_node2_92"><a data-target="hosts-manages" tabindex="0" role="link"><title>hosts.manages</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-499.24 404,-519.99 474.25,-519.99 474.25,-499.24 404,-499.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-506.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-441.21 404,-461.96 474.25,-461.96 474.25,-441.21 404,-441.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-448.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
 </a>
 </g>
 <g id="a_node2_93"><a data-target="hosts-model" tabindex="0" role="link"><title>hosts.model</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-479.99 239.25,-499.24 404,-499.24 404,-479.99 239.25,-479.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-486.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">model</text>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-421.96 239.25,-441.21 404,-441.21 404,-421.96 239.25,-421.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-428.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">model</text>
 </a>
 </g>
 <g id="a_node2_94"><a data-target="hosts-model" tabindex="0" role="link"><title>hosts.model</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-479.99 404,-499.24 474.25,-499.24 474.25,-479.99 404,-479.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-486.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<polygon fill="none" stroke="#b4b2a9" points="404,-421.96 404,-441.21 474.25,-441.21 474.25,-421.96 404,-421.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-428.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_95"><a data-target="hosts-mute" tabindex="0" role="link"><title>hosts.mute</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-460.74 239.25,-479.99 404,-479.99 404,-460.74 239.25,-460.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-467.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">mute</text>
+<g id="a_node2_95"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-402.71 239.25,-421.96 404,-421.96 404,-402.71 239.25,-402.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-409.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node2_96"><a data-target="hosts-mute" tabindex="0" role="link"><title>hosts.mute</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-460.74 404,-479.99 474.25,-479.99 474.25,-460.74 404,-460.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-467.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node2_96"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-402.71 404,-421.96 474.25,-421.96 474.25,-402.71 404,-402.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-409.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_97"><a data-target="hosts-mute-reason" tabindex="0" role="link"><title>hosts.mute.reason</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-441.49 239.25,-460.74 404,-460.74 404,-441.49 239.25,-441.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-448.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">mute.reason</text>
+<g id="a_node2_97"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-383.46 239.25,-402.71 404,-402.71 404,-383.46 239.25,-383.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-390.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">osFamily</text>
 </a>
 </g>
-<g id="a_node2_98"><a data-target="hosts-mute-reason" tabindex="0" role="link"><title>hosts.mute.reason</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-441.49 404,-460.74 474.25,-460.74 474.25,-441.49 404,-441.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-448.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_98"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-383.46 404,-402.71 474.25,-402.71 474.25,-383.46 404,-383.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-390.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node2_99"><a data-target="hosts-mute-until" tabindex="0" role="link"><title>hosts.mute.until</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-422.24 239.25,-441.49 404,-441.49 404,-422.24 239.25,-422.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-428.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">mute.until</text>
+<g id="a_node2_99"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-362.71 239.25,-383.46 404,-383.46 404,-362.71 239.25,-362.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-370.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owner</text>
 </a>
 </g>
-<g id="a_node2_100"><a data-target="hosts-mute-until" tabindex="0" role="link"><title>hosts.mute.until</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-422.24 404,-441.49 474.25,-441.49 474.25,-422.24 404,-422.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-429.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_100"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-362.71 404,-383.46 474.25,-383.46 474.25,-362.71 404,-362.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-369.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ owners</text>
 </a>
 </g>
-<g id="a_node2_101"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-402.99 239.25,-422.24 404,-422.24 404,-402.99 239.25,-402.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-409.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node2_101"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-341.96 239.25,-362.71 404,-362.71 404,-341.96 239.25,-341.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-349.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">power</text>
 </a>
 </g>
-<g id="a_node2_102"><a data-target="hosts-note" tabindex="0" role="link"><title>hosts.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-402.99 404,-422.24 474.25,-422.24 474.25,-402.99 404,-402.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-409.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_102"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-341.96 404,-362.71 474.25,-362.71 474.25,-341.96 404,-341.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-348.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
-<g id="a_node2_103"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-383.74 239.25,-402.99 404,-402.99 404,-383.74 239.25,-383.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-390.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">osFamily</text>
+<g id="a_node2_103"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-322.71 239.25,-341.96 404,-341.96 404,-322.71 239.25,-322.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-329.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">productId</text>
 </a>
 </g>
-<g id="a_node2_104"><a data-target="hosts-osfamily" tabindex="0" role="link"><title>hosts.osFamily</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-383.74 404,-402.99 474.25,-402.99 474.25,-383.74 404,-383.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-390.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_104"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-322.71 404,-341.96 474.25,-341.96 474.25,-322.71 404,-322.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-329.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_105"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-362.99 239.25,-383.74 404,-383.74 404,-362.99 239.25,-362.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-370.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owner</text>
+<g id="a_node2_105"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-301.96 239.25,-322.71 404,-322.71 404,-301.96 239.25,-301.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-309.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">runsOn</text>
 </a>
 </g>
-<g id="a_node2_106"><a data-target="hosts-owner" tabindex="0" role="link"><title>hosts.owner</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-362.99 404,-383.74 474.25,-383.74 474.25,-362.99 404,-362.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-369.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ owners</text>
+<g id="a_node2_106"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-301.96 404,-322.71 474.25,-322.71 474.25,-301.96 404,-301.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-308.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
-<g id="a_node2_107"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-342.24 239.25,-362.99 404,-362.99 404,-342.24 239.25,-342.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-349.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">power</text>
+<g id="a_node2_107"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-282.71 239.25,-301.96 404,-301.96 404,-282.71 239.25,-282.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-289.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">serial</text>
 </a>
 </g>
-<g id="a_node2_108"><a data-target="hosts-power" tabindex="0" role="link"><title>hosts.power</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-342.24 404,-362.99 474.25,-362.99 474.25,-342.24 404,-342.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-349.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<g id="a_node2_108"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-282.71 404,-301.96 474.25,-301.96 474.25,-282.71 404,-282.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-289.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_109"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-322.99 239.25,-342.24 404,-342.24 404,-322.99 239.25,-322.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-329.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">productId</text>
+<g id="a_node2_109"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-261.96 239.25,-282.71 404,-282.71 404,-261.96 239.25,-261.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-269.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">site</text>
 </a>
 </g>
-<g id="a_node2_110"><a data-target="hosts-productid" tabindex="0" role="link"><title>hosts.productId</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-322.99 404,-342.24 474.25,-342.24 474.25,-322.99 404,-322.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-329.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_110"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-261.96 404,-282.71 474.25,-282.71 474.25,-261.96 404,-261.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-268.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
 </a>
 </g>
-<g id="a_node2_111"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-302.24 239.25,-322.99 404,-322.99 404,-302.24 239.25,-302.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-309.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">runsOn</text>
+<g id="a_node2_111"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-242.71 239.25,-261.96 404,-261.96 404,-242.71 239.25,-242.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-249.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">sshHostKeys</text>
 </a>
 </g>
-<g id="a_node2_112"><a data-target="hosts-runson" tabindex="0" role="link"><title>hosts.runsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-302.24 404,-322.99 474.25,-322.99 474.25,-302.24 404,-302.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-309.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<g id="a_node2_112"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-242.71 404,-261.96 474.25,-261.96 474.25,-242.71 404,-242.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-249.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[string]</text>
 </a>
 </g>
-<g id="a_node2_113"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-282.99 239.25,-302.24 404,-302.24 404,-282.99 239.25,-282.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-289.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">serial</text>
+<g id="a_node2_113"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-223.46 239.25,-242.71 404,-242.71 404,-223.46 239.25,-223.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-230.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock</text>
 </a>
 </g>
-<g id="a_node2_114"><a data-target="hosts-serial" tabindex="0" role="link"><title>hosts.serial</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-282.99 404,-302.24 474.25,-302.24 474.25,-282.99 404,-282.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-289.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node2_114"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-223.46 404,-242.71 474.25,-242.71 474.25,-223.46 404,-223.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-230.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node2_115"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-262.24 239.25,-282.99 404,-282.99 404,-262.24 239.25,-262.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-269.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">site</text>
+<g id="a_node2_115"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-204.21 239.25,-223.46 404,-223.46 404,-204.21 239.25,-204.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-211.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.fallback</text>
 </a>
 </g>
-<g id="a_node2_116"><a data-target="hosts-site" tabindex="0" role="link"><title>hosts.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-262.24 404,-282.99 474.25,-282.99 474.25,-262.24 404,-262.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-269.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
+<g id="a_node2_116"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-204.21 404,-223.46 474.25,-223.46 474.25,-204.21 404,-204.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-211.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node2_117"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-242.99 239.25,-262.24 404,-262.24 404,-242.99 239.25,-242.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-249.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">sshHostKeys</text>
+<g id="a_node2_117"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-184.96 239.25,-204.21 404,-204.21 404,-184.96 239.25,-184.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-191.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">unlock.methods</text>
 </a>
 </g>
-<g id="a_node2_118"><a data-target="hosts-sshhostkeys" tabindex="0" role="link"><title>hosts.sshHostKeys</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-242.99 404,-262.24 474.25,-262.24 474.25,-242.99 404,-242.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-249.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[string]</text>
+<g id="a_node2_118"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-184.96 404,-204.21 474.25,-204.21 474.25,-184.96 404,-184.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-191.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[enum]</text>
 </a>
 </g>
-<g id="a_node2_119"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-223.74 239.25,-242.99 404,-242.99 404,-223.74 239.25,-223.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-230.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock</text>
+<g id="a_node2_119"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-164.21 239.25,-184.96 404,-184.96 404,-164.21 239.25,-164.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-171.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.tang</text>
 </a>
 </g>
-<g id="a_node2_120"><a data-target="hosts-unlock" tabindex="0" role="link"><title>hosts.unlock</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-223.74 404,-242.99 474.25,-242.99 474.25,-223.74 404,-223.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-230.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node2_120"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-164.21 404,-184.96 474.25,-184.96 474.25,-164.21 404,-164.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-171.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
 </a>
 </g>
-<g id="a_node2_121"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-204.49 239.25,-223.74 404,-223.74 404,-204.49 239.25,-204.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-211.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.fallback</text>
+<g id="a_node2_121"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-144.96 239.25,-164.21 404,-164.21 404,-144.96 239.25,-144.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-151.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.threshold</text>
 </a>
 </g>
-<g id="a_node2_122"><a data-target="hosts-unlock-fallback" tabindex="0" role="link"><title>hosts.unlock.fallback</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-204.49 404,-223.74 474.25,-223.74 474.25,-204.49 404,-204.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-211.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_122"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-144.96 404,-164.21 474.25,-164.21 474.25,-144.96 404,-144.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-151.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node2_123"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-185.24 239.25,-204.49 404,-204.49 404,-185.24 239.25,-185.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-191.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">unlock.methods</text>
+<g id="a_node2_123"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-125.71 239.25,-144.96 404,-144.96 404,-125.71 239.25,-125.71"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-132.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vendor</text>
 </a>
 </g>
-<g id="a_node2_124"><a data-target="hosts-unlock-methods" tabindex="0" role="link"><title>hosts.unlock.methods</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-185.24 404,-204.49 474.25,-204.49 474.25,-185.24 404,-185.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-192.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[enum]</text>
+<g id="a_node2_124"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-125.71 404,-144.96 474.25,-144.96 474.25,-125.71 404,-125.71"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-132.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_125"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-164.49 239.25,-185.24 404,-185.24 404,-164.49 239.25,-164.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-172.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.tang</text>
+<g id="a_node2_125"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-106.46 239.25,-125.71 404,-125.71 404,-106.46 239.25,-106.46"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-113.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web</text>
 </a>
 </g>
-<g id="a_node2_126"><a data-target="hosts-unlock-tang" tabindex="0" role="link"><title>hosts.unlock.tang</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-164.49 404,-185.24 474.25,-185.24 474.25,-164.49 404,-164.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-171.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
+<g id="a_node2_126"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-106.46 404,-125.71 474.25,-125.71 474.25,-106.46 404,-106.46"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-113.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node2_127"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-145.24 239.25,-164.49 404,-164.49 404,-145.24 239.25,-145.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-152.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">unlock.threshold</text>
+<g id="a_node2_127"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-87.21 239.25,-106.46 404,-106.46 404,-87.21 239.25,-87.21"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-94.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.gap</text>
 </a>
 </g>
-<g id="a_node2_128"><a data-target="hosts-unlock-threshold" tabindex="0" role="link"><title>hosts.unlock.threshold</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-145.24 404,-164.49 474.25,-164.49 474.25,-145.24 404,-145.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-152.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node2_128"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-87.21 404,-106.46 474.25,-106.46 474.25,-87.21 404,-87.21"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-94.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node2_129"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-125.99 239.25,-145.24 404,-145.24 404,-125.99 239.25,-125.99"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-132.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vendor</text>
+<g id="a_node2_129"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
+<polygon fill="none" stroke="#b4b2a9" points="239.25,-67.96 239.25,-87.21 404,-87.21 404,-67.96 239.25,-67.96"/>
+<text xml:space="preserve" text-anchor="start" x="243.25" y="-74.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.http</text>
 </a>
 </g>
-<g id="a_node2_130"><a data-target="hosts-vendor" tabindex="0" role="link"><title>hosts.vendor</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-125.99 404,-145.24 474.25,-145.24 474.25,-125.99 404,-125.99"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-132.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
-</a>
-</g>
-<g id="a_node2_131"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-106.74 239.25,-125.99 404,-125.99 404,-106.74 239.25,-106.74"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-113.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web</text>
-</a>
-</g>
-<g id="a_node2_132"><a data-target="hosts-web" tabindex="0" role="link"><title>hosts.web</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-106.74 404,-125.99 474.25,-125.99 474.25,-106.74 404,-106.74"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-113.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
-</a>
-</g>
-<g id="a_node2_133"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-87.49 239.25,-106.74 404,-106.74 404,-87.49 239.25,-87.49"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-94.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.gap</text>
-</a>
-</g>
-<g id="a_node2_134"><a data-target="hosts-web-gap" tabindex="0" role="link"><title>hosts.web.gap</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-87.49 404,-106.74 474.25,-106.74 474.25,-87.49 404,-87.49"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-94.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
-</a>
-</g>
-<g id="a_node2_135"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
-<polygon fill="none" stroke="#b4b2a9" points="239.25,-68.24 239.25,-87.49 404,-87.49 404,-68.24 239.25,-68.24"/>
-<text xml:space="preserve" text-anchor="start" x="243.25" y="-75.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">web.http</text>
-</a>
-</g>
-<g id="a_node2_136"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
-<polygon fill="none" stroke="#b4b2a9" points="404,-68.24 404,-87.49 474.25,-87.49 474.25,-68.24 404,-68.24"/>
-<text xml:space="preserve" text-anchor="start" x="408" y="-75.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node2_130"><a data-target="hosts-web-http" tabindex="0" role="link"><title>hosts.web.http</title>
+<polygon fill="none" stroke="#b4b2a9" points="404,-67.96 404,-87.21 474.25,-87.21 474.25,-67.96 404,-67.96"/>
+<text xml:space="preserve" text-anchor="start" x="408" y="-74.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
 </g>
 <g id="edge2" class="edge">
 <title>hosts:e&#45;&gt;contracts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-1054.61C770.95,-1054.61 810.92,-839.11 1103.35,-835.53"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.1,-837.64 1109.09,-835.5 1103.07,-833.44 1103.1,-837.64"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-996.59C771.99,-996.59 809.9,-774.08 1103.33,-770.38"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.1,-772.48 1109.09,-770.35 1103.07,-768.28 1103.1,-772.48"/>
 </g>
 <g id="node3" class="node">
 <title>networks</title>
-<polygon fill="#f1efe8" stroke="none" points="660.25,-789.86 539.25,-789.86 539.25,-555.86 660.25,-555.86 660.25,-789.86"/>
-<polygon fill="#f1efe8" stroke="none" points="539.25,-555.86 539.25,-789.86 660.25,-789.86 660.25,-555.86 539.25,-555.86"/>
-<g id="a_node3_137"><a data-target="networks" tabindex="0" role="link"><title>networks</title>
-<polygon fill="#d3d1c7" stroke="none" points="539.25,-770.61 539.25,-789.86 660.25,-789.86 660.25,-770.61 539.25,-770.61"/>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-770.61 539.25,-789.86 660.25,-789.86 660.25,-770.61 539.25,-770.61"/>
-<text xml:space="preserve" text-anchor="start" x="578.75" y="-777.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">networks</text>
+<polygon fill="#f1efe8" stroke="none" points="660.25,-709.71 539.25,-709.71 539.25,-475.71 660.25,-475.71 660.25,-709.71"/>
+<polygon fill="#f1efe8" stroke="none" points="539.25,-475.71 539.25,-709.71 660.25,-709.71 660.25,-475.71 539.25,-475.71"/>
+<g id="a_node3_131"><a data-target="networks" tabindex="0" role="link"><title>networks</title>
+<polygon fill="#d3d1c7" stroke="none" points="539.25,-690.46 539.25,-709.71 660.25,-709.71 660.25,-690.46 539.25,-690.46"/>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-690.46 539.25,-709.71 660.25,-709.71 660.25,-690.46 539.25,-690.46"/>
+<text xml:space="preserve" text-anchor="start" x="578.75" y="-697.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">networks</text>
 </a>
 </g>
-<g id="a_node3_138"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-751.36 539.25,-770.61 615.5,-770.61 615.5,-751.36 539.25,-751.36"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-758.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpPool</text>
+<g id="a_node3_132"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-671.21 539.25,-690.46 615.5,-690.46 615.5,-671.21 539.25,-671.21"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-678.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpPool</text>
 </a>
 </g>
-<g id="a_node3_139"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-751.36 615.5,-770.61 660.25,-770.61 660.25,-751.36 615.5,-751.36"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-758.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node3_133"><a data-target="networks-dhcppool" tabindex="0" role="link"><title>networks.dhcpPool</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-671.21 615.5,-690.46 660.25,-690.46 660.25,-671.21 615.5,-671.21"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-678.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node3_140"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-732.11 539.25,-751.36 615.5,-751.36 615.5,-732.11 539.25,-732.11"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-738.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.end</text>
+<g id="a_node3_134"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-651.96 539.25,-671.21 615.5,-671.21 615.5,-651.96 539.25,-651.96"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-658.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.end</text>
 </a>
 </g>
-<g id="a_node3_141"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-732.11 615.5,-751.36 660.25,-751.36 660.25,-732.11 615.5,-732.11"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-739.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_135"><a data-target="networks-dhcppool-end" tabindex="0" role="link"><title>networks.dhcpPool.end</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-651.96 615.5,-671.21 660.25,-671.21 660.25,-651.96 615.5,-651.96"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-658.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_142"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-712.86 539.25,-732.11 615.5,-732.11 615.5,-712.86 539.25,-712.86"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-719.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.start</text>
+<g id="a_node3_136"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-632.71 539.25,-651.96 615.5,-651.96 615.5,-632.71 539.25,-632.71"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-639.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">dhcpPool.start</text>
 </a>
 </g>
-<g id="a_node3_143"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-712.86 615.5,-732.11 660.25,-732.11 660.25,-712.86 615.5,-712.86"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-719.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_137"><a data-target="networks-dhcppool-start" tabindex="0" role="link"><title>networks.dhcpPool.start</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-632.71 615.5,-651.96 660.25,-651.96 660.25,-632.71 615.5,-632.71"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-639.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_144"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-692.11 539.25,-712.86 615.5,-712.86 615.5,-692.11 539.25,-692.11"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-699.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpServer</text>
+<g id="a_node3_138"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-611.96 539.25,-632.71 615.5,-632.71 615.5,-611.96 539.25,-611.96"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-619.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dhcpServer</text>
 </a>
 </g>
-<g id="a_node3_145"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-692.11 615.5,-712.86 660.25,-712.86 660.25,-692.11 615.5,-692.11"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-699.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
+<g id="a_node3_139"><a data-target="networks-dhcpserver" tabindex="0" role="link"><title>networks.dhcpServer</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-611.96 615.5,-632.71 660.25,-632.71 660.25,-611.96 615.5,-611.96"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-618.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ hosts</text>
 </a>
 </g>
-<g id="a_node3_146"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-672.86 539.25,-692.11 615.5,-692.11 615.5,-672.86 539.25,-672.86"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-679.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
+<g id="a_node3_140"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-592.71 539.25,-611.96 615.5,-611.96 615.5,-592.71 539.25,-592.71"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-599.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
 </a>
 </g>
-<g id="a_node3_147"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-672.86 615.5,-692.11 660.25,-692.11 660.25,-672.86 615.5,-672.86"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-679.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_141"><a data-target="networks-ipv4" tabindex="0" role="link"><title>networks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-592.71 615.5,-611.96 660.25,-611.96 660.25,-592.71 615.5,-592.71"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-599.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_148"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-653.61 539.25,-672.86 615.5,-672.86 615.5,-653.61 539.25,-653.61"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-660.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
+<g id="a_node3_142"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-573.46 539.25,-592.71 615.5,-592.71 615.5,-573.46 539.25,-573.46"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-580.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
 </a>
 </g>
-<g id="a_node3_149"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-653.61 615.5,-672.86 660.25,-672.86 660.25,-653.61 615.5,-653.61"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-660.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_143"><a data-target="networks-ipv6" tabindex="0" role="link"><title>networks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-573.46 615.5,-592.71 660.25,-592.71 660.25,-573.46 615.5,-573.46"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-580.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_150"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-634.36 539.25,-653.61 615.5,-653.61 615.5,-634.36 539.25,-634.36"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-641.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6SubnetId</text>
+<g id="a_node3_144"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-554.21 539.25,-573.46 615.5,-573.46 615.5,-554.21 539.25,-554.21"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-561.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6SubnetId</text>
 </a>
 </g>
-<g id="a_node3_151"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-634.36 615.5,-653.61 660.25,-653.61 660.25,-634.36 615.5,-634.36"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-641.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node3_145"><a data-target="networks-ipv6subnetid" tabindex="0" role="link"><title>networks.ipv6SubnetId</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-554.21 615.5,-573.46 660.25,-573.46 660.25,-554.21 615.5,-554.21"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-561.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node3_152"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-615.11 539.25,-634.36 615.5,-634.36 615.5,-615.11 539.25,-615.11"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-621.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node3_146"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-534.96 539.25,-554.21 615.5,-554.21 615.5,-534.96 539.25,-534.96"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-541.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node3_153"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-615.11 615.5,-634.36 660.25,-634.36 660.25,-615.11 615.5,-615.11"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-622.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_147"><a data-target="networks-name" tabindex="0" role="link"><title>networks.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-534.96 615.5,-554.21 660.25,-554.21 660.25,-534.96 615.5,-534.96"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-541.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_154"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-595.86 539.25,-615.11 615.5,-615.11 615.5,-595.86 539.25,-595.86"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-602.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node3_148"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-515.71 539.25,-534.96 615.5,-534.96 615.5,-515.71 539.25,-515.71"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-522.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node3_155"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-595.86 615.5,-615.11 660.25,-615.11 660.25,-595.86 615.5,-595.86"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-602.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node3_149"><a data-target="networks-note" tabindex="0" role="link"><title>networks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-515.71 615.5,-534.96 660.25,-534.96 660.25,-515.71 615.5,-515.71"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-522.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node3_156"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-575.11 539.25,-595.86 615.5,-595.86 615.5,-575.11 539.25,-575.11"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-582.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">site</text>
+<g id="a_node3_150"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-494.96 539.25,-515.71 615.5,-515.71 615.5,-494.96 539.25,-494.96"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-502.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">site</text>
 </a>
 </g>
-<g id="a_node3_157"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-575.11 615.5,-595.86 660.25,-595.86 660.25,-575.11 615.5,-575.11"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-582.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
+<g id="a_node3_151"><a data-target="networks-site" tabindex="0" role="link"><title>networks.site</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-494.96 615.5,-515.71 660.25,-515.71 660.25,-494.96 615.5,-494.96"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-501.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ sites</text>
 </a>
 </g>
-<g id="a_node3_158"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
-<polygon fill="none" stroke="#b4b2a9" points="539.25,-555.86 539.25,-575.11 615.5,-575.11 615.5,-555.86 539.25,-555.86"/>
-<text xml:space="preserve" text-anchor="start" x="543.25" y="-562.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vlan</text>
+<g id="a_node3_152"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
+<polygon fill="none" stroke="#b4b2a9" points="539.25,-475.71 539.25,-494.96 615.5,-494.96 615.5,-475.71 539.25,-475.71"/>
+<text xml:space="preserve" text-anchor="start" x="543.25" y="-482.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">vlan</text>
 </a>
 </g>
-<g id="a_node3_159"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
-<polygon fill="none" stroke="#b4b2a9" points="615.5,-555.86 615.5,-575.11 660.25,-575.11 660.25,-555.86 615.5,-555.86"/>
-<text xml:space="preserve" text-anchor="start" x="619.5" y="-562.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node3_153"><a data-target="networks-vlan" tabindex="0" role="link"><title>networks.vlan</title>
+<polygon fill="none" stroke="#b4b2a9" points="615.5,-475.71 615.5,-494.96 660.25,-494.96 660.25,-475.71 615.5,-475.71"/>
+<text xml:space="preserve" text-anchor="start" x="619.5" y="-482.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
 </g>
 <g id="edge3" class="edge">
 <title>hosts:e&#45;&gt;networks:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-705.11C515.64,-705.11 497.75,-771.14 531.73,-779.4"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="531.4,-781.47 537.6,-780.05 531.87,-777.3 531.4,-781.47"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-647.09C508.76,-647.09 503.13,-692.51 531.69,-699.25"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="531.4,-701.34 537.6,-699.9 531.86,-697.16 531.4,-701.34"/>
 </g>
 <g id="node5" class="node">
 <title>owners</title>
-<polygon fill="#f1efe8" stroke="none" points="635.88,-384.36 563.62,-384.36 563.62,-307.36 635.88,-307.36 635.88,-384.36"/>
-<polygon fill="#f1efe8" stroke="none" points="563.62,-307.36 563.62,-384.36 635.88,-384.36 635.88,-307.36 563.62,-307.36"/>
-<g id="a_node5_160"><a data-target="owners" tabindex="0" role="link"><title>owners</title>
-<polygon fill="#d3d1c7" stroke="none" points="563.62,-365.11 563.62,-384.36 635.88,-384.36 635.88,-365.11 563.62,-365.11"/>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-365.11 563.62,-384.36 635.88,-384.36 635.88,-365.11 563.62,-365.11"/>
-<text xml:space="preserve" text-anchor="start" x="582.88" y="-371.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owners</text>
+<polygon fill="#f1efe8" stroke="none" points="635.88,-384.21 563.62,-384.21 563.62,-307.21 635.88,-307.21 635.88,-384.21"/>
+<polygon fill="#f1efe8" stroke="none" points="563.62,-307.21 563.62,-384.21 635.88,-384.21 635.88,-307.21 563.62,-307.21"/>
+<g id="a_node5_154"><a data-target="owners" tabindex="0" role="link"><title>owners</title>
+<polygon fill="#d3d1c7" stroke="none" points="563.62,-364.96 563.62,-384.21 635.88,-384.21 635.88,-364.96 563.62,-364.96"/>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-364.96 563.62,-384.21 635.88,-384.21 635.88,-364.96 563.62,-364.96"/>
+<text xml:space="preserve" text-anchor="start" x="582.88" y="-371.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">owners</text>
 </a>
 </g>
-<g id="a_node5_161"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-345.86 563.62,-365.11 603.88,-365.11 603.88,-345.86 563.62,-345.86"/>
-<text xml:space="preserve" text-anchor="start" x="567.62" y="-352.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
+<g id="a_node5_155"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-345.71 563.62,-364.96 603.88,-364.96 603.88,-345.71 563.62,-345.71"/>
+<text xml:space="preserve" text-anchor="start" x="567.62" y="-352.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contact</text>
 </a>
 </g>
-<g id="a_node5_162"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
-<polygon fill="none" stroke="#b4b2a9" points="603.88,-345.86 603.88,-365.11 635.88,-365.11 635.88,-345.86 603.88,-345.86"/>
-<text xml:space="preserve" text-anchor="start" x="607.88" y="-352.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node5_156"><a data-target="owners-contact" tabindex="0" role="link"><title>owners.contact</title>
+<polygon fill="none" stroke="#b4b2a9" points="603.88,-345.71 603.88,-364.96 635.88,-364.96 635.88,-345.71 603.88,-345.71"/>
+<text xml:space="preserve" text-anchor="start" x="607.88" y="-352.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node5_163"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-326.61 563.62,-345.86 603.88,-345.86 603.88,-326.61 563.62,-326.61"/>
-<text xml:space="preserve" text-anchor="start" x="567.62" y="-333.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node5_157"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-326.46 563.62,-345.71 603.88,-345.71 603.88,-326.46 563.62,-326.46"/>
+<text xml:space="preserve" text-anchor="start" x="567.62" y="-333.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node5_164"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="603.88,-326.61 603.88,-345.86 635.88,-345.86 635.88,-326.61 603.88,-326.61"/>
-<text xml:space="preserve" text-anchor="start" x="607.88" y="-333.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node5_158"><a data-target="owners-name" tabindex="0" role="link"><title>owners.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="603.88,-326.46 603.88,-345.71 635.88,-345.71 635.88,-326.46 603.88,-326.46"/>
+<text xml:space="preserve" text-anchor="start" x="607.88" y="-333.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node5_165"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="563.62,-307.36 563.62,-326.61 603.88,-326.61 603.88,-307.36 563.62,-307.36"/>
-<text xml:space="preserve" text-anchor="start" x="567.62" y="-314.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node5_159"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="563.62,-307.21 563.62,-326.46 603.88,-326.46 603.88,-307.21 563.62,-307.21"/>
+<text xml:space="preserve" text-anchor="start" x="567.62" y="-314.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node5_166"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="603.88,-307.36 603.88,-326.61 635.88,-326.61 635.88,-307.36 603.88,-307.36"/>
-<text xml:space="preserve" text-anchor="start" x="607.88" y="-314.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node5_160"><a data-target="owners-note" tabindex="0" role="link"><title>owners.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="603.88,-307.21 603.88,-326.46 635.88,-326.46 635.88,-307.21 603.88,-307.21"/>
+<text xml:space="preserve" text-anchor="start" x="607.88" y="-314.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="edge4" class="edge">
 <title>hosts:e&#45;&gt;owners:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-373.36C510.92,-373.36 521.91,-374.56 555.17,-374.72"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="554.96,-376.82 560.96,-374.74 554.97,-372.62 554.96,-376.82"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-373.09C510.92,-373.09 521.91,-374.39 555.17,-374.57"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="554.95,-376.67 560.96,-374.58 554.97,-372.47 554.95,-376.67"/>
 </g>
 <g id="node8" class="node">
 <title>sites</title>
-<polygon fill="#f1efe8" stroke="none" points="828.25,-595.74 725.25,-595.74 725.25,-457.99 828.25,-457.99 828.25,-595.74"/>
-<polygon fill="#f1efe8" stroke="none" points="725.25,-457.99 725.25,-595.74 828.25,-595.74 828.25,-457.99 725.25,-457.99"/>
-<g id="a_node8_167"><a data-target="sites" tabindex="0" role="link"><title>sites</title>
-<polygon fill="#d3d1c7" stroke="none" points="725.25,-576.49 725.25,-595.74 828.25,-595.74 828.25,-576.49 725.25,-576.49"/>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-576.49 725.25,-595.74 828.25,-595.74 828.25,-576.49 725.25,-576.49"/>
-<text xml:space="preserve" text-anchor="start" x="765.88" y="-583.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">sites</text>
+<polygon fill="#f1efe8" stroke="none" points="828.25,-515.59 725.25,-515.59 725.25,-377.84 828.25,-377.84 828.25,-515.59"/>
+<polygon fill="#f1efe8" stroke="none" points="725.25,-377.84 725.25,-515.59 828.25,-515.59 828.25,-377.84 725.25,-377.84"/>
+<g id="a_node8_161"><a data-target="sites" tabindex="0" role="link"><title>sites</title>
+<polygon fill="#d3d1c7" stroke="none" points="725.25,-496.34 725.25,-515.59 828.25,-515.59 828.25,-496.34 725.25,-496.34"/>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-496.34 725.25,-515.59 828.25,-515.59 828.25,-496.34 725.25,-496.34"/>
+<text xml:space="preserve" text-anchor="start" x="765.88" y="-503.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">sites</text>
 </a>
 </g>
-<g id="a_node8_168"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-557.24 725.25,-576.49 767.75,-576.49 767.75,-557.24 725.25,-557.24"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-563.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">city</text>
+<g id="a_node8_162"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-477.09 725.25,-496.34 767.75,-496.34 767.75,-477.09 725.25,-477.09"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-483.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">city</text>
 </a>
 </g>
-<g id="a_node8_169"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-557.24 767.75,-576.49 828.25,-576.49 828.25,-557.24 767.75,-557.24"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-564.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node8_163"><a data-target="sites-city" tabindex="0" role="link"><title>sites.city</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-477.09 767.75,-496.34 828.25,-496.34 828.25,-477.09 767.75,-477.09"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-484.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node8_170"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-537.99 725.25,-557.24 767.75,-557.24 767.75,-537.99 725.25,-537.99"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-544.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Ula</text>
+<g id="a_node8_164"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-457.84 725.25,-477.09 767.75,-477.09 767.75,-457.84 725.25,-457.84"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-464.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Ula</text>
 </a>
 </g>
-<g id="a_node8_171"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-537.99 767.75,-557.24 828.25,-557.24 828.25,-537.99 767.75,-537.99"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-544.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node8_165"><a data-target="sites-ipv6ula" tabindex="0" role="link"><title>sites.ipv6Ula</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-457.84 767.75,-477.09 828.25,-477.09 828.25,-457.84 767.75,-457.84"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-464.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node8_172"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-518.74 725.25,-537.99 767.75,-537.99 767.75,-518.74 725.25,-518.74"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-525.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
+<g id="a_node8_166"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-438.59 725.25,-457.84 767.75,-457.84 767.75,-438.59 725.25,-438.59"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-445.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">kind</text>
 </a>
 </g>
-<g id="a_node8_173"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-518.74 767.75,-537.99 828.25,-537.99 828.25,-518.74 767.75,-518.74"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-525.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node8_167"><a data-target="sites-kind" tabindex="0" role="link"><title>sites.kind</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-438.59 767.75,-457.84 828.25,-457.84 828.25,-438.59 767.75,-438.59"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-445.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node8_174"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-499.49 725.25,-518.74 767.75,-518.74 767.75,-499.49 725.25,-499.49"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-506.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node8_168"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-419.34 725.25,-438.59 767.75,-438.59 767.75,-419.34 725.25,-419.34"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-426.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node8_175"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-499.49 767.75,-518.74 828.25,-518.74 828.25,-499.49 767.75,-499.49"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-506.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node8_169"><a data-target="sites-note" tabindex="0" role="link"><title>sites.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-419.34 767.75,-438.59 828.25,-438.59 828.25,-419.34 767.75,-419.34"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-426.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node8_176"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-478.74 725.25,-499.49 767.75,-499.49 767.75,-478.74 725.25,-478.74"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-486.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
+<g id="a_node8_170"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-398.59 725.25,-419.34 767.75,-419.34 767.75,-398.59 725.25,-398.59"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-406.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
-<g id="a_node8_177"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-478.74 767.75,-499.49 828.25,-499.49 828.25,-478.74 767.75,-478.74"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-485.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<g id="a_node8_171"><a data-target="sites-provider" tabindex="0" role="link"><title>sites.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-398.59 767.75,-419.34 828.25,-419.34 828.25,-398.59 767.75,-398.59"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-405.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
-<g id="a_node8_178"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
-<polygon fill="none" stroke="#b4b2a9" points="725.25,-457.99 725.25,-478.74 767.75,-478.74 767.75,-457.99 725.25,-457.99"/>
-<text xml:space="preserve" text-anchor="start" x="729.25" y="-465.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
+<g id="a_node8_172"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
+<polygon fill="none" stroke="#b4b2a9" points="725.25,-377.84 725.25,-398.59 767.75,-398.59 767.75,-377.84 725.25,-377.84"/>
+<text xml:space="preserve" text-anchor="start" x="729.25" y="-385.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
 </a>
 </g>
-<g id="a_node8_179"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
-<polygon fill="none" stroke="#b4b2a9" points="767.75,-457.99 767.75,-478.74 828.25,-478.74 828.25,-457.99 767.75,-457.99"/>
-<text xml:space="preserve" text-anchor="start" x="771.75" y="-464.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ uplinks]</text>
+<g id="a_node8_173"><a data-target="sites-uplinks" tabindex="0" role="link"><title>sites.uplinks</title>
+<polygon fill="none" stroke="#b4b2a9" points="767.75,-377.84 767.75,-398.59 828.25,-398.59 828.25,-377.84 767.75,-377.84"/>
+<text xml:space="preserve" text-anchor="start" x="771.75" y="-384.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ uplinks]</text>
 </a>
 </g>
 </g>
 <g id="edge5" class="edge">
 <title>hosts:e&#45;&gt;sites:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-272.61C557.62,-272.61 598.67,-240.67 660.25,-296.86 755.68,-383.95 599.8,-578.33 717.86,-585.89"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.52,-587.98 723.59,-586.06 717.65,-583.78 717.52,-587.98"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M474.25,-272.34C557.62,-272.34 596.48,-243 660.25,-296.71 732.7,-357.73 633.58,-498.01 717.71,-505.64"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.5,-507.73 723.59,-505.89 717.68,-503.53 717.5,-507.73"/>
 </g>
 <g id="edge6" class="edge">
 <title>networks:e&#45;&gt;hosts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M661.25,-702.49C700.09,-702.49 677.43,-755.04 660.25,-789.86 630,-851.18 578.05,-828.56 539.25,-884.86 485.56,-962.78 566.85,-1086.85 481.82,-1093.58"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="481.83,-1091.48 475.91,-1093.8 481.99,-1095.67 481.83,-1091.48"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M661.25,-622.34C700.09,-622.34 675.03,-673.8 660.25,-709.71 630.83,-781.22 579.06,-768.43 539.25,-834.71 492.2,-913.04 564.06,-1029.27 481.58,-1035.57"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="481.83,-1033.46 475.91,-1035.78 481.99,-1037.66 481.83,-1033.46"/>
 </g>
 <g id="edge7" class="edge">
 <title>networks:e&#45;&gt;sites:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M660.25,-585.49C686.43,-585.49 694.82,-586 717.66,-586.1"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.58,-588.2 723.59,-586.11 717.59,-584 717.58,-588.2"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M660.25,-505.34C686.43,-505.34 694.82,-505.85 717.66,-505.95"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="717.58,-508.05 723.59,-505.96 717.59,-503.85 717.58,-508.05"/>
 </g>
 <g id="node4" class="node">
 <title>overlays</title>
-<polygon fill="#f1efe8" stroke="none" points="125.88,-1518.61 48.38,-1518.61 48.38,-1403.11 125.88,-1403.11 125.88,-1518.61"/>
-<polygon fill="#f1efe8" stroke="none" points="48.38,-1403.11 48.38,-1518.61 125.88,-1518.61 125.88,-1403.11 48.38,-1403.11"/>
-<g id="a_node4_180"><a data-target="overlays" tabindex="0" role="link"><title>overlays</title>
-<polygon fill="#d3d1c7" stroke="none" points="48.38,-1499.36 48.38,-1518.61 125.88,-1518.61 125.88,-1499.36 48.38,-1499.36"/>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1499.36 48.38,-1518.61 125.88,-1518.61 125.88,-1499.36 48.38,-1499.36"/>
-<text xml:space="preserve" text-anchor="start" x="67.62" y="-1506.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">overlays</text>
+<polygon fill="#f1efe8" stroke="none" points="125.88,-1460.46 48.38,-1460.46 48.38,-1344.96 125.88,-1344.96 125.88,-1460.46"/>
+<polygon fill="#f1efe8" stroke="none" points="48.38,-1344.96 48.38,-1460.46 125.88,-1460.46 125.88,-1344.96 48.38,-1344.96"/>
+<g id="a_node4_174"><a data-target="overlays" tabindex="0" role="link"><title>overlays</title>
+<polygon fill="#d3d1c7" stroke="none" points="48.38,-1441.21 48.38,-1460.46 125.88,-1460.46 125.88,-1441.21 48.38,-1441.21"/>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1441.21 48.38,-1460.46 125.88,-1460.46 125.88,-1441.21 48.38,-1441.21"/>
+<text xml:space="preserve" text-anchor="start" x="67.62" y="-1447.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">overlays</text>
 </a>
 </g>
-<g id="a_node4_181"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1480.11 48.38,-1499.36 93.88,-1499.36 93.88,-1480.11 48.38,-1480.11"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1486.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">ipv4</text>
+<g id="a_node4_175"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1421.96 48.38,-1441.21 93.88,-1441.21 93.88,-1421.96 48.38,-1421.96"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1428.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">ipv4</text>
 </a>
 </g>
-<g id="a_node4_182"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1480.11 93.88,-1499.36 125.88,-1499.36 125.88,-1480.11 93.88,-1480.11"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1487.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_176"><a data-target="overlays-ipv4" tabindex="0" role="link"><title>overlays.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1421.96 93.88,-1441.21 125.88,-1441.21 125.88,-1421.96 93.88,-1421.96"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1428.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_183"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1460.86 48.38,-1480.11 93.88,-1480.11 93.88,-1460.86 48.38,-1460.86"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1467.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
+<g id="a_node4_177"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1402.71 48.38,-1421.96 93.88,-1421.96 93.88,-1402.71 48.38,-1402.71"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1409.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
 </a>
 </g>
-<g id="a_node4_184"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1460.86 93.88,-1480.11 125.88,-1480.11 125.88,-1460.86 93.88,-1460.86"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1467.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_178"><a data-target="overlays-ipv6" tabindex="0" role="link"><title>overlays.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1402.71 93.88,-1421.96 125.88,-1421.96 125.88,-1402.71 93.88,-1402.71"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1409.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_185"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1441.61 48.38,-1460.86 93.88,-1460.86 93.88,-1441.61 48.38,-1441.61"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1448.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node4_179"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1383.46 48.38,-1402.71 93.88,-1402.71 93.88,-1383.46 48.38,-1383.46"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1390.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node4_186"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1441.61 93.88,-1460.86 125.88,-1460.86 125.88,-1441.61 93.88,-1441.61"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1448.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_180"><a data-target="overlays-name" tabindex="0" role="link"><title>overlays.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1383.46 93.88,-1402.71 125.88,-1402.71 125.88,-1383.46 93.88,-1383.46"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1390.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_187"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1422.36 48.38,-1441.61 93.88,-1441.61 93.88,-1422.36 48.38,-1422.36"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1429.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node4_181"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1364.21 48.38,-1383.46 93.88,-1383.46 93.88,-1364.21 48.38,-1364.21"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1371.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node4_188"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1422.36 93.88,-1441.61 125.88,-1441.61 125.88,-1422.36 93.88,-1422.36"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1429.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_182"><a data-target="overlays-note" tabindex="0" role="link"><title>overlays.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1364.21 93.88,-1383.46 125.88,-1383.46 125.88,-1364.21 93.88,-1364.21"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1371.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node4_189"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="48.38,-1403.11 48.38,-1422.36 93.88,-1422.36 93.88,-1403.11 48.38,-1403.11"/>
-<text xml:space="preserve" text-anchor="start" x="52.38" y="-1410.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
+<g id="a_node4_183"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="48.38,-1344.96 48.38,-1364.21 93.88,-1364.21 93.88,-1344.96 48.38,-1344.96"/>
+<text xml:space="preserve" text-anchor="start" x="52.38" y="-1351.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
 </a>
 </g>
-<g id="a_node4_190"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="93.88,-1403.11 93.88,-1422.36 125.88,-1422.36 125.88,-1403.11 93.88,-1403.11"/>
-<text xml:space="preserve" text-anchor="start" x="97.88" y="-1410.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node4_184"><a data-target="overlays-software" tabindex="0" role="link"><title>overlays.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="93.88,-1344.96 93.88,-1364.21 125.88,-1364.21 125.88,-1344.96 93.88,-1344.96"/>
+<text xml:space="preserve" text-anchor="start" x="97.88" y="-1351.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="node7" class="node">
 <title>services</title>
-<polygon fill="#f1efe8" stroke="none" points="174.25,-1380.86 0,-1380.86 0,-792.86 174.25,-792.86 174.25,-1380.86"/>
-<polygon fill="#f1efe8" stroke="none" points="0,-792.86 0,-1380.86 174.25,-1380.86 174.25,-792.86 0,-792.86"/>
-<g id="a_node7_191"><a data-target="services" tabindex="0" role="link"><title>services</title>
-<polygon fill="#d3d1c7" stroke="none" points="0,-1361.61 0,-1380.86 174.25,-1380.86 174.25,-1361.61 0,-1361.61"/>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1361.61 0,-1380.86 174.25,-1380.86 174.25,-1361.61 0,-1361.61"/>
-<text xml:space="preserve" text-anchor="start" x="68" y="-1368.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">services</text>
+<polygon fill="#f1efe8" stroke="none" points="174.25,-1322.71 0,-1322.71 0,-734.71 174.25,-734.71 174.25,-1322.71"/>
+<polygon fill="#f1efe8" stroke="none" points="0,-734.71 0,-1322.71 174.25,-1322.71 174.25,-734.71 0,-734.71"/>
+<g id="a_node7_185"><a data-target="services" tabindex="0" role="link"><title>services</title>
+<polygon fill="#d3d1c7" stroke="none" points="0,-1303.46 0,-1322.71 174.25,-1322.71 174.25,-1303.46 0,-1303.46"/>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1303.46 0,-1322.71 174.25,-1322.71 174.25,-1303.46 0,-1303.46"/>
+<text xml:space="preserve" text-anchor="start" x="68" y="-1310.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">services</text>
 </a>
 </g>
-<g id="a_node7_192"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1342.36 0,-1361.61 107,-1361.61 107,-1342.36 0,-1342.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1349.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup</text>
+<g id="a_node7_186"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1284.21 0,-1303.46 107,-1303.46 107,-1284.21 0,-1284.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1291.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup</text>
 </a>
 </g>
-<g id="a_node7_193"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1342.36 107,-1361.61 174.25,-1361.61 174.25,-1342.36 107,-1342.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1349.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
+<g id="a_node7_187"><a data-target="services-backup" tabindex="0" role="link"><title>services.backup</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1284.21 107,-1303.46 174.25,-1303.46 174.25,-1284.21 107,-1284.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1291.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
 </a>
 </g>
-<g id="a_node7_194"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1323.11 0,-1342.36 107,-1342.36 107,-1323.11 0,-1323.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1330.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].interval</text>
+<g id="a_node7_188"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1264.96 0,-1284.21 107,-1284.21 107,-1264.96 0,-1264.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1271.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].interval</text>
 </a>
 </g>
-<g id="a_node7_195"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1323.11 107,-1342.36 174.25,-1342.36 174.25,-1323.11 107,-1323.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1330.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_189"><a data-target="services-backup-interval" tabindex="0" role="link"><title>services.backup[].interval</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1264.96 107,-1284.21 174.25,-1284.21 174.25,-1264.96 107,-1264.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1271.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_196"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1303.86 0,-1323.11 107,-1323.11 107,-1303.86 0,-1303.86"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1310.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep</text>
+<g id="a_node7_190"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1245.71 0,-1264.96 107,-1264.96 107,-1245.71 0,-1245.71"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1252.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep</text>
 </a>
 </g>
-<g id="a_node7_197"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1303.86 107,-1323.11 174.25,-1323.11 174.25,-1303.86 107,-1303.86"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1310.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node7_191"><a data-target="services-backup-keep" tabindex="0" role="link"><title>services.backup[].keep</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1245.71 107,-1264.96 174.25,-1264.96 174.25,-1245.71 107,-1245.71"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1252.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node7_198"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1284.61 0,-1303.86 107,-1303.86 107,-1284.61 0,-1284.61"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1291.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.all</text>
+<g id="a_node7_192"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1226.46 0,-1245.71 107,-1245.71 107,-1226.46 0,-1226.46"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1233.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.all</text>
 </a>
 </g>
-<g id="a_node7_199"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1284.61 107,-1303.86 174.25,-1303.86 174.25,-1284.61 107,-1284.61"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1291.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node7_193"><a data-target="services-backup-keep-all" tabindex="0" role="link"><title>services.backup[].keep.all</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1226.46 107,-1245.71 174.25,-1245.71 174.25,-1226.46 107,-1226.46"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1233.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node7_200"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1265.36 0,-1284.61 107,-1284.61 107,-1265.36 0,-1265.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1272.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.daily</text>
+<g id="a_node7_194"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1207.21 0,-1226.46 107,-1226.46 107,-1207.21 0,-1207.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1214.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.daily</text>
 </a>
 </g>
-<g id="a_node7_201"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1265.36 107,-1284.61 174.25,-1284.61 174.25,-1265.36 107,-1265.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1272.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_195"><a data-target="services-backup-keep-daily" tabindex="0" role="link"><title>services.backup[].keep.daily</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1207.21 107,-1226.46 174.25,-1226.46 174.25,-1207.21 107,-1207.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1214.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_202"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1246.11 0,-1265.36 107,-1265.36 107,-1246.11 0,-1246.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1253.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.last</text>
+<g id="a_node7_196"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1187.96 0,-1207.21 107,-1207.21 107,-1187.96 0,-1187.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1194.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.last</text>
 </a>
 </g>
-<g id="a_node7_203"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1246.11 107,-1265.36 174.25,-1265.36 174.25,-1246.11 107,-1246.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1253.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_197"><a data-target="services-backup-keep-last" tabindex="0" role="link"><title>services.backup[].keep.last</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1187.96 107,-1207.21 174.25,-1207.21 174.25,-1187.96 107,-1187.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1194.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_204"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1226.86 0,-1246.11 107,-1246.11 107,-1226.86 0,-1226.86"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1233.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.monthly</text>
+<g id="a_node7_198"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1168.71 0,-1187.96 107,-1187.96 107,-1168.71 0,-1168.71"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1175.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.monthly</text>
 </a>
 </g>
-<g id="a_node7_205"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1226.86 107,-1246.11 174.25,-1246.11 174.25,-1226.86 107,-1226.86"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1233.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_199"><a data-target="services-backup-keep-monthly" tabindex="0" role="link"><title>services.backup[].keep.monthly</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1168.71 107,-1187.96 174.25,-1187.96 174.25,-1168.71 107,-1168.71"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1175.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_206"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1207.61 0,-1226.86 107,-1226.86 107,-1207.61 0,-1207.61"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1214.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.weekly</text>
+<g id="a_node7_200"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1149.46 0,-1168.71 107,-1168.71 107,-1149.46 0,-1149.46"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1156.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].keep.weekly</text>
 </a>
 </g>
-<g id="a_node7_207"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1207.61 107,-1226.86 174.25,-1226.86 174.25,-1207.61 107,-1207.61"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1214.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_201"><a data-target="services-backup-keep-weekly" tabindex="0" role="link"><title>services.backup[].keep.weekly</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1149.46 107,-1168.71 174.25,-1168.71 174.25,-1149.46 107,-1149.46"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1156.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_208"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1188.36 0,-1207.61 107,-1207.61 107,-1188.36 0,-1188.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1195.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">backup[].method</text>
+<g id="a_node7_202"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1130.21 0,-1149.46 107,-1149.46 107,-1130.21 0,-1130.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1136.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">backup[].method</text>
 </a>
 </g>
-<g id="a_node7_209"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1188.36 107,-1207.61 174.25,-1207.61 174.25,-1188.36 107,-1188.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1195.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_203"><a data-target="services-backup-method" tabindex="0" role="link"><title>services.backup[].method</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1130.21 107,-1149.46 174.25,-1149.46 174.25,-1130.21 107,-1130.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1137.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_210"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1169.11 0,-1188.36 107,-1188.36 107,-1169.11 0,-1169.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1176.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].note</text>
+<g id="a_node7_204"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1110.96 0,-1130.21 107,-1130.21 107,-1110.96 0,-1110.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1117.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].note</text>
 </a>
 </g>
-<g id="a_node7_211"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1169.11 107,-1188.36 174.25,-1188.36 174.25,-1169.11 107,-1169.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1176.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_205"><a data-target="services-backup-note" tabindex="0" role="link"><title>services.backup[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1110.96 107,-1130.21 174.25,-1130.21 174.25,-1110.96 107,-1110.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1117.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_212"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1148.36 0,-1169.11 107,-1169.11 107,-1148.36 0,-1148.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1156.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].to</text>
+<g id="a_node7_206"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1090.21 0,-1110.96 107,-1110.96 107,-1090.21 0,-1090.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1097.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">backup[].to</text>
 </a>
 </g>
-<g id="a_node7_213"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1148.36 107,-1169.11 174.25,-1169.11 174.25,-1148.36 107,-1148.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1155.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
+<g id="a_node7_207"><a data-target="services-backup-to" tabindex="0" role="link"><title>services.backup[].to</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1090.21 107,-1110.96 174.25,-1110.96 174.25,-1090.21 107,-1090.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1097.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
 </a>
 </g>
-<g id="a_node7_214"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1127.61 0,-1148.36 107,-1148.36 107,-1127.61 0,-1127.61"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1135.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
+<g id="a_node7_208"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1069.46 0,-1090.21 107,-1090.21 107,-1069.46 0,-1069.46"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1077.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
-<g id="a_node7_215"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1127.61 107,-1148.36 174.25,-1148.36 174.25,-1127.61 107,-1127.61"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1134.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
+<g id="a_node7_209"><a data-target="services-contracts" tabindex="0" role="link"><title>services.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1069.46 107,-1090.21 174.25,-1090.21 174.25,-1069.46 107,-1069.46"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1076.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
 </a>
 </g>
-<g id="a_node7_216"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1108.36 0,-1127.61 107,-1127.61 107,-1108.36 0,-1108.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1115.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
+<g id="a_node7_210"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1050.21 0,-1069.46 107,-1069.46 107,-1050.21 0,-1050.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1057.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">criticality</text>
 </a>
 </g>
-<g id="a_node7_217"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1108.36 107,-1127.61 174.25,-1127.61 174.25,-1108.36 107,-1108.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1115.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_211"><a data-target="services-criticality" tabindex="0" role="link"><title>services.criticality</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1050.21 107,-1069.46 174.25,-1069.46 174.25,-1050.21 107,-1050.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1057.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_218"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1089.11 0,-1108.36 107,-1108.36 107,-1089.11 0,-1089.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1095.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">data</text>
+<g id="a_node7_212"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1030.96 0,-1050.21 107,-1050.21 107,-1030.96 0,-1030.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1037.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">data</text>
 </a>
 </g>
-<g id="a_node7_219"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1089.11 107,-1108.36 174.25,-1108.36 174.25,-1089.11 107,-1089.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1096.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_213"><a data-target="services-data" tabindex="0" role="link"><title>services.data</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1030.96 107,-1050.21 174.25,-1050.21 174.25,-1030.96 107,-1030.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1037.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_220"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1068.36 0,-1089.11 107,-1089.11 107,-1068.36 0,-1068.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1076.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dependsOn</text>
+<g id="a_node7_214"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-1010.21 0,-1030.96 107,-1030.96 107,-1010.21 0,-1010.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-1017.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dependsOn</text>
 </a>
 </g>
-<g id="a_node7_221"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1068.36 107,-1089.11 174.25,-1089.11 174.25,-1068.36 107,-1068.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1075.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
+<g id="a_node7_215"><a data-target="services-dependson" tabindex="0" role="link"><title>services.dependsOn</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-1010.21 107,-1030.96 174.25,-1030.96 174.25,-1010.21 107,-1010.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-1017.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
 </a>
 </g>
-<g id="a_node7_222"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1049.11 0,-1068.36 107,-1068.36 107,-1049.11 0,-1049.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1056.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints</text>
+<g id="a_node7_216"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-990.96 0,-1010.21 107,-1010.21 107,-990.96 0,-990.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-997.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints</text>
 </a>
 </g>
-<g id="a_node7_223"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1049.11 107,-1068.36 174.25,-1068.36 174.25,-1049.11 107,-1049.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1056.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
+<g id="a_node7_217"><a data-target="services-endpoints" tabindex="0" role="link"><title>services.endpoints</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-990.96 107,-1010.21 174.25,-1010.21 174.25,-990.96 107,-990.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-997.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[object]</text>
 </a>
 </g>
-<g id="a_node7_224"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1029.86 0,-1049.11 107,-1049.11 107,-1029.86 0,-1029.86"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1036.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].exposure</text>
+<g id="a_node7_218"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-971.71 0,-990.96 107,-990.96 107,-971.71 0,-971.71"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-978.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].exposure</text>
 </a>
 </g>
-<g id="a_node7_225"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1029.86 107,-1049.11 174.25,-1049.11 174.25,-1029.86 107,-1029.86"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1036.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node7_219"><a data-target="services-endpoints-exposure" tabindex="0" role="link"><title>services.endpoints[].exposure</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-971.71 107,-990.96 174.25,-990.96 174.25,-971.71 107,-971.71"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-978.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node7_226"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-1010.61 0,-1029.86 107,-1029.86 107,-1010.61 0,-1010.61"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-1017.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].fqdn</text>
+<g id="a_node7_220"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-952.46 0,-971.71 107,-971.71 107,-952.46 0,-952.46"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-959.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">endpoints[].fqdn</text>
 </a>
 </g>
-<g id="a_node7_227"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-1010.61 107,-1029.86 174.25,-1029.86 174.25,-1010.61 107,-1010.61"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-1017.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_221"><a data-target="services-endpoints-fqdn" tabindex="0" role="link"><title>services.endpoints[].fqdn</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-952.46 107,-971.71 174.25,-971.71 174.25,-952.46 107,-952.46"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-959.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_228"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-991.36 0,-1010.61 107,-1010.61 107,-991.36 0,-991.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-998.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].note</text>
+<g id="a_node7_222"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-933.21 0,-952.46 107,-952.46 107,-933.21 0,-933.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-940.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].note</text>
 </a>
 </g>
-<g id="a_node7_229"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-991.36 107,-1010.61 174.25,-1010.61 174.25,-991.36 107,-991.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-998.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_223"><a data-target="services-endpoints-note" tabindex="0" role="link"><title>services.endpoints[].note</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-933.21 107,-952.46 174.25,-952.46 174.25,-933.21 107,-933.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-940.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_230"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-972.11 0,-991.36 107,-991.36 107,-972.11 0,-972.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-979.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].port</text>
+<g id="a_node7_224"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-913.96 0,-933.21 107,-933.21 107,-913.96 0,-913.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-920.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].port</text>
 </a>
 </g>
-<g id="a_node7_231"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-972.11 107,-991.36 174.25,-991.36 174.25,-972.11 107,-972.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-979.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node7_225"><a data-target="services-endpoints-port" tabindex="0" role="link"><title>services.endpoints[].port</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-913.96 107,-933.21 174.25,-933.21 174.25,-913.96 107,-913.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-920.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node7_232"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-951.36 0,-972.11 107,-972.11 107,-951.36 0,-951.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-959.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].via</text>
+<g id="a_node7_226"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-893.21 0,-913.96 107,-913.96 107,-893.21 0,-893.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-900.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">endpoints[].via</text>
 </a>
 </g>
-<g id="a_node7_233"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-951.36 107,-972.11 174.25,-972.11 174.25,-951.36 107,-951.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-958.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
+<g id="a_node7_227"><a data-target="services-endpoints-via" tabindex="0" role="link"><title>services.endpoints[].via</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-893.21 107,-913.96 174.25,-913.96 174.25,-893.21 107,-893.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-900.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ services</text>
 </a>
 </g>
-<g id="a_node7_234"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-930.61 0,-951.36 107,-951.36 107,-930.61 0,-930.61"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-938.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">hosts</text>
+<g id="a_node7_228"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-872.46 0,-893.21 107,-893.21 107,-872.46 0,-872.46"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-880.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">hosts</text>
 </a>
 </g>
-<g id="a_node7_235"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-930.61 107,-951.36 174.25,-951.36 174.25,-930.61 107,-930.61"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-937.61" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
+<g id="a_node7_229"><a data-target="services-hosts" tabindex="0" role="link"><title>services.hosts</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-872.46 107,-893.21 174.25,-893.21 174.25,-872.46 107,-872.46"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-879.46" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ hosts]</text>
 </a>
 </g>
-<g id="a_node7_236"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-911.36 0,-930.61 107,-930.61 107,-911.36 0,-911.36"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-918.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
+<g id="a_node7_230"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-853.21 0,-872.46 107,-872.46 107,-853.21 0,-853.21"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-859.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">name</text>
 </a>
 </g>
-<g id="a_node7_237"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-911.36 107,-930.61 174.25,-930.61 174.25,-911.36 107,-911.36"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-918.36" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_231"><a data-target="services-name" tabindex="0" role="link"><title>services.name</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-853.21 107,-872.46 174.25,-872.46 174.25,-853.21 107,-853.21"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-860.21" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_238"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-892.11 0,-911.36 107,-911.36 107,-892.11 0,-892.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-899.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node7_232"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-833.96 0,-853.21 107,-853.21 107,-833.96 0,-833.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-840.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node7_239"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-892.11 107,-911.36 174.25,-911.36 174.25,-892.11 107,-892.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-899.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_233"><a data-target="services-note" tabindex="0" role="link"><title>services.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-833.96 107,-853.21 174.25,-853.21 174.25,-833.96 107,-833.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-840.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_240"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-872.86 0,-892.11 107,-892.11 107,-872.86 0,-872.86"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-879.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">package</text>
+<g id="a_node7_234"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-814.71 0,-833.96 107,-833.96 107,-814.71 0,-814.71"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-821.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">package</text>
 </a>
 </g>
-<g id="a_node7_241"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-872.86 107,-892.11 174.25,-892.11 174.25,-872.86 107,-872.86"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-879.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_235"><a data-target="services-package" tabindex="0" role="link"><title>services.package</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-814.71 107,-833.96 174.25,-833.96 174.25,-814.71 107,-814.71"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-821.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_242"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-852.11 0,-872.86 107,-872.86 107,-852.11 0,-852.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-859.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
+<g id="a_node7_236"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-793.96 0,-814.71 107,-814.71 107,-793.96 0,-793.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-801.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
-<g id="a_node7_243"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-852.11 107,-872.86 174.25,-872.86 174.25,-852.11 107,-852.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-859.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<g id="a_node7_237"><a data-target="services-provider" tabindex="0" role="link"><title>services.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-793.96 107,-814.71 174.25,-814.71 174.25,-793.96 107,-793.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-800.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
-<g id="a_node7_244"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-832.86 0,-852.11 107,-852.11 107,-832.86 0,-832.86"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-839.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
+<g id="a_node7_238"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-774.71 0,-793.96 107,-793.96 107,-774.71 0,-774.71"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-781.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">software</text>
 </a>
 </g>
-<g id="a_node7_245"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-832.86 107,-852.11 174.25,-852.11 174.25,-832.86 107,-832.86"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-839.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_239"><a data-target="services-software" tabindex="0" role="link"><title>services.software</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-774.71 107,-793.96 174.25,-793.96 174.25,-774.71 107,-774.71"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-781.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node7_246"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-812.11 0,-832.86 107,-832.86 107,-812.11 0,-812.11"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-819.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">uses</text>
+<g id="a_node7_240"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-753.96 0,-774.71 107,-774.71 107,-753.96 0,-753.96"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-761.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">uses</text>
 </a>
 </g>
-<g id="a_node7_247"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-812.11 107,-832.86 174.25,-832.86 174.25,-812.11 107,-812.11"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-819.11" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
+<g id="a_node7_241"><a data-target="services-uses" tabindex="0" role="link"><title>services.uses</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-753.96 107,-774.71 174.25,-774.71 174.25,-753.96 107,-753.96"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-760.96" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ services]</text>
 </a>
 </g>
-<g id="a_node7_248"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
-<polygon fill="none" stroke="#b4b2a9" points="0,-792.86 0,-812.11 107,-812.11 107,-792.86 0,-792.86"/>
-<text xml:space="preserve" text-anchor="start" x="4" y="-799.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">version</text>
+<g id="a_node7_242"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
+<polygon fill="none" stroke="#b4b2a9" points="0,-734.71 0,-753.96 107,-753.96 107,-734.71 0,-734.71"/>
+<text xml:space="preserve" text-anchor="start" x="4" y="-741.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">version</text>
 </a>
 </g>
-<g id="a_node7_249"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
-<polygon fill="none" stroke="#b4b2a9" points="107,-792.86 107,-812.11 174.25,-812.11 174.25,-792.86 107,-792.86"/>
-<text xml:space="preserve" text-anchor="start" x="111" y="-799.86" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node7_243"><a data-target="services-version" tabindex="0" role="link"><title>services.version</title>
+<polygon fill="none" stroke="#b4b2a9" points="107,-734.71 107,-753.96 174.25,-753.96 174.25,-734.71 107,-734.71"/>
+<text xml:space="preserve" text-anchor="start" x="111" y="-741.71" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
 </g>
 <g id="edge8" class="edge">
 <title>services:e&#45;&gt;contracts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-1137.99C362.92,-1137.99 410.08,-1137.86 598.75,-1137.86 598.75,-1137.86 598.75,-1137.86 777.75,-1137.86 825.58,-1137.86 1041.08,-860.92 1103.32,-837.12"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.71,-839.18 1109.12,-835.85 1102.81,-835.08 1103.71,-839.18"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-1079.84C362.92,-1079.84 410.08,-1079.71 598.75,-1079.71 598.75,-1079.71 598.75,-1079.71 777.75,-1079.71 826.18,-1079.71 1041.52,-795.19 1103.64,-771.86"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.69,-773.99 1109.12,-770.68 1102.82,-769.89 1103.69,-773.99"/>
 </g>
 <g id="edge9" class="edge">
 <title>services:e&#45;&gt;hosts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-940.99C245.34,-940.99 171.34,-1082.73 231.66,-1093.25"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="231.44,-1095.34 237.59,-1093.73 231.78,-1091.15 231.44,-1095.34"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-882.84C245.39,-882.84 171.29,-1024.69 231.66,-1035.22"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="231.44,-1037.31 237.59,-1035.7 231.78,-1033.12 231.44,-1037.31"/>
 </g>
 <g id="edge10" class="edge">
 <title>services:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-862.49C264.05,-862.49 175.22,-119.84 239.25,-56.86 353.4,55.4 438.65,-33.86 598.75,-33.86 598.75,-33.86 598.75,-33.86 970.5,-33.86 1115.68,-33.86 1157.26,-96.25 1243.75,-212.86 1303.32,-293.18 1211.06,-427.34 1301.32,-434.1"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.01,-436.19 1307.09,-434.3 1301.17,-431.99 1301.01,-436.19"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M174.25,-804.34C257.63,-804.34 179.62,-115 239.25,-56.71 353.75,55.2 438.65,-33.71 598.75,-33.71 598.75,-33.71 598.75,-33.71 970.5,-33.71 1099.67,-33.71 1152.66,-41.13 1243.75,-132.71 1302.57,-191.85 1227.62,-307.68 1301.16,-314.86"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301,-316.96 1307.09,-315.14 1301.19,-312.76 1301,-316.96"/>
 </g>
 <g id="edge11" class="edge">
 <title>sites:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-489.11C857.14,-489.11 864.36,-489.7 893.25,-489.86 961.03,-490.26 978.34,-496.9 1045.75,-489.86 1162.02,-477.73 1188.18,-436.2 1301.18,-434.42"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.1,-436.52 1307.09,-434.38 1301.07,-432.32 1301.1,-436.52"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-408.96C924.92,-408.96 950.52,-426.3 1045.75,-409.71 1165.6,-388.83 1183.83,-318.19 1301.24,-315.3"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.11,-317.4 1307.09,-315.23 1301.06,-313.21 1301.11,-317.4"/>
 </g>
 <g id="node9" class="node">
 <title>uplinks</title>
-<polygon fill="#f1efe8" stroke="none" points="1045.75,-478.74 893.25,-478.74 893.25,-186.99 1045.75,-186.99 1045.75,-478.74"/>
-<polygon fill="#f1efe8" stroke="none" points="893.25,-186.99 893.25,-478.74 1045.75,-478.74 1045.75,-186.99 893.25,-186.99"/>
-<g id="a_node9_250"><a data-target="uplinks" tabindex="0" role="link"><title>uplinks</title>
-<polygon fill="#d3d1c7" stroke="none" points="893.25,-459.49 893.25,-478.74 1045.75,-478.74 1045.75,-459.49 893.25,-459.49"/>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-459.49 893.25,-478.74 1045.75,-478.74 1045.75,-459.49 893.25,-459.49"/>
-<text xml:space="preserve" text-anchor="start" x="952.25" y="-466.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
+<polygon fill="#f1efe8" stroke="none" points="1045.75,-398.59 893.25,-398.59 893.25,-106.84 1045.75,-106.84 1045.75,-398.59"/>
+<polygon fill="#f1efe8" stroke="none" points="893.25,-106.84 893.25,-398.59 1045.75,-398.59 1045.75,-106.84 893.25,-106.84"/>
+<g id="a_node9_244"><a data-target="uplinks" tabindex="0" role="link"><title>uplinks</title>
+<polygon fill="#d3d1c7" stroke="none" points="893.25,-379.34 893.25,-398.59 1045.75,-398.59 1045.75,-379.34 893.25,-379.34"/>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-379.34 893.25,-398.59 1045.75,-398.59 1045.75,-379.34 893.25,-379.34"/>
+<text xml:space="preserve" text-anchor="start" x="952.25" y="-386.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">uplinks</text>
 </a>
 </g>
-<g id="a_node9_251"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-440.24 893.25,-459.49 978.5,-459.49 978.5,-440.24 893.25,-440.24"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-447.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">asn</text>
+<g id="a_node9_245"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-360.09 893.25,-379.34 978.5,-379.34 978.5,-360.09 893.25,-360.09"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-367.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">asn</text>
 </a>
 </g>
-<g id="a_node9_252"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-440.24 978.5,-459.49 1045.75,-459.49 1045.75,-440.24 978.5,-440.24"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-447.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_246"><a data-target="uplinks-asn" tabindex="0" role="link"><title>uplinks.asn</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-360.09 978.5,-379.34 1045.75,-379.34 1045.75,-360.09 978.5,-360.09"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-367.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_253"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-420.99 893.25,-440.24 978.5,-440.24 978.5,-420.99 893.25,-420.99"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-427.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">bandwidth</text>
+<g id="a_node9_247"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-340.84 893.25,-360.09 978.5,-360.09 978.5,-340.84 893.25,-340.84"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-347.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">bandwidth</text>
 </a>
 </g>
-<g id="a_node9_254"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-420.99 978.5,-440.24 1045.75,-440.24 1045.75,-420.99 978.5,-420.99"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-427.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
+<g id="a_node9_248"><a data-target="uplinks-bandwidth" tabindex="0" role="link"><title>uplinks.bandwidth</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-340.84 978.5,-360.09 1045.75,-360.09 1045.75,-340.84 978.5,-340.84"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-347.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">object</text>
 </a>
 </g>
-<g id="a_node9_255"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-401.74 893.25,-420.99 978.5,-420.99 978.5,-401.74 893.25,-401.74"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-408.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.down</text>
+<g id="a_node9_249"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-321.59 893.25,-340.84 978.5,-340.84 978.5,-321.59 893.25,-321.59"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-328.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.down</text>
 </a>
 </g>
-<g id="a_node9_256"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-401.74 978.5,-420.99 1045.75,-420.99 1045.75,-401.74 978.5,-401.74"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-408.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_250"><a data-target="uplinks-bandwidth-down" tabindex="0" role="link"><title>uplinks.bandwidth.down</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-321.59 978.5,-340.84 1045.75,-340.84 1045.75,-321.59 978.5,-321.59"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-328.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_257"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-382.49 893.25,-401.74 978.5,-401.74 978.5,-382.49 893.25,-382.49"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-389.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.up</text>
+<g id="a_node9_251"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-302.34 893.25,-321.59 978.5,-321.59 978.5,-302.34 893.25,-302.34"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-309.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-weight="bold" font-size="10.00" fill="#2c2c2a">bandwidth.up</text>
 </a>
 </g>
-<g id="a_node9_258"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-382.49 978.5,-401.74 1045.75,-401.74 1045.75,-382.49 978.5,-382.49"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-389.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_252"><a data-target="uplinks-bandwidth-up" tabindex="0" role="link"><title>uplinks.bandwidth.up</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-302.34 978.5,-321.59 1045.75,-321.59 1045.75,-302.34 978.5,-302.34"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-309.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_259"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-361.74 893.25,-382.49 978.5,-382.49 978.5,-361.74 893.25,-361.74"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-369.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
+<g id="a_node9_253"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-281.59 893.25,-302.34 978.5,-302.34 978.5,-281.59 893.25,-281.59"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-289.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">contracts</text>
 </a>
 </g>
-<g id="a_node9_260"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-361.74 978.5,-382.49 1045.75,-382.49 1045.75,-361.74 978.5,-361.74"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-368.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
+<g id="a_node9_254"><a data-target="uplinks-contracts" tabindex="0" role="link"><title>uplinks.contracts</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-281.59 978.5,-302.34 1045.75,-302.34 1045.75,-281.59 978.5,-281.59"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-288.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">[→ contracts]</text>
 </a>
 </g>
-<g id="a_node9_261"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-342.49 893.25,-361.74 978.5,-361.74 978.5,-342.49 893.25,-342.49"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-349.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dyndnsName</text>
+<g id="a_node9_255"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-262.34 893.25,-281.59 978.5,-281.59 978.5,-262.34 893.25,-262.34"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-269.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">dyndnsName</text>
 </a>
 </g>
-<g id="a_node9_262"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-342.49 978.5,-361.74 1045.75,-361.74 1045.75,-342.49 978.5,-342.49"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-349.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node9_256"><a data-target="uplinks-dyndnsname" tabindex="0" role="link"><title>uplinks.dyndnsName</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-262.34 978.5,-281.59 1045.75,-281.59 1045.75,-262.34 978.5,-262.34"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-269.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node9_263"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-323.24 893.25,-342.49 978.5,-342.49 978.5,-323.24 893.25,-323.24"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-330.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
+<g id="a_node9_257"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-243.09 893.25,-262.34 978.5,-262.34 978.5,-243.09 893.25,-243.09"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-250.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4</text>
 </a>
 </g>
-<g id="a_node9_264"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-323.24 978.5,-342.49 1045.75,-342.49 1045.75,-323.24 978.5,-323.24"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-330.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node9_258"><a data-target="uplinks-ipv4" tabindex="0" role="link"><title>uplinks.ipv4</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-243.09 978.5,-262.34 1045.75,-262.34 1045.75,-243.09 978.5,-243.09"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-250.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node9_265"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-303.99 893.25,-323.24 978.5,-323.24 978.5,-303.99 893.25,-303.99"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-310.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4Static</text>
+<g id="a_node9_259"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-223.84 893.25,-243.09 978.5,-243.09 978.5,-223.84 893.25,-223.84"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-230.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv4Static</text>
 </a>
 </g>
-<g id="a_node9_266"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-303.99 978.5,-323.24 1045.75,-323.24 1045.75,-303.99 978.5,-303.99"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-310.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node9_260"><a data-target="uplinks-ipv4static" tabindex="0" role="link"><title>uplinks.ipv4Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-223.84 978.5,-243.09 1045.75,-243.09 1045.75,-223.84 978.5,-223.84"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-230.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node9_267"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-284.74 893.25,-303.99 978.5,-303.99 978.5,-284.74 893.25,-284.74"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-291.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
+<g id="a_node9_261"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-204.59 893.25,-223.84 978.5,-223.84 978.5,-204.59 893.25,-204.59"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-211.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6</text>
 </a>
 </g>
-<g id="a_node9_268"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-284.74 978.5,-303.99 1045.75,-303.99 1045.75,-284.74 978.5,-284.74"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-291.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node9_262"><a data-target="uplinks-ipv6" tabindex="0" role="link"><title>uplinks.ipv6</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-204.59 978.5,-223.84 1045.75,-223.84 1045.75,-204.59 978.5,-204.59"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-211.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node9_269"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-265.49 893.25,-284.74 978.5,-284.74 978.5,-265.49 893.25,-265.49"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-272.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6PrefixLength</text>
+<g id="a_node9_263"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-185.34 893.25,-204.59 978.5,-204.59 978.5,-185.34 893.25,-185.34"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-192.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6PrefixLength</text>
 </a>
 </g>
-<g id="a_node9_270"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-265.49 978.5,-284.74 1045.75,-284.74 1045.75,-265.49 978.5,-265.49"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-272.49" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
+<g id="a_node9_264"><a data-target="uplinks-ipv6prefixlength" tabindex="0" role="link"><title>uplinks.ipv6PrefixLength</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-185.34 978.5,-204.59 1045.75,-204.59 1045.75,-185.34 978.5,-185.34"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-192.34" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">integer</text>
 </a>
 </g>
-<g id="a_node9_271"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-246.24 893.25,-265.49 978.5,-265.49 978.5,-246.24 893.25,-246.24"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-253.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Static</text>
+<g id="a_node9_265"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-166.09 893.25,-185.34 978.5,-185.34 978.5,-166.09 893.25,-166.09"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-173.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">ipv6Static</text>
 </a>
 </g>
-<g id="a_node9_272"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-246.24 978.5,-265.49 1045.75,-265.49 1045.75,-246.24 978.5,-246.24"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-253.24" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
+<g id="a_node9_266"><a data-target="uplinks-ipv6static" tabindex="0" role="link"><title>uplinks.ipv6Static</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-166.09 978.5,-185.34 1045.75,-185.34 1045.75,-166.09 978.5,-166.09"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-173.09" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">boolean</text>
 </a>
 </g>
-<g id="a_node9_273"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-226.99 893.25,-246.24 978.5,-246.24 978.5,-226.99 893.25,-226.99"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-233.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">medium</text>
+<g id="a_node9_267"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-146.84 893.25,-166.09 978.5,-166.09 978.5,-146.84 893.25,-146.84"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-153.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">medium</text>
 </a>
 </g>
-<g id="a_node9_274"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-226.99 978.5,-246.24 1045.75,-246.24 1045.75,-226.99 978.5,-226.99"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-233.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
+<g id="a_node9_268"><a data-target="uplinks-medium" tabindex="0" role="link"><title>uplinks.medium</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-146.84 978.5,-166.09 1045.75,-166.09 1045.75,-146.84 978.5,-146.84"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-153.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">enum</text>
 </a>
 </g>
-<g id="a_node9_275"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-207.74 893.25,-226.99 978.5,-226.99 978.5,-207.74 893.25,-207.74"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-214.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
+<g id="a_node9_269"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-127.59 893.25,-146.84 978.5,-146.84 978.5,-127.59 893.25,-127.59"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-134.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">note</text>
 </a>
 </g>
-<g id="a_node9_276"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-207.74 978.5,-226.99 1045.75,-226.99 1045.75,-207.74 978.5,-207.74"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-214.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
+<g id="a_node9_270"><a data-target="uplinks-note" tabindex="0" role="link"><title>uplinks.note</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-127.59 978.5,-146.84 1045.75,-146.84 1045.75,-127.59 978.5,-127.59"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-134.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">string</text>
 </a>
 </g>
-<g id="a_node9_277"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="893.25,-186.99 893.25,-207.74 978.5,-207.74 978.5,-186.99 893.25,-186.99"/>
-<text xml:space="preserve" text-anchor="start" x="897.25" y="-194.74" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
+<g id="a_node9_271"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="893.25,-106.84 893.25,-127.59 978.5,-127.59 978.5,-106.84 893.25,-106.84"/>
+<text xml:space="preserve" text-anchor="start" x="897.25" y="-114.59" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#2c2c2a">provider</text>
 </a>
 </g>
-<g id="a_node9_278"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
-<polygon fill="none" stroke="#b4b2a9" points="978.5,-186.99 978.5,-207.74 1045.75,-207.74 1045.75,-186.99 978.5,-186.99"/>
-<text xml:space="preserve" text-anchor="start" x="982.5" y="-193.99" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
+<g id="a_node9_272"><a data-target="uplinks-provider" tabindex="0" role="link"><title>uplinks.provider</title>
+<polygon fill="none" stroke="#b4b2a9" points="978.5,-106.84 978.5,-127.59 1045.75,-127.59 1045.75,-106.84 978.5,-106.84"/>
+<text xml:space="preserve" text-anchor="start" x="982.5" y="-113.84" font-family="Liberation Sans,Helvetica,Arial,sans-serif" font-size="10.00" fill="#5f5e5a">→ providers</text>
 </a>
 </g>
 </g>
 <g id="edge12" class="edge">
 <title>sites:e&#45;&gt;uplinks:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-468.36C854.43,-468.36 862.82,-468.98 885.66,-469.1"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="885.58,-471.2 891.59,-469.11 885.59,-467 885.58,-471.2"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M828.25,-388.21C854.43,-388.21 862.82,-388.83 885.66,-388.94"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="885.58,-391.04 891.59,-388.96 885.59,-386.84 885.58,-391.04"/>
 </g>
 <g id="edge13" class="edge">
 <title>uplinks:e&#45;&gt;contracts:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-372.11C1251.07,-372.11 911.61,-823.8 1103.1,-835.27"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.03,-837.37 1109.09,-835.44 1103.15,-833.17 1103.03,-837.37"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-291.96C1257.7,-291.96 904.99,-758.73 1103.15,-770.12"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1103.03,-772.22 1109.09,-770.29 1103.15,-768.02 1103.03,-772.22"/>
 </g>
 <g id="edge14" class="edge">
 <title>uplinks:e&#45;&gt;providers:h</title>
-<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-197.36C1200.64,-197.36 1152.97,-427.02 1301.53,-434.19"/>
-<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.04,-436.28 1307.09,-434.32 1301.14,-432.08 1301.04,-436.28"/>
+<path fill="none" stroke="#888780" stroke-width="1.1" d="M1045.75,-117.21C1189.49,-117.21 1163.43,-308.31 1301.2,-315.03"/>
+<polygon fill="#888780" stroke="#888780" stroke-width="1.1" points="1301.04,-317.13 1307.09,-315.17 1301.14,-312.93 1301.04,-317.13"/>
 </g>
 </g>
 </svg>
@@ -6638,7 +7045,7 @@ Regel über das Schema hinaus: Jeder Owner hat mindestens einen Host.
 
 ### providers
 
-Eine Firma oder ein Verein, von dem das Lab abhängt: Provider, Hoster, ein von außen eingekaufter Dienst, der Hackerspace.
+Eine Firma oder ein Verein, von dem das Lab abhängt: Provider, Hoster, ein von außen eingekaufter Dienst, der Hackspace.
 
 | Feld | Typ | | Bedeutung (aus dem Schema, englisch) |
 | --- | --- | --- | --- |
@@ -6962,9 +7369,6 @@ Jedes Gerät mit einer Adresse, die zählt – von diesem Flake verwaltet oder n
 | <span id="hosts-managed"></span>`managed` | Boolean | Pflicht | Configured by this flake (nixosConfigurations/darwinConfigurations). Must match the flake. |
 | <span id="hosts-manages"></span>`manages` | Liste von ID aus [hosts](#hosts-2), ohne Duplikate |  | Only kvm: the machines this KVM gives out-of-band access to. |
 | <span id="hosts-model"></span>`model` | String |  | Hardware model without the vendor (ThinkCentre M720q), or for a VM the provider's product or plan name. |
-| <span id="hosts-mute"></span>`mute` | Objekt |  | Mutes the host's alerts until a date (nixlab#942): every metric alert rule with this host label resolves while the mute lasts, so its issue closes. Not the security rules, the Watchdog or the alerting pipeline's own; not the journal rules (hosts/grammi/alerting/host-mute.nix). Remove the entry once it has expired - HostMuteExpired reminds of it. |
-| <span id="hosts-mute-reason"></span>`mute.reason` | String | Pflicht | Why the host is muted, with the issue that tracks it - shown on the dashboard and in HostMuteExpired. |
-| <span id="hosts-mute-until"></span>`mute.until` | String: a date like 2026-12-31 | Pflicht | Last day of the mute: it ends at 00:00 UTC on the day after. The alerts come back by themselves, without a deploy. |
 | <span id="hosts-note"></span>`note` | String |  | Free text: anything worth knowing that has no field of its own. |
 | <span id="hosts-osfamily"></span>`osFamily` | eins von `nixos` `macos` `ios` `ipados` `watchos` `tvos` `android` `openwrt` `glinet` `haos` `proxmox` `esphome` `wled` `awtrix` `openepaperlink` `vendor` |  | What it runs, without the version. vendor: the manufacturer's firmware. Read from the flake for its configurations - leave it out there. Elsewhere leave it out until known - the host is then listed in pending. |
 | <span id="hosts-owner"></span>`owner` | ID aus [owners](#owners-1) | Pflicht | Who administers the device. |
@@ -7790,7 +8194,6 @@ Jeder von Hand gebumpte Pin hat einen Alarm, der sagt, wann er dran ist ([#553](
 | --- | --- | --- | --- | --- |
 | `nixpkgs` | nixos-26.11 | alle NixOS-Hosts | ja | – |
 | `nixpkgs-unstable` | nixos-unstable | ursalia (claude-code für die KVM-Brücke) | ja | keiner, solange die Brücke ein aktuelles claude-code braucht (Stable hinkt weit hinterher) |
-| `nixpkgs-immich` | release-26.11 bei `4d21241` | ursalia (Immich-Paket; das Modul ist das von nixpkgs) | nein – Migrationen gehen nur vorwärts, Release-Notes lesen | nixos-26.11 hat 3.4.3 oder neuer und `immich-machine-learning` liegt im Cache ([NixOS/nixpkgs#599382](https://github.com/NixOS/nixpkgs/issues/599382)); dann `pkgs.immich` ([#1093](https://github.com/admin/nixlab/issues/1093)) |
 | `sops-nix` | main | alle | nein – von Hand, Diff gelesen (läuft als root mit allen Secrets) | – |
 | `nixpkgs-netbird` | nixos-unstable | NetBird-Server und die Clients der NixOS-Hosts und von zorlock (gusto: `netbirdio-tap`) | nein – bei einem Sicherheitshinweis, für eine benötigte Funktion oder zwei Minor-Versionen Rückstand, sonst höchstens monatlich; NetBird-VM-Tests, Postgres-Dump, Server zuerst, dann Clients ([#293](https://github.com/admin/nixlab/issues/293)) | keins – stabile Branches bekommen nach der Abzweigung kein neueres NetBird |
 | `nixpkgs-pocketid` | nixos-26.11 | zummi (pocket-id-Paket) | nein | keiner – der IdP bleibt absichtlich aus dem nächtlichen Update; der Pin folgt `nixpkgs` zu jedem neuen Release-Zweig, und der zummi-Build schlägt fehl, solange er auf einem anderen Release steht |
@@ -7822,7 +8225,7 @@ Jeder von Hand gebumpte Pin hat einen Alarm, der sagt, wann er dran ist ([#553](
 | `pyproject-nix`, `uv2nix`, `pyproject-build-systems` | main | gusto: bauen die Python-MCP-Server der Claude-App aus ihrer `uv.lock` (`pkgs/uv-mcp.nix`) | nein – von Hand mit Blick auf den Diff (`nix flake update pyproject-nix uv2nix pyproject-build-systems`) | – |
 | `arkkvm-mcp-src` | main (`flake = false`) | gusto: Quelle des MCP-Servers für ArkKVM (öffentliches Repo) | nein – von Hand (`nix flake update arkkvm-mcp-src`) | – |
 
-Die absichtlich von Hand gebumpten Pins (`nixpkgs-netbird` und `nixpkgs-stalwart`, beide auf nixos-unstable, wo möglich auf der Revision von `nixpkgs-unstable`; `nixpkgs-immich` auf einer festen nixos-26.11-Revision, bis der Build-Fehler behoben ist) bewegen sich jeweils an ihrem eigenen Tag; die Pins für OpenCloud, Karakeep und Readeck sowie `nixpkgs-next` endeten mit dem Wechsel auf 26.11 ([#434](https://github.com/admin/nixlab/issues/434)); ein Bump landet, wo die gewünschte Version dort vorhanden ist, auf einer Revision, die ein anderer von ihnen schon hat – eine Revision weniger auszuwerten, eine Kopie jeder Bibliothek weniger in den Closures. Hosts und Module lesen einen Pin als `inputs.<pin>.legacyPackages.${system}` ([#17](https://github.com/admin/nixlab/issues/17), [#315](https://github.com/admin/nixlab/issues/315)).
+Die absichtlich von Hand gebumpten Pins (`nixpkgs-netbird` und `nixpkgs-stalwart`, beide auf nixos-unstable, wo möglich auf der Revision von `nixpkgs-unstable`) bewegen sich jeweils an ihrem eigenen Tag; die Pins für OpenCloud, Karakeep und Readeck sowie `nixpkgs-next` und `nixpkgs-immich` endeten mit dem Wechsel auf 26.11 ([#434](https://github.com/admin/nixlab/issues/434), [#1093](https://github.com/admin/nixlab/issues/1093)); ein Bump landet, wo die gewünschte Version dort vorhanden ist, auf einer Revision, die ein anderer von ihnen schon hat – eine Revision weniger auszuwerten, eine Kopie jeder Bibliothek weniger in den Closures. Hosts und Module lesen einen Pin als `inputs.<pin>.legacyPackages.${system}` ([#17](https://github.com/admin/nixlab/issues/17), [#315](https://github.com/admin/nixlab/issues/315)).
 
 **Bump-Pull-Requests für die per Tag gepinnten Inputs** ([#837](https://github.com/admin/nixlab/issues/837)): Jeden Sonntag um 10:00, nach dem nächtlichen Prebuild, sieht sich ursalias Job `bump-prs` (`modules/bump-prs.nix`) jeden Input von `admin` oder `nix-community` an, der per Versions-Tag gepinnt ist. Für jeden mit neuerem Tag pusht er einen Branch `bump/<input>-<tag>` – Tag in `flake.nix` geändert, `nix flake update <input>`, alle NixOS-Hosts gebaut, `nix flake check --no-build` – und öffnet einen Pull Request mit den Upstream-Commits und -Dateien. Nichts wird automatisch gemergt: Diff lesen und mit `just merge bump/<input>-<tag>` mergen (lanzaboote berührt Secure Boot, eigene Tags ändern Code).
 
@@ -7857,7 +8260,7 @@ gusto ist das MacBook Pro, von dem aus alles in diesem Repo läuft: Deploys, Sec
 | Repo-Werkzeuge | aus der devShell des Flakes, von direnv im Repo-Ordner geladen |
 | SSH | Client, Schlüssel nur in 1Password; Remote Login nur für den Forced-Command-Schlüssel des Agenten ([Agent-Gate](#agent-gate)) |
 | Mesh | NetBird-Peer `gusto` (Cask `netbird-ui`), Gruppe `admin-workstations` |
-| Secrets | `hosts/gusto/mcp.yaml` (die [MCP-Server der Claude-App](#mcp-server-der-claude-app)) und `atuin.yaml`, verschlüsselt für den Workstation-age-Schlüssel, nicht für das Gerät; gustos eigene Host-Schlüssel öffnen nur den Leseschlüssel des Lab-Caches (`secrets/nix-cache.yaml`, sops-nix) |
+| Secrets | `hosts/gusto/mcp.yaml` (die [MCP-Server der Claude-App](#mcp-server-der-claude-app)) und `atuin.yaml`, verschlüsselt für den Workstation-age-Schlüssel, nicht für das Gerät; gustos eigener Host-Schlüssel öffnet nur den Leseschlüssel des Lab-Caches (`secrets/nix-cache.yaml`) und die SSH-Schlüssel des Agent-Gates (`hosts/gusto/agent-gate-fetch.yaml`, `agent-gate-ssh.yaml`), alle über sops-nix |
 | Monitoring | keins; nicht in der Topologie, nichts im Lab hängt davon ab (`criticality: lab`) |
 | Sicherung | Arq 7 nach Garage auf aldrin, dazu Time Machine |
 
@@ -7945,7 +8348,7 @@ Bevor ein Cask entfernt wird, das eigene Hintergrunddienste oder eine Treibererw
 | --- | --- | --- |
 | `PATH` | Nix-Profile, dann `/opt/homebrew/bin:sbin`, dann die macOS-Ordner; für admin `~/.local/bin` davor | Nix vor Homebrew, Homebrew vor Apples Platzhaltern; nirgends `brew shellenv` |
 | `SSH_AUTH_SOCK` | `~/.1password/agent.sock` | jeder SSH-Client spricht mit 1Password – in Shells (home-manager) und GUI-Apps (`launchd.user.envVariables`) |
-| `SOPS_AGE_KEY_CMD` | `sops-age-key` (`hosts/gusto/sops-yubikey.nix`) | sops bekommt den post-quanten-sicheren Workstation-Schlüssel (#857), den der YubiKey aus `~/.config/sops/age/workstation-pq.age` entschlüsselt, solange er steckt (ein Antippen gilt 15 s), sonst den PQ-Schlüssel aus 1Password (`sops-age-workstation-pq`); `NIXLAB_SOPS_1PASSWORD=1` erzwingt 1Password; nie im Klartext auf der Platte |
+| `SOPS_AGE_KEY_CMD` | `sops-age-key` (`hosts/gusto/sops-yubikey.nix`) | sops bekommt den post-quanten-sicheren Workstation-Schlüssel (#857), den der YubiKey entschlüsselt, solange einer steckt (`~/.config/sops/age/workstation-pq.age` beim primären 41184579, `workstation-pq-40723684.age` beim Ersatz) (ein Antippen gilt 15 s), sonst den PQ-Schlüssel aus 1Password (`sops-age-workstation-pq`); `NIXLAB_SOPS_1PASSWORD=1` erzwingt 1Password; nie im Klartext auf der Platte |
 | `EDITOR`, `VISUAL` | `nvim` | |
 | `GOPATH` / `GOBIN` | `~/.local/share/go` / `~/.local/bin` | XDG; Programme in den einen persönlichen PATH-Ordner |
 | `CARGO_HOME` / `CARGO_INSTALL_ROOT` | `~/.local/share/cargo` / `~/.local` | ebenso; `cargo install` schreibt nach `<root>/bin` |
@@ -8005,7 +8408,7 @@ Experimentelle Features `nix-command flakes`; nur root ist trusted user; keine C
 - **FileVault** an (macOS-Einrichtung).
 - **sudo mit Touch ID** (`/etc/pam.d/sudo_local`, das macOS-Updates in Ruhe lassen), auch in tmux (`pam_reattach`).
 - **Remote Login nur für das Agent-Gate**: sshd nimmt nur Schlüssel an, kein root, nur admin und nur den einen Schlüssel aus `hosts/gusto/agent-gate.nix` (`AuthorizedKeysFile none`) – siehe [Agent-Gate](#agent-gate). gustos Host-Schlüssel aus Inventar und `.sops.yaml` ist nur für den Leseschlüssel des Lab-Caches Empfänger.
-- **Schlüssel nur in 1Password**: SSH-Schlüssel (Agent), der age-Schlüssel für sops (`op read`), die Arq-Zugangsdaten. Nichts Privates unter `~/.ssh`. Die Zugangsdaten der MCP-Server liegen in sops (`hosts/gusto/mcp.yaml`), lesbar nur mit diesem age-Schlüssel.
+- **Schlüssel nur in 1Password**: SSH-Schlüssel (Agent), der age-Schlüssel für sops (`op read`), die Arq-Zugangsdaten. Nichts Privates unter `~/.ssh`. Die Zugangsdaten der MCP-Server liegen in sops (`hosts/gusto/mcp.yaml`), lesbar nur mit diesem age-Schlüssel. Eine Ausnahme: Die drei SSH-Schlüssel des Agent-Gates (nur lesender Deploy-Key, `agent-test`, `agent-read`) kommen über sops-nix, damit das Gate auch ohne jemanden am Mac läuft.
 
 ### SSH
 
@@ -8017,7 +8420,7 @@ Hostkeys: Lab-Hosts aus `inventory.json` (`/etc/ssh/ssh_known_hosts`), GitHub fe
 | --- | --- | --- | --- | --- |
 | `aldrin`, `grammi`, `zummi`, `ursalia`, `cuckoosegg` (auch `<host>.peer.homelab.example`) | `<host>.peer.homelab.example` (NetBird) | root | `<host>.homelab.example.pub` | aus dem Inventar erzeugt: jeder verwaltete Host außer gusto |
 | `zorlock` | `zorlock.peer.homelab.example` | admin | `zorlock.homelab.example.pub` | kein root auf macOS |
-| `aldrin.homelab.example`, `grammi.homelab.example`, `zummi.homelab.example` | öffentliche Adresse | admin | wie oben | Ausweichweg, wenn das Mesh nicht geht – direkte root-Anmeldung ist auf öffentlichen Adressen gesperrt (`modules/ssh.nix`); Sprunghost des root-Notzugangs zur eigenen Mesh-Adresse des Hosts |
+| `aldrin.homelab.example`, `grammi.homelab.example`, `zummi.homelab.example` | öffentliche Adresse | admin | wie oben | Ausweichweg, wenn das Mesh nicht geht – direkte root-Anmeldung ist auf öffentlichen Adressen gesperrt (`modules/ssh.nix`), und TCP-Weiterleitung ist dort aus, also kein Sprunghost zu root |
 | `zorlock-lan` | 198.51.100.86 (en0, Ethernet) | admin | `zorlock.homelab.example.pub` | FileVault-Entsperren nach einem Neustart, aus dem Heimnetz; Adresse aus dem Inventory |
 | `zorlock-wlan` | 198.51.100.112 (en1, WLAN `homelab`) | admin | `zorlock.homelab.example.pub` | dasselbe über WLAN |
 | `gruffi` | 198.51.100.1 | root | `gruffi.homelab.example.pub` | Heimrouter (Flint 4, OpenWrt, OpenSSH) |
@@ -8029,9 +8432,9 @@ Hostkeys: Lab-Hosts aus `inventory.json` (`/etc/ssh/ssh_known_hosts`), GitHub fe
 | `switch-*`, `172.31.64.*`, `172.31.65.*` | | bernd (Switches) | – | alte Switches: *ergänzt* SHA-1-KEX, `ssh-rsa`, CBC-Ciphers |
 | `github.com` | | git | `github.com.pub` | ControlMaster, 60 s |
 | `github-443` | ssh.github.com:443 | git | `github.com.pub` | für Netze, die Port 22 sperren |
-| `agent-read` | `grammi.peer.homelab.example` | agent-read | `agent-read.pub` | Metriken, Alarme und Logs für das Agent-Gate (`hosts/grammi/agent-read.nix`) |
-| `github-agent-gate` | github.com | git | `github-agent-gate.pub` | `fetch` des Agent-Gates: Deploy-Key, nur lesend, nur admin/nixlab (`terraform/github`); Block in `hosts/gusto/agent-gate.nix` |
-| `agent-test` | `tummi.peer.homelab.example` | agent-test | `agent-test.pub` | Tests des Agent-Gates auf tummi: VM-Tests (`ssh-ng://agent-test`), Container, VMs (`hosts/tummi/agent-test.nix`) |
+| `agent-read` | `grammi.peer.homelab.example` | agent-read | sops: `agent-gate-ssh.yaml` | Metriken, Alarme und Logs für das Agent-Gate (`hosts/grammi/agent-read.nix`) |
+| `github-agent-gate` | github.com | git | sops: `agent-gate-fetch.yaml` | `fetch` des Agent-Gates: Deploy-Key, nur lesend, nur admin/nixlab (`terraform/github`), ohne Agent, läuft also auch unbeaufsichtigt; Block in `hosts/gusto/agent-gate.nix` |
+| `agent-test` | `tummi.peer.homelab.example` | agent-test | sops: `agent-gate-ssh.yaml` | Tests des Agent-Gates auf tummi: VM-Tests (`ssh-ng://agent-test`), Container, VMs (`hosts/tummi/agent-test.nix`) |
 
 Die öffentlichen Namen tragen `HostKeyAlias <host>.peer.homelab.example`, werden also alle gegen den einen Hostkey aus dem Inventar geprüft. Ein neuer verwalteter Host erscheint nach `just mac-switch` von selbst – nur seine öffentliche Schlüsseldatei muss nach `hosts/gusto/ssh/`.
 
@@ -8044,9 +8447,10 @@ Ein KI-Coding-Agent arbeitet an einem Checkout auf dem Arbeits-Mac und hat weder
 - **Protokoll**: `~/.local/state/agent-gate/gate.log`, eine Zeile pro Aufruf; die Bäume und Fetch-Mirrors liegen in `~/.cache/agent-gate`.
 - **Grenze**: Wer den Schlüssel nutzen kann, kann gusto einen beliebigen Baum bauen lassen, aber kein Programm des Baums läuft als admin (admin/nixlab#1720): Nix wertet ihn nur in einem `sandbox-exec`-Käfig aus, der den Nix-Store, das System und `~/.cache/agent-gate` lesen darf, mit leerer Umgebung, eigenem HOME und ohne Agent-Socket, und Builds auf tummi und ursalia bekommen nur die entstandenen `.drv`-Dateien. Was bleibt: Derivationen bauen auf gusto die Nix-Build-Benutzer mit `sandbox = false` (macOS-Standard), also mit gustos Netz; die Auswertung darf Flake-Inputs von jeder URL holen, die gusto erreicht; auf ursalia baut `root`, ein vertrauenswürdiger Client. Der Schutz des Schlüssels bleibt eine Grenze - er lässt sich nicht kopieren, aber nichts fragt, bevor er signiert.
 - **`from=`** (admin/nixlab#1229): die reservierte IPv4-Adresse des Arbeits-Macs und der ULA-`/64` seines Netzes, beide aus dem Inventar (`hosts.work-mac`). Keine einzelne IPv6-Adresse: macOS sendet von temporären Adressen, und der delegierte Präfix wechselt. Der Agent verbindet sich mit `gusto-agent.homelab.example`; gruffi beantwortet den Namen mit gustos IPv4- und ULA-Adresse (`fd12:3456:789a:c1::10`, `ipv6UlaOnHost`, auf `en0` gesetzt vom launchd-Daemon `agent-gate-ula`, solange gusto zu Hause ist), also sendet der Arbeits-Mac über IPv6 von einer ULA-Adresse; `gusto.local` landete auf Link-Local, und das weist `from=` ab. Ein Arbeits-Mac, der standardmäßig einen anderen Resolver fragt (den DNS des Arbeitgebers, kein NetBird), löst den Namen nicht auf; gruffi fragt er nur für `lan`. Sein Eintrag für `gusto-agent` in `~/.ssh/config` hat dann `HostName gusto.lan`; sein `HostKeyAlias` bleibt, so wird weiter der schon festgehaltene Hostschlüssel geprüft (getestet 2026-12-14). Ohne Vorgabe nimmt ssh zuerst den A-Eintrag (RFC 6724 stellt IPv4 vor eine ULA) und fällt nicht auf IPv6 zurück, wenn der Schlüssel abgewiesen wird: Der Arbeits-Mac muss seine reservierte Adresse haben, bevor `from=` greift. Solange beide Macs in home-private sind, ist das eine zusätzliche Hürde, keine Grenze: Ein Gerät im selben Segment kann eine Absenderadresse fälschen. Ein Umzug des Arbeits-Macs in ein eigenes Segment ist eine Änderung im Inventar.
+- **Unterwegs** (admin/nixlab#2208): Sind gusto und der Arbeits-Mac nicht beide zu Hause, laufen `ssh gusto-agent` und die Mailbox über `gate.homelab.example:22022`. Das ist ein L4-Service (Modus `tcp`) des NetBird-Reverse-Proxys auf grammi, der die Verbindung durchs Mesh an gustos Port 22 reicht. Der Arbeits-Mac ist nicht im Mesh. `scripts/kiro-dispatch/gate_path.py` schreibt die Wahl in die SSH-Konfiguration: `gusto.lan`, wenn dort Port 22 innerhalb von 4 s antwortet, sonst der Proxy; der festgehaltene Hostschlüssel bleibt derselbe. `from=` enthält deshalb auch die Mesh-Bereiche. Die Adresse des Proxys allein geht nicht, weil er bei jedem Start eine neue zufällige bekommt. NetBird lässt nur den Proxy an gustos Port 22. Von außen schützen der Secure-Enclave-Schlüssel, der erzwungene Befehl und die Befehlsliste, dazu eine Ratenbegrenzung pro Quelle auf grammi (30 neue Verbindungen pro Minute nach 60 auf einmal, Alarm `GateConnectionFlood`); mTLS ist geplant (admin/nixlab#2209). sshd nimmt diese Adressen von seinen Strafzeiten aus (`PerSourcePenaltyExemptList`): Hinter dem Proxy haben alle Clients dieselbe Adresse, ein Scanner würde sonst den Arbeits-Mac aussperren.
 - **Host-Fragen** nutzen über `~/.ssh/config` den 1Password-Agenten; 1Password kann auf gusto um eine Freigabe bitten.
-- **Tests auf tummi** (`vmtest … tummi`, `ctest`, `vm`, `tummi`) gehen weiter an den Benutzer `agent-test` dort (`ssh agent-test`, Schlüssel `agent-test (tummi)` aus 1Password, öffentlicher Teil `hosts/gusto/ssh/agent-test.pub`; Schlüsselzeile `restrict,from="<Mesh-Bereiche>",command="…/agent-test"`). agent-test (das Modul `agent-test` des Inputs `nixos-agent-gate`, Lab-Werte in `hosts/tummi/agent-test.nix`) prüft jedes Wort erneut und protokolliert jede Anfrage (`journalctl -t agent-test` auf tummi). VM-Tests bauen im nix-daemon von tummi als *nicht vertrauenswürdiger* Client. Container und VMs laufen rootless als dieser Benutzer; sein Verkehr erreicht nur das Internet (keine privaten oder CGNAT-Bereiche, kein Mesh, kein LAN, keine eigene Adresse von tummi, kein IPv6), `/data` ist ihm per ACL verschlossen. Grenzen: 8 von 16 Threads und 24 GB für alles des Benutzers und für den nix-daemon, ein 100-GB-Scratch-Image für Home, Podman-Speicher und VM-Disks, ein Container-Test zur Zeit (und keiner, solange ein VM-Test baut), höchstens zwei VMs, jede stoppt nach 2 h. Die VMs (`lib.agentVms.<host>`: das Modul `agent-vm` des Inputs und `modules/agent-vm-lab.nix`) sind die Konfiguration des Hosts ohne Secrets: ein neuer Host-Schlüssel, also entschlüsselt sops-nix nichts und Units, die ein Secret brauchen, scheitern – erwartet; kein Secure Boot, LUKS, Watchdog, NetBird und kein nächtlicher Pull. `tummi clean` stoppt alle VMs und leert den Scratch. Dieselben Regeln gelten für die Build-Benutzer des nix-daemon (Gruppe nixbld): Ein Fixed-Output-Build läuft im Netz von tummi, sein Hash wird erst danach geprüft. Bleibt zu beachten: Container und VMs gehen mit der Adresse der Heimleitung raus – ein Test gegen die öffentlichen vhosts des Labs kann die Heimleitung in CrowdSec sperren lassen (ausgenommen sind nur die Rausch-Szenarien); DNS über resolved löst auch interne Namen auf.
-- **Metriken, Alarme, Logs** gehen weiter an den Benutzer `agent-read` auf grammi (`ssh agent-read`, Schlüssel `agent-read (grammi)` aus 1Password, öffentlicher Teil `hosts/gusto/ssh/agent-read.pub`). Seine Schlüsselzeile lautet `restrict,from="<Mesh-Bereiche>",command="…/agent-read"`; agent-read (das Modul `agent-read` des Inputs `nixos-agent-gate`, Lab-Werte in `hosts/grammi/agent-read.nix`) prüft jedes Wort erneut, schickt Anfragen nur an die lesenden Pfade (`/api/v1/query`, `/api/v1/query_range`, `/api/v1/alerts`, `/select/logsql/query`, nie an die Admin-Endpunkte von VictoriaMetrics auf demselben Port) und protokolliert jede Anfrage samt Ausdruck im Journal von grammi (`journalctl -t agent-read`). Journal-Units: Allowlist, keine Denylist – eine Unit kommt erst dazu, wenn geprüft ist, dass ihr Log keine Secrets enthält; Container, nginx/Traefik, NetBird, Pocket ID, paperless und restic bleiben draußen.
+- **Tests auf tummi** (`vmtest … tummi`, `ctest`, `vm`, `tummi`) gehen weiter an den Benutzer `agent-test` dort (`ssh agent-test`, Schlüssel `agent-test (tummi)` aus sops (`agent-gate-ssh.yaml`), öffentlicher Teil `hosts/gusto/ssh/agent-test.pub`; Schlüsselzeile `restrict,from="<Mesh-Bereiche>",command="…/agent-test"`). agent-test (das Modul `agent-test` des Inputs `nixos-agent-gate`, Lab-Werte in `hosts/tummi/agent-test.nix`) prüft jedes Wort erneut und protokolliert jede Anfrage (`journalctl -t agent-test` auf tummi). VM-Tests bauen im nix-daemon von tummi als *nicht vertrauenswürdiger* Client. Container und VMs laufen rootless als dieser Benutzer; sein Verkehr erreicht nur das Internet (keine privaten oder CGNAT-Bereiche, kein Mesh, kein LAN, keine eigene Adresse von tummi, kein IPv6), `/data` ist ihm per ACL verschlossen. Grenzen: 8 von 16 Threads und 24 GB für alles des Benutzers und für den nix-daemon, ein 100-GB-Scratch-Image für Home, Podman-Speicher und VM-Disks, ein Container-Test zur Zeit (und keiner, solange ein VM-Test baut), höchstens zwei VMs, jede stoppt nach 2 h. Die VMs (`lib.agentVms.<host>`: das Modul `agent-vm` des Inputs und `modules/agent-vm-lab.nix`) sind die Konfiguration des Hosts ohne Secrets: ein neuer Host-Schlüssel, also entschlüsselt sops-nix nichts und Units, die ein Secret brauchen, scheitern – erwartet; kein Secure Boot, LUKS, Watchdog, NetBird und kein nächtlicher Pull. `tummi clean` stoppt alle VMs und leert den Scratch. Dieselben Regeln gelten für die Build-Benutzer des nix-daemon (Gruppe nixbld): Ein Fixed-Output-Build läuft im Netz von tummi, sein Hash wird erst danach geprüft. Bleibt zu beachten: Container und VMs gehen mit der Adresse der Heimleitung raus – ein Test gegen die öffentlichen vhosts des Labs kann die Heimleitung in CrowdSec sperren lassen (ausgenommen sind nur die Rausch-Szenarien); DNS über resolved löst auch interne Namen auf.
+- **Metriken, Alarme, Logs** gehen weiter an den Benutzer `agent-read` auf grammi (`ssh agent-read`, Schlüssel `agent-read (grammi)` aus sops (`agent-gate-ssh.yaml`), öffentlicher Teil `hosts/gusto/ssh/agent-read.pub`). Seine Schlüsselzeile lautet `restrict,from="<Mesh-Bereiche>",command="…/agent-read"`; agent-read (das Modul `agent-read` des Inputs `nixos-agent-gate`, Lab-Werte in `hosts/grammi/agent-read.nix`) prüft jedes Wort erneut, schickt Anfragen nur an die lesenden Pfade (`/api/v1/query`, `/api/v1/query_range`, `/api/v1/alerts`, `/select/logsql/query`, nie an die Admin-Endpunkte von VictoriaMetrics auf demselben Port) und protokolliert jede Anfrage samt Ausdruck im Journal von grammi (`journalctl -t agent-read`). Journal-Units: Allowlist, keine Denylist – eine Unit kommt erst dazu, wenn geprüft ist, dass ihr Log keine Secrets enthält; Container, nginx/Traefik, NetBird, Pocket ID, paperless und restic bleiben draußen.
 
 ### git
 
@@ -8146,7 +8550,7 @@ Alle `mac-*`-Rezepte nehmen den Host als optionalen Parameter (Standard `gusto`;
 | --- | --- |
 | `ssh-add -L`: „The agent has no identities“ / „Could not open a connection“ | 1Password läuft und ist entsperrt, Settings → Developer → *Use the SSH agent*; `ls -l ~/.1password/agent.sock`; `echo $SSH_AUTH_SOCK` |
 | ssh bietet den falschen Schlüssel an / „Too many authentication failures“ | `ssh -G <host> \| grep -E 'identityfile\|identityagent'` – YubiKey gesteckt: `identityagent none` und zuerst die Schlüsseldatei; sonst genau eine `.pub` aus `~/.ssh/pub/` |
-| YubiKey steckt, aber 1Password fragt trotzdem | `which ssh` muss `/run/current-system/sw/bin/ssh` sein; `~/.ssh/yubikey/id_ed25519_sk_rk_<name>` muss existieren (`ssh-keygen -K`) |
+| YubiKey steckt, aber 1Password fragt trotzdem | `which ssh` muss `/run/current-system/sw/bin/ssh` sein; `~/.ssh/yubikey/id_ed25519_sk_rk_<name>-s` (primär) oder `-r` (Ersatz) muss existieren (`ssh-keygen -K`, dann das Suffix anhängen) |
 | YubiKey steckt, Anmeldung hängt oder scheitert | antippen, solange er blinkt; einmalig über 1Password: `ssh -o IdentityAgent=~/.1password/agent.sock <host>` |
 | Hostkey passt nicht bei einem Lab-Host | Host neu installiert oder Schlüssel getauscht: Inventar aktualisiert? Dann `just mac-switch` (die Hostkeys gehören zum System) |
 | `sops`, `tofu` nicht gefunden | nicht im Repo-Ordner, oder `direnv allow` fehlt |
@@ -8234,7 +8638,7 @@ Alle LAN-Ports hängen in einer Bridge `br-lan` mit VLAN-Filter; jedes Netz ist 
   - `awair`, `oepl` und `tibber` stehen nach der Auswertung vom 2026-12-14 auf `block` (nixlab#105, dort Entscheidung 1a): In den vier Tagen seit 2026-12-10 hatte keine der drei in den letzten 24 h eine neue Verbindung außerhalb ihrer Allowlist (awair 527 und tibber 4, alle in einzelnen Schüben am 2026-12-11; oepl 9 Verbindungen am 2026-12-14, eine Update-Prüfung bei GitHub und ein HTTP-Download von Cloudflare um 19:46-19:50 CET, darum kam GitHub auf ihre Allowlist). `reolink` bleibt `observe` (Entscheidung 2a): Der Fernzugriff der App läuft über UDP-Relays, die keine Allowlist abdeckt. Die übrigen Gruppen bleiben `observe`, bis sie ausgewertet sind; `xiaomi`, `dreame` und `dreo` warten auf Entscheidung 5.
   - `dnsmasq-full` (nftset) statt `dnsmasq` seit 2026-11-17 (`config.seed`).
 - **IPv6 pro Host** (nixlab#221, bisher Server- und IoT-Netz, `v6Zones` in `uci.nix`; im IoT-Netz hat nur nanokvm-go eine ID, und Regeln von einem Host wie ursalia zu einem Ziel mit ID prüfen die Quelle per MAC): Jeder Host behält eine Interface-ID in der ULA und im /64 des delegierten Präfixes (`ipv6Iid` im Inventar). EUI-64, wo der Host sie selbst bildet, `::<letztes IPv4-Oktett>` per DHCPv6 (`hostid`, M-Flag in der Zone), wo nicht (macOS). Ein dnsmasq-`dynamic-host` pro Host liefert A und AAAA aus den aktuellen Präfixen der Bridge, die Einträge folgen also einem neuen Telekom-Präfix von selbst (`extraconftext`, dafür gibt es noch keine uci-Option); die LAN-Namen der Dienste sind CNAMEs auf ihren Host. Die Regeln pro Host prüfen nur die ID (`dest_ip '::<id>/-64'`), eine Regel für ULA und globale Adresse. Home Assistant wurde mit `ha network update end0 --ipv6-method auto --ipv6-addr-gen-mode eui64` auf EUI-64 umgestellt (ohne `--ipv6-method` lehnt der Supervisor ab: „method 'manual' requires at least an address“).
-- **Firewall** (fw4): Zonen = Netze; die Weiterleitungen und Einzelregeln stehen in `uci.nix` und folgen der Matrix in `docs/plan-heimnetze.md`. mgmt darf ins WAN (Entscheidung 5a vom Flash-Tag).
+- **Firewall** (fw4): Zonen = Netze; die Weiterleitungen und Einzelregeln stehen in `uci.nix` und folgen der Matrix in `docs/plan-heimnetze.md`. mgmt darf ins WAN (Entscheidung 5a vom Flash-Tag). Aus dem Mesh ist nur das Server-Netz erreichbar: NetBird lässt `wt0` vor den Zonen durch, deshalb verwirft eine eigene Kette am Postrouting-Hook (`mesh_postrouting`, `/usr/share/nftables.d/table-post/90-mesh.nft`, `meshZones` in `uci.nix`) den Weg von `wt0` in die anderen Heimnetze, als zweite Schicht hinter den NetBird-Policies (nixlab#1627). Verworfenes wird pro Zone gezählt: `gruffi_fw4_rule_packets_total{rule=~"mesh -> .* dropped .*"}`.
 - **PPPoE** auf `lan2.7`, IPv6 per DHCPv6-PD (/56); SQM (cake) auf `pppoe-wan`. Ein Ersatz über den RUTX50, nur IPv4, ist geplant und nicht eingerichtet: [Backup-Uplink](#backup-uplink).
 - **Offload:** Flow-Offloading nur in Software. Hardware-Offloading (PPE) ist seit dem 2026-11-07 aus, wie in der GL-Firmware: Flows in der PPE liefen an cake auf `pppoe-wan` und an den Netdev-Zählern (node-exporter, Panel) vorbei, und 300/150 Mbit/s braucht sie nicht. `bridger` (Gerätepaket des GL-BE14000, legt Bridge-Flows zwischen den beiden Switches und dem WLAN in die PPE) ist aus demselben Grund seit dem 2026-11-07 live gestoppt und deaktiviert. `config.seed` lässt es weg; im Image fehlt es erst ab dem nächsten Build, `inner.sh` bricht ab, falls es doch ausgewählt bleibt. Die CPU bridget 2,8 Gbit/s in Software, die Clients haben höchstens 2,5G.
 - **LLDP** (nixlab#756): lldpd auf den Bridge-Ports lan3–lan9 und sfp, damit `lldpcli show neighbors` den Host, Switch oder AP hinter jedem Port zeigt; gruffi meldet nur seine Management-Adresse (`lldp_mgmt_ip`, sonst nimmt lldpd womöglich die PPPoE- oder eine globale IPv6-Adresse). Nicht auf `lan2` (Glasfasermodem) und nicht auf dem Port `wan` (Admin-Kabel): Das init-Skript des Pakets löst `wan` als PPPoE-Interface auf `lan2.7` auf, nicht als Port. NixOS-Hosts senden Name und Port über networkd (`EmitLLDP`), aber keine Management-Adresse. Die Konfiguration erreicht den Dienst ein paar Sekunden nach einem Neustart; `lldpcli show configuration` direkt danach zeigt noch `(none)`. Die GS1900-Switches und die OpenWrt-APs haben lldpd ebenfalls auf ihren Ports (`openwrt/gs1900-8hp/switch.nix`, `openwrt/ap/ap.nix`).
@@ -8290,9 +8694,9 @@ nixlab#10, Option 1g: gruffis eigene DNS-Einträge (`config domain`, `config cna
 
 **Geplant, nicht eingerichtet.** Nichts davon läuft schon auf gruffi, und das Image und die Ersteinrichtung sind, was sie ohne es waren: Das Failover ist ein Schalter in `openwrt/gruffi/uci.nix` (`failover`, standardmäßig aus; `GRUFFI_FAILOVER=true` für `gen-files.sh`, `FAILOVER=1` für `build.sh`, `--failover` für `dryrun.sh`). Die Port-Tabelle, die PPPoE-Zeile und LLDP oben beschreiben gruffi, wie er läuft. Dieser Abschnitt sagt, was der Schalter bewirkt, sobald er an ist.
 
-nixlab#1445, Entscheidung 3a in nixlab#1412: Ist die Telekom-Leitung (PPPoE `wan` auf `lan2.7`) weg oder hinter der Session tot, schickt gruffi IPv4 über den RUTX50 im Uplink-Modus (`cubbi`, `openwrt/rutx50`, nixlab#1444) und kehrt von selbst zur Leitung zurück. Das macht mwan3, die Einstellungen sind `failoverLines` in `openwrt/gruffi/uci.nix`.
+nixlab#1445, Entscheidung 3a in nixlab#1412: Ist die Telekom-Leitung (PPPoE `wan` auf `lan2.7`) weg oder hinter der Session tot, schickt gruffi IPv4 über den RUTX50 in der Uplink-Rolle (`cubbi`, `openwrt/cubbi`, nixlab#1444) und kehrt von selbst zur Leitung zurück. Das macht mwan3, die Einstellungen sind `failoverLines` in `openwrt/gruffi/uci.nix`.
 
-- **Port und Adressen:** `wanb` an einem eigenen Kupferport außerhalb der Bridge; der SFP+-Käfig bleibt ein freier Trunk (Entscheidung vom 2026-12-16). Welcher Port, ist noch offen (nixlab#1445): `uci.nix` nimmt `lan8` als Vorschlag, denn die Omada EAP660 HD dort ist Cold Standby mit abgezogenem Injektor. Adressen: das Inventory-Netz `home-uplink-backup` (`203.0.113.0/29`), geteilt mit `openwrt/rutx50/uci.nix`; der RUTX50 hat die erste Adresse (`.1`, das Gateway), gruffi die zweite (`.2`). Metrik 20; `wan` behält netifds Standardmetrik 0. `wanb` ist in der Zone `wan`: Masquerading, MSS-Clamping, jede Weiterleitung nach wan. Der RUTX50 maskiert zu seinem Modem noch einmal (doppeltes NAT).
+- **Port und Adressen:** `wanb` an einem eigenen Kupferport außerhalb der Bridge; der SFP+-Käfig bleibt ein freier Trunk (Entscheidung vom 2026-12-16). Welcher Port, ist noch offen (nixlab#1445): `uci.nix` nimmt `lan8` als Vorschlag, denn die Omada EAP660 HD dort ist Cold Standby mit abgezogenem Injektor. Adressen: das Inventory-Netz `home-uplink-backup` (`203.0.113.0/29`), geteilt mit `openwrt/cubbi/uci.nix`; der RUTX50 hat die erste Adresse (`.1`, das Gateway), gruffi die zweite (`.2`). Metrik 20; `wan` behält netifds Standardmetrik 0. `wanb` ist in der Zone `wan`: Masquerading, MSS-Clamping, jede Weiterleitung nach wan. Der RUTX50 maskiert zu seinem Modem noch einmal (doppeltes NAT).
 - **Tracking:** Ping an `1.1.1.1`, `9.9.9.9` und `8.8.8.8` über jeden Uplink; ein Uplink gilt als oben, solange zwei davon antworten. Alle 10 s eine Prüfung, alle 5 s, während der Zustand wechselt; offline nach 5 Fehlschlägen in Folge (etwa 25 s), wieder online nach 5 Erfolgen, kurze Aussetzer bewegen also nichts. mwan3 leert conntrack nur, wenn ein Uplink wirklich down geht (`ifdown`), nicht beim Tracking-Urteil (`disconnected`): Ein Fehlalarm darf die Verbindungen der Clients nicht zurücksetzen, solange die Leitung geht. Nach einem Failover laufen Verbindungen, die über den toten Uplink offen waren, in den Timeout und beginnen über den anderen neu.
 - **Policy:** `failover`, `wan` zuerst, `wanb` danach, für alles IPv4 (`default_v4`), gruffis eigenen Verkehr eingeschlossen (DNS zu ffmuc, NTP, acme.sh). `last_resort default`: Ist laut Tracking kein Uplink online, routet die Haupttabelle wie ohne mwan3. Ziele, die nicht mehr auf Ping antworten, können gruffi also nicht abschneiden, solange die Leitung geht.
 - **IPv6: best effort, praktisch also keins.** Die globalen Adressen der Clients stammen aus dem Telekom-Präfix (DHCPv6-PD auf `wan6`) und funktionieren über LTE nicht; NPTv6 oder NAT66 gibt es nicht. mwan3 behandelt nur IPv4, `wan6` behält seine eigene Default-Route. Während eines Failovers ist IPv6 ins Internet weg, die Clients weichen auf IPv4 aus (Happy Eyeballs). Die ULAs bleiben in den Heimnetzen geroutet.
@@ -8319,7 +8723,7 @@ nixlab#1445, Entscheidung 3a in nixlab#1412: Ist die Telekom-Leitung (PPPoE `wan
 Am Gerät wird nichts dauerhaft von Hand geändert – Änderungen gehen in `uci.nix` (oder ins Inventory), dann:
 
 1. `nix develop -c openwrt/gruffi/build.sh` – Build auf ursalia (braucht 1Password für sops).
-2. `nix develop -c openwrt/gruffi/dryrun.sh` – führt das `90-gruffi` des letzten Builds in einer OpenWrt-x86-VM auf ursalia aus (QEMU/KVM ohne Netzwerkkarte und ohne Watchdog-Gerät, die Clients als Namespaces in der VM an veth-Ports in gruffis Namen) und prüft pro Netz: DHCPv4-Lease (Pool, Router, DNS), die erste Reservierung, das RA (ULA-Präfix, DNS) mit `rdisc6`, IPv6 pro Host (M-Flag, hostids, AAAA aus der ULA und aus einem nach dem Start von dnsmasq hinzugefügten Ersatz für das delegierte Präfix, CNAMEs, fw4-Regeln nach Interface-ID), dazu `fw4 check`, die Zahl der DHCP-Bereiche, den Modem-Zugriff pro Zone, dass nur ursalia den Port des Node Exporters erreicht, und DNS (Einstellungen von `agh` und `main`, kein DHCP in `agh`, die Sets der DNS-Gruppen, die Weiterleitung nach MAC, pro Netz die Weiterleitungen an `agh` samt Ausnahme für ursalia und eine Antwort über den Rückfall auf `main`). Mit `--checkout --failover` (das Failover ist standardmäßig aus, ein Lauf ohne `--failover` überspringt es; es braucht einen eigenen Lauf, einmal) kommt zuletzt der Failover (nixlab#1445): Alle Prüfungen davor laufen mit laufendem mwan3 und ausgestecktem Backup-Port. Dann wird wan ein statischer Ersatz auf `lan2.7` und der RUTX50 ein Namespace am Port des Backups, beide beantworten die Tracking-Ziele. Geprüft werden die Einstellungen von mwan3, `wan` aktiv mit `wanb` als Reserve, der Failover, wenn die Leitung hinter einem Link ohne Ausfall nicht mehr antwortet, der Failback, die Haupttabelle als letzter Ausweg bei ausgestecktem Backup, `mwan3-stats`, NetBirds Regel 108 (gesetzt, solange `wan` offline ist, beim Failback weg, eine übrig gebliebene bei `ifup` entfernt) und dass NetBirds Markierung, IP-Regeln und Tabelle 7120, das Mesh und das Netz des Modems bleiben, wie sie sind. Die VM bekommt dafür 900 s. Mit `--no-dhcpv4` muss er fehlschlagen. Bis nixlab#181 lief der Probelauf in privilegierten Containern, die ursalia über den Hardware-Watchdog zurücksetzen konnten. Die Probeläufe der APs (`openwrt/ap/dryrun.sh`) und der GS1900-Switches (`openwrt/gs1900-8hp/dryrun.sh`) laufen jetzt ebenfalls in so einer VM, über das gemeinsame `openwrt/dryrun-vm.sh`; der der WLAN-Bridges läuft in zwei VMs (`openwrt/bridge/dryrun.sh`).
+2. `nix develop -c openwrt/gruffi/dryrun.sh` – führt das `90-gruffi` des letzten Builds in einer OpenWrt-x86-VM auf ursalia aus (QEMU/KVM ohne Netzwerkkarte und ohne Watchdog-Gerät, die Clients als Namespaces in der VM an veth-Ports in gruffis Namen) und prüft pro Netz: DHCPv4-Lease (Pool, Router, DNS), die erste Reservierung, das RA (ULA-Präfix, DNS) mit `rdisc6`, IPv6 pro Host (M-Flag, hostids, AAAA aus der ULA und aus einem nach dem Start von dnsmasq hinzugefügten Ersatz für das delegierte Präfix, CNAMEs, fw4-Regeln nach Interface-ID), dazu `fw4 check`, die Zahl der DHCP-Bereiche, den Modem-Zugriff pro Zone, dass nur ursalia den Port des Node Exporters erreicht, was das Mesh hinter gruffi erreicht (NetBirds Accept-Regel von Hand gesetzt), und DNS (Einstellungen von `agh` und `main`, kein DHCP in `agh`, die Sets der DNS-Gruppen, die Weiterleitung nach MAC, pro Netz die Weiterleitungen an `agh` samt Ausnahme für ursalia und eine Antwort über den Rückfall auf `main`). Mit `--checkout --failover` (das Failover ist standardmäßig aus, ein Lauf ohne `--failover` überspringt es; es braucht einen eigenen Lauf, einmal) kommt zuletzt der Failover (nixlab#1445): Alle Prüfungen davor laufen mit laufendem mwan3 und ausgestecktem Backup-Port. Dann wird wan ein statischer Ersatz auf `lan2.7` und der RUTX50 ein Namespace am Port des Backups, beide beantworten die Tracking-Ziele. Geprüft werden die Einstellungen von mwan3, `wan` aktiv mit `wanb` als Reserve, der Failover, wenn die Leitung hinter einem Link ohne Ausfall nicht mehr antwortet, der Failback, die Haupttabelle als letzter Ausweg bei ausgestecktem Backup, `mwan3-stats`, NetBirds Regel 108 (gesetzt, solange `wan` offline ist, beim Failback weg, eine übrig gebliebene bei `ifup` entfernt) und dass NetBirds Markierung, IP-Regeln und Tabelle 7120, das Mesh und das Netz des Modems bleiben, wie sie sind. Die VM bekommt dafür 900 s. Mit `--no-dhcpv4` muss er fehlschlagen. Bis nixlab#181 lief der Probelauf in privilegierten Containern, die ursalia über den Hardware-Watchdog zurücksetzen konnten. Die Probeläufe der APs (`openwrt/ap/dryrun.sh`) und der GS1900-Switches (`openwrt/gs1900-8hp/dryrun.sh`) laufen jetzt ebenfalls in so einer VM, über das gemeinsame `openwrt/dryrun-vm.sh`; der der WLAN-Bridges läuft in zwei VMs (`openwrt/bridge/dryrun.sh`).
 3. Image nach gusto und gruffi, SHA-256 vergleichen, `sysupgrade -T`, dann `sysupgrade -n`.
 4. gruffi wieder im Mesh anmelden: `sysupgrade -n` löscht die Anmeldung, der alte Peer bleibt aber stehen, also zuerst im NetBird-Dashboard löschen. `just netbird-key-gruffi` legt einen neuen Setup-Key in die Zwischenablage, der Befehl zum Anmelden steht in `terraform/netbird/gruffi.tf`. Ohne `--management-url` geht `netbird up` an die NetBird-Cloud.
 5. Zertifikat und uapi wieder einrichten ([uapi und Zertifikat](#uapi-und-zertifikat)): acme.sh kommt mit dem Image und holt sich selbst ein neues Zertifikat, mit den Kontoschlüsseln aus dem Image also über dieselben ACME-Konten (`just gruffi-acme-account-check`); uapi und sein Token nicht – `just gruffi-uapi-install`, `just gruffi-uapi-token`, dann `just gruffi-dns-plan` (leer).
@@ -8401,9 +8805,92 @@ BLE braucht einen längeren Supervision Timeout als der Kernel vorgibt: Mit den 
 
 Weiter mit: [Konventionen](#konventionen-1).
 
-## rutx50 – der Fallback-Router
+## netdebug – die Netzwerk-Testbox
 
-rutx50 ist Homelabs Fallback-Gerät (entschieden am 2026-12-11, admin/nixlab#1412): ein Teltonika RUTX50 mit 5G-Modem, mit OpenWrt statt RutOS. Ein Image, zwei Modi, zur Laufzeit umgeschaltet: Im **Uplink**-Modus ist er gruffis Ersatzleitung, im **Router**-Modus vertritt er gruffi mit den Heimnetzen und WLANs. Das Rezept liegt in `openwrt/rutx50/` (admin/nixlab#1444). Stand: Rezept geschrieben, noch nicht gebaut oder geflasht; Hardware-Revision, U-Boot- und RutOS-Version des Geräts sind noch zu lesen (#1412).
+Diese Seite beschreibt die Netzwerk-Testbox: einen NanoPi R5S, der NixOS ohne Bildschirm zum Fehlersuchen und Testen in Netzen betreibt (admin/nixlab#1861). Sie zeigt den Aufbau, die Portnamen, den Notzugang, was bei Verlust der Box zu tun ist und wie du aus der Ferne mitschneidest. Das Verhalten steht in `modules/netdebug/SPEC.md`; das Modul liegt in `modules/netdebug/`, die Programme in `pkgs/netdebug/`.
+
+### Aufbau
+
+Die Box hat zwei Seiten, getrennt durch einen Netzwerk-Namespace.
+
+- Die **Testseite** ist der Standard-Namespace. Dort liegen die beiden 2,5G-Ports `t1` und `t2`. Eine Shell, auch eine über SSH, landet hier.
+- Die **Verwaltungsseite** ist der Namespace `mgmt`. Dort liegen nur der 1G-Port `mgmt` und ein erklärter Verwaltungs-Uplink (Handy oder USB-Adapter). DHCP, IPv4-Link-Local, mDNS, Zeitabgleich, `nix-daemon` und, falls eingeschaltet, NetBird laufen hier.
+- SSH lauscht nur in `mgmt`. `sshd` selbst läuft auf der Testseite, daher sieht eine Login-Shell die Testports.
+- Zwischen den Seiten wird nichts geroutet. Ein Namespace schützt nicht gegen root.
+
+```mermaid
+flowchart LR
+  admin[Admin-Mac] -- SSH, mDNS --> mgmt
+  subgraph box[netdebug-Box]
+    subgraph ns[Namespace mgmt]
+      mgmt[mgmt 1G]
+    end
+    subgraph test[Testseite]
+      t1[t1 2,5G]
+      t2[t2 2,5G]
+      shell[Login-Shell]
+    end
+  end
+  t1 --- dut[getestetes Netz]
+  t2 --- dut
+```
+
+Die Testports starten **passiv**: Link oben, keine Adresse, kein einziges Frame gesendet. `netdebug-settings` ändert ihren Modus zur Laufzeit; `netdebug-fw` öffnet die Test-Firewall für begrenzte Zeit.
+
+### Portnamen und Gehäusebeschriftung
+
+Die Namen kommen aus systemd-`.link`-Dateien, die auf den Hardwarepfad passen. Sie hängen daher nicht von der Reihenfolge beim Erkennen ab.
+
+| Name | Geschwindigkeit | Beschriftung am Gehäuse | Seite |
+| --- | --- | --- | --- |
+| `mgmt` | 1G | wird an der Hardware bestätigt | Verwaltung |
+| `t1` | 2,5G | wird an der Hardware bestätigt | Test |
+| `t2` | 2,5G | wird an der Hardware bestätigt | Test |
+
+Die Board-Schicht setzt die Zuordnung. Die Beschriftungen trägt der Hardwaretest von #1861 nach.
+
+### Notzugang
+
+- **Statusbild:** Die erste Konsole (HDMI) zeigt Hostnamen, Image-Version, mDNS-Namen und jeden Port mit seinem Link-Zustand. Die Verwaltungsadressen stehen darauf, du liest also ab, wohin du dich verbindest. Es braucht keinen Login und zeigt kein Geheimnis.
+- **Direktes Kabel:** Der Port `mgmt` nimmt ohne DHCP-Server eine IPv4-Link-Local-Adresse (169.254.0.0/16). Ein Mac am direkten Kabel erreicht ihn als `<hostname>.local`.
+- **Serielle Konsole:** Der serielle Port behält ein getty. Wie dort ein Login geht, ist noch offen (siehe `SPEC.md`, „Open questions“): Der Login-Benutzer hat kein Passwort.
+
+### Nur-Lese-System
+
+Die Systempartition wird im Betrieb nie beschrieben. Root ist ein tmpfs, der Nix-Store ein nur lesbares squashfs-Image unter einem tmpfs-Overlay, und das Journal bleibt im RAM. Nur die Partition `persist` übersteht einen Neustart: SSH-Hostschlüssel, Machine-ID, gespeicherte Uhrzeit, gespeicherte Einstellungen und, falls eingeschaltet, der NetBird-Zustand. Ein Stromausfall zu jedem Zeitpunkt hinterlässt ein startfähiges System.
+
+Ein Update heißt, das Image neu zu schreiben (SD-Karte oder Rettungsstart), bis #2045 A/B-Updates bringt.
+
+### Wenn die Box verloren geht
+
+Der Hostschlüssel und, falls eingeschaltet, der NetBird-Zustand liegen **unverschlüsselt** auf `persist`. Das Board hat kein TPM. Ist die Box verloren oder gestohlen:
+
+1. Entferne ihren NetBird-Peer in der NetBird-Verwaltung (nur wenn NetBird eingeschaltet war).
+2. Entferne ihren SSH-Hostschlüssel aus den Known Hosts der Admin-Rechner.
+3. Sonst nichts: Die autorisierten Schlüssel auf der Box sind nur öffentliche Schlüssel, und das Image enthält keinen Setup-Key.
+
+### Mitschnitt mit Wireshark aus der Ferne
+
+Wireshark läuft auf dem Mac, nicht auf der Box. Schneide über SSH mit `dumpcap` mit; der Login-Benutzer darf es ohne root:
+
+```sh
+ssh netdebug@<hostname>.local dumpcap -i t1 -w - -q | wireshark -k -i -
+```
+
+Ein Filter gegen SSH ist nicht nötig: SSH läuft über `mgmt`, nicht über den Testport.
+
+### Virtuelle Box
+
+`just netdebug-vm` gibt es noch nicht. Bis dahin liefert der interaktive Testtreiber denselben Aufbau mit zwei Boxen:
+
+```sh
+nix build .#legacyPackages.x86_64-linux.netdebug-tests.isolation.driverInteractive
+result/bin/nixos-test-driver
+```
+
+## cubbi – der Fallback-Router
+
+cubbi ist Homelabs Fallback-Gerät (entschieden am 2026-12-11, admin/nixlab#1412): ein Teltonika RUTX50 mit 5G-Modem, mit OpenWrt statt RutOS. Ein Image, zwei Rollen, zur Laufzeit umgeschaltet: In der **Uplink**-Rolle ist er gruffis Ersatzleitung, in der **Router**-Rolle vertritt er gruffi mit den Heimnetzen und WLANs. Das Rezept liegt in `openwrt/cubbi/` (admin/nixlab#1444). Stand: Rezept geschrieben, noch nicht gebaut oder geflasht; Hardware-Revision, U-Boot- und RutOS-Version des Geräts sind noch zu lesen (#1412). Bis zum 2026-12-16 hieß der Host `rutx50`; damals fiel die Wahl auf den Namen cubbi (#1444).
 
 ### Überblick
 
@@ -8412,48 +8899,48 @@ rutx50 ist Homelabs Fallback-Gerät (entschieden am 2026-12-11, admin/nixlab#141
 | Hardware | Teltonika RUTX50: Qualcomm IPQ4018 (4 × Cortex-A7), 256 MiB RAM, NOR- und NAND-Flash; Wi-Fi 5 (2,4 und 5 GHz, ath10k); 5G-Modem Quectel RG501Q-EU an USB; 5 Ethernet-Ports (WAN, LAN1–LAN4); 4-poliger I/O-Stecker (DIN1, DOUT1) |
 | System | OpenWrt, gebaut vom Kopf von [openwrt/openwrt#27165](https://github.com/openwrt/openwrt/pull/27165) („ipq40xx: add Teltonika RUTX series and fix booting with U-Boot v2.27“), so wie er ist: kein Cherry-Pick auf main, kein eigener DTS-Patch. `BUILDINFO` neben den Images hält den PR-Kopf und seine Basis auf main fest |
 | Bootloader | Teltonikas U-Boot, unverändert (siehe [U-Boot v2.27](#u-boot-v227)) |
-| Konfiguration | alles beim ersten Start aus `/etc/uci-defaults/90-rutx50`, erzeugt von `openwrt/rutx50/uci.nix` aus dem Inventar und den gemeinsamen Modulen (`openwrt/wlans.nix`, `openwrt/luci.nix`, `openwrt/sshd-admin-exempt.sh`, `os_release.lua` des Node Exporters) |
-| Gebaut | auf ursalia im Container `openwrt-rutx50` (`openwrt/rutx50/build.sh`, gruffis Build-Umgebung) |
-| Geprüft | `checks.x86_64-linux.openwrt-rutx50` (`tests/openwrt-rutx50.nix`): erster Start, dann Router, dann wieder Uplink, in einer VM |
+| Konfiguration | alles beim ersten Start aus `/etc/uci-defaults/90-cubbi`, erzeugt von `openwrt/cubbi/uci.nix` aus dem Inventar und den gemeinsamen Modulen (`openwrt/wlans.nix`, `openwrt/luci.nix`, `openwrt/sshd-admin-exempt.sh`, `os_release.lua` des Node Exporters) |
+| Gebaut | auf ursalia im Container `openwrt-cubbi` (`openwrt/cubbi/build.sh`, gruffis Build-Umgebung) |
+| Geprüft | `checks.x86_64-linux.openwrt-cubbi` (`tests/openwrt-cubbi.nix`): erster Start, dann Router, dann wieder Uplink, in einer VM |
 | Installiert | erste Installation mit dem Factory-Image (siehe [Flashen](#flashen)), danach `sysupgrade -n` mit dem Sysupgrade-Image |
-| Zugang | OpenSSH, nur gustos Schlüssel (`hosts/gusto/ssh/rutx50.homelab.example.pub`, noch anzulegen), aus der lan-Zone: der Port zu gruffi und im Router-Modus das private Netz. LuCI über HTTPS (selbstsigniert) von dort |
-| Secrets | die WLAN-Schlüssel (`wifi_psk_*`) aus `openwrt/gruffi/secrets.yaml`, geteilt mit gruffi und den APs; allein `root_password_hash` aus `openwrt/rutx50/secrets.yaml` (sops) – legt Claude Code mit dem YubiKey an (#1412); ohne sie bricht `gen-files.sh` ab |
+| Zugang | OpenSSH, nur gustos Schlüssel (`hosts/gusto/ssh/cubbi.homelab.example.pub`, noch anzulegen), aus der lan-Zone: der Port zu gruffi und in der Router-Rolle das private Netz. LuCI über HTTPS (selbstsigniert) von dort |
+| Secrets | die WLAN-Schlüssel (`wifi_psk_*`) aus `openwrt/gruffi/secrets.yaml`, geteilt mit gruffi und den APs; `root_password_hash` und `sim_pin` (die PIN der SIM) aus `openwrt/cubbi/secrets.yaml` (sops) – angelegt von Claude Code (#1412); ohne sie bricht `gen-files.sh` ab. Das Root-Passwort ist das 1Password-Login „cubbi root“, roots SSH-Schlüssel der 1Password-Schlüssel „cubbi.homelab.example“ |
 
 ### Dateien
 
 | Datei | Inhalt |
 | --- | --- |
-| `openwrt/rutx50/uci.nix` | Die Einstellungen beider Modi: Ports, Transfernetz, Modem, die Netze des Router-Modus mit gruffis Adressen und Pools, Zonen, die WLANs (bis zum Router-Modus aus), die Einstellungen von fallbackctl |
-| `openwrt/rutx50/fallbackctl` | Der Modus-Schalter, installiert als `/usr/sbin/fallbackctl` |
-| `openwrt/rutx50/gen-files.sh` | `files/` des Images: SSH-Schlüssel und sshd-Drop-in, das Erststart-Skript mit den Secrets aus sops, fallbackctl, der Collector |
-| `openwrt/rutx50/config.seed` | Target, Paketauswahl (OpenSSH statt Dropbear, LuCI, QMI, Node Exporter) |
-| `openwrt/rutx50/build.sh`, `inner.sh` | Startet den Build auf ursalia (losgelöst, inkrementell, Stand in `/var/lib/openwrt-build/rutx50`); `build.sh log`, `build.sh fetch` |
-| `openwrt/rutx50/upstream-test-report.md` | Entwurf des Testberichts für openwrt/openwrt#27165, nach dem Flashen auszufüllen; gepostet nur von Claude Code nach dem OK des Nutzers |
+| `openwrt/cubbi/uci.nix` | Die Einstellungen beider Rollen: Ports, Transfernetz, Modem, die Netze der Router-Rolle mit gruffis Adressen und Pools, Zonen, die WLANs (bis zur Router-Rolle aus), die Einstellungen von `travelctl role` |
+| `openwrt/travelctl/files/travelctl` | Der Rollen-Schalter (`travelctl role`), installiert als `/usr/sbin/travelctl`: nur das Skript, ohne Daemon, Hotplug-Hook und DNS-Pakete von travelctl |
+| `openwrt/cubbi/gen-files.sh` | `files/` des Images: SSH-Schlüssel und sshd-Drop-in, das Erststart-Skript mit den Secrets aus sops, travelctl, der Collector |
+| `openwrt/cubbi/config.seed` | Target, Paketauswahl (OpenSSH statt Dropbear, LuCI, QMI, Node Exporter) |
+| `openwrt/cubbi/build.sh`, `inner.sh` | Startet den Build auf ursalia (losgelöst, inkrementell, Stand in `/var/lib/openwrt-build/cubbi`); `build.sh log`, `build.sh fetch` |
+| `openwrt/cubbi/mobile-leds`, `mobile-leds.init` | LEDs für Netzart, Signal und SIM aus uqmi (OpenWrt hat keinen Auslöser dafür), beim ersten Start eingeschaltet; der Testbericht für openwrt/openwrt#27165 ist seit 2026-12-21 gepostet |
 
-### Modi
+### Rollen
 
-Beide Modi behalten das Modem als WAN (`wwan`, QMI auf `/dev/cdc-wdm0`, IPv4 und IPv6, Standard-APN der SIM). Der WAN-Port behält das `wan`/`wan6` des Boards (DHCP) mit höherer Metrik, für einen Kabel-Uplink hinter dem Modem.
+Beide Rollen behalten das Modem als WAN (`wwan`, QMI auf `/dev/cdc-wdm0`, IPv4 und IPv6, Standard-APN der SIM; welche SIM, ist noch offen). Der WAN-Port behält das `wan`/`wan6` des Boards (DHCP) mit höherer Metrik, für einen Kabel-Uplink hinter dem Modem.
 
 | | Uplink (Standard nach dem Flashen) | Router |
 | --- | --- | --- |
-| LAN1 | `uplink`: Transfernetz zu gruffi, `203.0.113.1/29` (Vorschlag, gruffi `.2`), kein DHCP; NAT zum Modem | in der Bridge `br-private` |
+| LAN1 | `uplink`: Transfernetz zu gruffi, das Inventar-Netz `home-uplink-backup` (`203.0.113.1/29`, gruffi `.2`), kein DHCP; NAT zum Modem | in der Bridge `br-private` |
 | LAN2–LAN4 | ungenutzt | in `br-private` |
 | Netze | – | `private`, `iot`, `guest` (die Zonen aus `openwrt/wlans.nix`) mit gruffis Adressen (`198.51.100.101`, `.194.1`, `.195.1`) und DHCP-Pools aus dem Inventar; nur IPv4 |
 | WLAN | aus | die Heim-WLANs aus `openwrt/wlans.nix` auf 2,4 GHz (Kanal 6) und 5 GHz (Kanal 36) |
 | Firewall | lan-Zone: `uplink` (und `private`, unten) | lan-Zone `private`; `iot` und `guest` nur DHCP und DNS zum Router und hinaus ins WAN |
 | Node Exporter | auf `uplink` | auf `private` |
 
-Der Router-Modus übernimmt gruffis Gateway-Adressen, damit die Clients ihre Konfiguration behalten. Er ist für den Fall gedacht, dass gruffi ausgefallen ist: Mit gruffi im selben Netz gäbe es zwei Gateways mit einer Adresse.
+Die Router-Rolle übernimmt gruffis Gateway-Adressen, damit die Clients ihre Konfiguration behalten. Sie ist für den Fall gedacht, dass gruffi ausgefallen ist: Mit gruffi im selben Netz gäbe es zwei Gateways mit einer Adresse. Die Antworten des Nutzers vom 2026-12-16 (#1444) erweitern das: alle Netze von gruffi mit einem Trunk-Port und gruffis DHCP-Reservierungen, und VRRP zwischen gruffi und cubbi, damit die Gateway-Adressen von selbst wandern. Beides ist noch nicht gebaut; siehe [Offen](#offen-1).
 
 ### Umschalten
 
 ```
-fallbackctl status
-fallbackctl router
-fallbackctl uplink
+travelctl role status
+travelctl role router
+travelctl role uplink
 ```
 
-Ein Wechsel ändert nur uci (`disabled` der Interfaces, die Ports von `br-private`, `disabled` der WLANs, das Interface des Node Exporters) und lädt netifd, WLAN, dnsmasq, fw4 und den Exporter neu: kein Flashen, kein Neustart. Der Modus steht in `fallbackctl.main.mode` und übersteht einen Neustart. `travelctl` (chummi) passt hier nicht: Es schaltet DNS und das Privatsphäre-Profil eines Reiserouters, nicht, welche Netze es gibt; fallbackctl ist das kleinere Werkzeug. Das Board hat keinen Modus-Schalter; DIN1 könnte später einer werden (#1412: erst messen).
+Ein Wechsel ändert nur uci (`disabled` der Interfaces, die Ports von `br-private`, `disabled` der WLANs, das Interface des Node Exporters) und lädt netifd, WLAN, dnsmasq, fw4 und den Exporter neu: kein Flashen, kein Neustart. Die Rolle steht in `travelctl.role.mode` und übersteht einen Neustart. Der Schalter gehört seit dem 2026-12-16 zu `travelctl` (`openwrt/travelctl`, das Werkzeug des Reiserouters chummi; Antwort 1b in #1444); bis dahin war er ein eigenes `fallbackctl`. Das Board hat keinen Modus-Schalter; DIN1 könnte später einer werden (#1412: erst messen).
 
 ### Flashen
 
@@ -8461,7 +8948,7 @@ Noch nicht geschehen. Die Schritte, am Gerät zu bestätigen (#1412):
 
 1. In RutOS `mnf_info` (hwver, Seriennummer, MACs) und die U-Boot-Version lesen; die Konfiguration sichern.
 2. Das Factory-Image `*-teltonika_rutx50-squashfs-factory.ubi` installieren. Am Head von openwrt/openwrt#27165 ist es ein rohes UBI-Image (`IMAGE/factory.ubi := append-ubi`) ohne Teltonikas Firmware-Metadaten, die RutOS-Weboberfläche nimmt es also vermutlich nicht an: mit `ubiformat` von einer Shell auf dem Gerät oder über die Recovery von U-Boot schreiben. Welcher Weg geht, ist am Gerät zu bestätigen.
-3. Erster Start: Uplink-Modus; SSH von gruffis Seite auf `203.0.113.1`.
+3. Erster Start: Uplink-Rolle; SSH von gruffis Seite auf `203.0.113.1`.
 4. Spätere Images: `sysupgrade -n` mit dem Sysupgrade-Image. Ohne `-n` liefe das Erststart-Skript über die behaltene Konfiguration.
 
 #### Hardware-Revisionen
@@ -8476,11 +8963,26 @@ Teltonikas U-Boot v2.27 startet ein FIT-Image nur über eine `conf_mdtb@N`-Konfi
 
 Teltonikas U-Boot behält seine Web-Recovery: den Reset-Knopf beim Einschalten halten, bis die LEDs die Recovery anzeigen, an einem LAN-Port eine feste Adresse aus `192.168.1.0/24` setzen und unter `http://192.168.1.1` ein RutOS-Image (aus Teltonikas Wiki) hochladen. Die genaue Knopffolge ist am Gerät zu bestätigen.
 
+### VRRP mit gruffi (Schalter, standardmäßig aus)
+
+Gebaut hinter `vrrp` in `openwrt/cubbi/uci.nix` (`VRRP=1 openwrt/cubbi/build.sh`, `CUBBI_VRRP=true` für `gen-files.sh`); das Standard-Image bleibt unverändert. Entscheidungen 3, 4, 8a, 9a, 10a in #1444. Mit dem Schalter an:
+
+- **Trunk:** `lan1` trägt die fünf Heim-VLANs (191–195) und das Transfernetz (VLAN 148) getaggt, nichts ungetaggt. Das Uplink-Interface wird `lan1.148`. `lan2`–`lan4` sind in der Router-Rolle die ungetaggten Ports von `br-private`.
+- **Adressen:** cubbi ist in jedem Heimnetz (`server`, `mgmt`, `private`, `iot`, `guest`) dauerhaft mit der letzten Host-Adresse des Netzes (`.254` in einem /24; aus dem Inventar abgeleitet, nie gruffis Adresse und nie im DHCP-Pool), in beiden Rollen. gruffis `.253` und die virtuelle Gateway-Adresse `.1` gehören zu gruffis Seite.
+- **keepalived:** pro Netz eine `BACKUP`-Instanz auf `br-<zone>`, Priorität 100 (gruffi muss höher sein), VRID = VLAN-ID des Netzes, gruffis Gateway-Adresse aus dem Inventar als virtuelle Adresse, gesetzt über eine `ipaddress`-Sektion pro Netz. Jede Instanz hat einen `name`, sonst überspringt sie das Init-Skript von OpenWrt. Nur IPv4.
+- **DHCP:** `/etc/init.d/cubbi-vrrp-guard` legt vor dem Start von dnsmasq eine nft-Tabelle an, die DHCP-Anfragen auf jeder Heimnetz-Bridge verwirft; der Hotplug-Handler `/etc/hotplug.d/keepalived/10-cubbi-vrrp` (vom keepalived-Init-Skript von OpenWrt bei jedem Zustandswechsel aufgerufen) nimmt eine Bridge nur bei `NOTIFY_MASTER` heraus (Tabelle im Speicher, keine Flash-Schreibzugriffe). cubbi antwortet also nie auf DHCP, solange es nicht Master ist, auch wenn keepalived nicht startet. Clients bekommen die virtuelle Adresse als Gateway und DNS (DHCP-Optionen 3 und 6). DNS ist das einfache dnsmasq.
+- **Firewall:** Jedes abgeschottete Heimnetz lässt VRRP (IP-Protokoll 112) am Input zu, damit cubbi gruffi hört; `private` über die lan-Zone. `server` und `mgmt` sind Zonen wie auf gruffi (Input abgelehnt außer DHCP, DNS und VRRP, Weiterleitung ins WAN); nur `mgmt` erreicht SSH und LuCI des Routers (22, 80, 443), wie in `docs/plan-heimnetze.md`. Die Dienste von `private` nach `server` und gruffis Regeln je Gerät sind noch nicht auf cubbi (siehe die Frage im PR).
+- **Transfer-VLAN:** kommt aus dem Inventar-Netz `home-uplink-backup` (`vlan: 148`), nicht fest aus dem Rezept.
+- **`travelctl role router`** bleibt als manuelle Übersteuerung; die Heimnetze schaltet es mit VRRP nicht.
+
+Nicht abgedeckt: gruffis keepalived und der Trunk auf `lan8` (#1445), die Firewall-Regeln für `server` und `mgmt` auf cubbi (vorerst nur WAN sowie DHCP und DNS), DHCP-Reservierungen, die ID des Transfer-VLANs im Inventar, Tests in der VM (nur eine Auswertungsprüfung, `tests/openwrt-cubbi.nix`).
+
 ### Offen
 
 - hwver, U-Boot- und RutOS-Version des Geräts (#1412).
-- gruffis Failover (mwan3, das Schwester-Issue) und damit die Transferadressen im Inventar.
-- IPv6 zum LAN im Router-Modus; DHCP-Reservierungen; Server- und mgmt-Netz; getaggte VLANs auf einem Trunk-Port.
+- Welche SIM und welchen APN das Modem nutzt (#1444).
+- gruffis Seite von VRRP: keepalived, der Trunk auf `lan8`, echte Adressen neben den virtuellen (#1445).
+- IPv6 zum LAN in der Router-Rolle.
 - Der Scrape-Job auf ursalia, der SSH-Host-Key im Inventar.
 
 ## Konventionen
@@ -8554,7 +9056,7 @@ Jeder Kasten zeigt den Step, wer handelt (Agent) und was dort geschieht; seine F
 <a data-target="deploy" tabindex="0" role="link" class="nx-teal"><rect x="20" y="470" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="160" y="494" text-anchor="middle">Step Deploy pending</text><text class="nx-s" x="160" y="512" text-anchor="middle">Claude oder User · Deploy</text></a>
 <a data-target="deploy" tabindex="0" role="link" class="nx-teal"><rect x="20" y="560" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="160" y="584" text-anchor="middle">Step Check pending</text><text class="nx-s" x="160" y="602" text-anchor="middle">Claude oder User · Live-Prüfung</text></a>
 <a data-target="deploy" tabindex="0" role="link" class="nx-gray"><rect x="20" y="650" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="160" y="674" text-anchor="middle">Status Done</text><text class="nx-s" x="160" y="692" text-anchor="middle">Issue zu, mit Kommentar</text></a>
-<a data-target="questions" tabindex="0" role="link" class="nx-coral"><rect x="380" y="110" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="520" y="134" text-anchor="middle">Nutzer antwortet</text><text class="nx-s" x="520" y="152" text-anchor="middle">zurück an Kiro: Ready oder In progress</text></a>
+<a data-target="questions" tabindex="0" role="link" class="nx-coral"><rect x="380" y="110" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="520" y="134" text-anchor="middle">Nutzer antwortet</text><text class="nx-s" x="520" y="152" text-anchor="middle">zurück an Kiro: Ready oder PR open</text></a>
 <a data-target="questions" tabindex="0" role="link" class="nx-teal"><rect x="380" y="200" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="520" y="224" text-anchor="middle">Step Question</text><text class="nx-s" x="520" y="242" text-anchor="middle">Agent Claude · nummeriert im Issue</text></a>
 <a data-target="review" tabindex="0" role="link" class="nx-purple"><rect x="380" y="290" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="520" y="314" text-anchor="middle">Nacharbeit</text><text class="nx-s" x="520" y="332" text-anchor="middle">Agent Kiro · PR open, gleicher Branch</text></a>
 <a data-target="fields" tabindex="0" role="link" class="nx-gray"><rect x="380" y="470" width="280" height="56" rx="8" stroke-width="1"/><text class="nx-t" x="520" y="494" text-anchor="middle">Status Waiting</text><text class="nx-s" x="520" y="512" text-anchor="middle">nur für Upstream oder einen Termin</text></a>
@@ -8586,7 +9088,7 @@ Claude Code schlägt jede Übergabe erst dem Nutzer vor und legt das Issue (Vorl
 `kiro-dispatch` läuft auf dem Arbeits-Mac alle 15 Minuten und startet Kiro von selbst, ohne Chat und in einer Sandbox:
 
 - Es nimmt Einträge mit `Agent = Kiro` und `Step = Ready`, oder `Step = PR open` für die Nacharbeit an Kiros eigenem PR. Reihenfolge: erst Priority, dann Nacharbeit vor neuer Arbeit, dann die Warteschlange in [#1405](https://github.com/admin/nixlab/issues/1405), dann die Issue-Nummer.
-- WIP-Grenze: höchstens 10 Einträge `Agent = Kiro` in `In progress` + `PR open`; ein Eintrag mit `High` darf einen elften Platz nehmen. Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet auch an der Grenze, weil sie keinen Eintrag hinzufügt.
+- Drei Grenzen (seit [#2150](https://github.com/admin/nixlab/issues/2150)). Build-Lane: höchstens 12 offene PR-Plätze von Kiro (einer je Issue, `PR_SLOT_LIMIT`); ist sie voll, startet kein neuer Build-Lauf, und ein Eintrag mit `High` darf einen dreizehnten Platz nehmen. In progress: höchstens 2 Einträge `Agent = Kiro` in `In progress` (`IN_PROGRESS_LIMIT`), der laufende und einer, den ein Absturz zurückgelassen hat. Plan-Lane: solange die Build-Lane voll ist, startet der Dispatcher einen reinen Planlauf für den nächsten `Ready`-Eintrag ohne Plan. Er legt keinen Branch, keinen Commit und keinen PR an, schreibt einen Plan-Kommentar mit der Markierung `<!-- kiro-plan -->` und höchstens 4 nummerierten Fragen (`<!-- kiro-plan: more -->`, wenn weitere Punkte auf eine spätere Runde warten) und setzt `Agent = Claude, Step = Question`; ein Thema ohne Entscheidung bekommt einen kurzen Plan und bleibt `Kiro / Ready`. Solange 15 Issues mit einem Kiro-Plan in `Question` warten, startet kein Planlauf (`OPEN_QUESTION_LIMIT`). Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet an jeder Grenze, weil sie keinen Eintrag hinzufügt.
 - Beim Abholen setzt es `Step` und Status auf `In progress`. Ein Lauf bearbeitet ein Issue, in einem eigenen Worktree. Kiro erledigt sofort jeden Teil, den es kann; eine Frage hält nur den Teil auf, um den es geht.
 - Der Worker kann das Projekt nicht schreiben: Er nennt die gewünschten Felder in einer Ergebnisdatei, der Dispatcher setzt sie und liest sie zurück (nie `Agent = Kiro`, nie einen Status).
 
@@ -8611,7 +9113,7 @@ Kiro fragt den Nutzer nie direkt, in keinem Chat und nicht über `Agent = User`:
 1. Ein Plan für eine große Änderung, ein unklarer Punkt oder jede andere Frage kommt als Kommentar ins Issue, die Fragen nummeriert, jede mit den Optionen, die Kiro sieht.
 2. Der Eintrag geht auf `Agent = Claude, Step = Question`.
 3. Claude Code bringt die Fragen zum Nutzer (auf Deutsch, Optionen 1a/1b) und schreibt die Antworten zurück ins Issue.
-4. Es gibt zurück mit `Agent = Kiro` und `Step = Ready`, oder `In progress`, wenn die Arbeit schon begonnen hatte.
+4. Es gibt zurück mit `Agent = Kiro` und `Step = Ready`, oder `PR open` für Nacharbeit an seinem offenen PR. Nie `In progress`: Der Dispatcher nimmt einen solchen Eintrag nicht auf, und er blockiert einen von Kiros zwei Plätzen.
 
 ### Review und Nacharbeit
 
@@ -8644,7 +9146,7 @@ Der Arbeits-Mac, auf dem `kiro-dispatch` läuft, öffnet keinen Port. Stattdesse
 3. Er prüft jedes Verb erneut, führt es aus und lädt die Antwort hoch.
 4. `dispatch-ctl` liest die Antwort aus den lokalen Dateien auf gusto.
 
-Wie das Gate funktioniert das nur, solange beide Macs zu Hause sind. Schläft der Arbeits-Mac oder ist er unterwegs, bleibt eine Anfrage unbeantwortet und verfällt nach 10 Minuten.
+Sind beide Macs zu Hause, geht die Verbindung direkt übers LAN. Sonst läuft sie über den NetBird-Reverse-Proxy auf grammi, genau wie beim [Agent-Gate](#gusto--die-admin-workstation). Schläft der Arbeits-Mac oder hat er kein Internet, bleibt eine Anfrage unbeantwortet und verfällt nach 10 Minuten.
 
 ### Lesen und steuern
 
@@ -8652,7 +9154,7 @@ Auf gusto nutzt Claude Code `dispatch-ctl`. Es berührt nur lokale Dateien in `$
 
 - **Lese-Verben** (`dispatch-ctl ask …`): `log`, `grep`, `runs`, `run`, `status`, `health`, `worktrees`, `denials`, `usage` und `clamshell`. Sie liefern das Log des Dispatchers, die neuesten Läufe, den Zustand von launchd und Worker, den Zustand von Login und Token, die Worktrees der Repos, in denen Kiro arbeitet, die Sandbox-Verweigerungen eines Laufs Kiros Credits pro Issue und den Zustand von Clamshell. Angenommen werden nur feste Namen und Zahlen, nie ein Muster aus der Anfrage.
 - **Steuer-Verben** (`dispatch-ctl send …`): `pause` und `resume` (ein pausierter Dispatcher startet nichts, ein laufender Worker wird fertig), `run-now` (jetzt ein Zyklus), `stop-run` (den laufenden Worker beenden), `retry <issue>` (ein Issue an Kiro zurückgeben) und `clean <worktree>` (einen fertigen Worktree entfernen, den der Dispatcher angelegt hat, nur wenn er sauber und gepusht ist). `clean` lehnt alles andere mit Begründung ab. `clamshell-arm` und `clamshell-disarm` schalten [Clamshell](https://clamshell.dev/) scharf oder ab, das den Arbeits-Mac bei geschlossenem Deckel wach hält.
-- **Grenzen der Clamshell-Verben:** Sie wirken nur, solange der Arbeits-Mac wach und zu Hause ist; einen schlafenden Mac können sie nicht wecken. Nach `clamshell-disarm` bei geschlossenem Deckel kann der Mac einschlafen und lässt sich dann nicht mehr aus der Ferne scharf schalten.
+- **Grenzen der Clamshell-Verben:** Sie wirken nur, solange der Arbeits-Mac wach und online ist; einen schlafenden Mac können sie nicht wecken. Nach `clamshell-disarm` bei geschlossenem Deckel kann der Mac einschlafen und lässt sich dann nicht mehr aus der Ferne scharf schalten.
 - **Weitere Befehle:** `dispatch-ctl last` zeigt die Antwort auf die neueste Anfrage oder warum es keine gibt; `dispatch-ctl verbs` listet die Verben.
 
 Exit-Code 0 heißt beantwortet, 1 abgelehnt oder auf dem Arbeits-Mac fehlgeschlagen, 2 noch keine Antwort, 64 falsche Benutzung. Gesteuert wird nur mit dem OK des Nutzers, wie bei den anderen Steuerwerkzeugen.

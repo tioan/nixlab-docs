@@ -17,6 +17,7 @@ The NetBird mesh, DNS, the reverse proxy and who may reach what.
     - [Add public DNS records](how-to/dns-records.md)
     - [Certificate for a Shelly power strip](how-to/shelly-strip-certificate.md)
     - [Certificate for the LuCI of an OpenWrt device](how-to/luci-certificate.md)
+    - [30-minute SSH certificates for the agent](how-to/lab-cert.md)
 
 -   **Understand**: why it is built this way
 

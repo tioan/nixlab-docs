@@ -54,10 +54,11 @@ Alle pro Name, unter `services.crowdsecWaf.hosts."<name>"`:
 | NetBird API, gRPC, Relay | nie hinter der WAF | authentifizierter Maschinenverkehr |
 | `s3.aldrin.homelab.example` (S3, `/nix-cache/`), `garage-ui`, `doku` | nicht hinter der WAF | signierte oder binäre Bodies bzw. nur im Mesh; Bucket-Whitelist aus #307 |
 | `cloud.homelab.example` (OpenCloud) | Block; `no-server-side-scripts` aus auf `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 aus für WebDAV-Methoden, PUT, PATCH und DELETE, CRS 942290 aus auf `/graph/`; POST/PUT/PATCH-Bodies auf `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` ungeprüft | die Sync-Clients nutzen ownClouds Pfade und WebDAV; Uploads mit `proxy_request_buffering off` |
-| `mail.homelab.example` (Stalwart: OAuth-Login, JMAP) und `webmail.homelab.example` (Bulwark) | Detect ab dem ersten Deploy (mit #911), danach Block; webmail: CRS 911100 aus für PUT und DELETE unter `/api/auth/` (Bulwarks Session- und Token-Routen) und auf `/api/plugin-secrets` (Plugin-Zugangsdaten), POST-Bodies unter `/api/plugin-proxy` ungeprüft (Paperless-Uploads, #1169); mail: `no-server-side-scripts` und `foreign-stack-probing` aus auf `/jmap/download/`; POST-Bodies unter `/jmap` ungeprüft | Downloads tragen den Dateinamen des Anhangs im Pfad; Uploads bis 50 MB und Entwürfe mit HTML, das die Out-of-Band-CRS als XSS liest (#853, #695) |
+| `mail.homelab.example` (Stalwart: OAuth-Login, JMAP) und `webmail.homelab.example` (Bulwark) | Detect ab dem ersten Deploy (mit #911), danach Block; webmail: CRS 911100 aus für PUT und DELETE unter `/api/auth/` (Bulwarks Session- und Token-Routen) und auf `/api/plugin-secrets` (Plugin-Zugangsdaten), POST-Bodies unter `/api/plugin-proxy` ungeprüft (Paperless-Uploads, #1169); mail: `no-server-side-scripts` und `foreign-stack-probing` aus auf `/jmap/download/`; POST-Bodies unter `/jmap` ungeprüft | Downloads tragen den Dateinamen des Anhangs im Pfad; Uploads bis 50 MB und Entwürfe mit HTML, das die Out-of-Band-CRS als XSS liest (#853, #695); Fehlalarme des CRS (out-of-band) abgeschaltet (#968): webmail 930120 unter `/api/auth/` (Refresh-Token im Cookie); mail 932115 bei `POST /api/auth`, 930120 bei `POST /auth/token`, 941370 unter `/jmap/download/`, 911100 für die DAV-Methoden unter `/dav/` |
 | `karakeep.homelab.example` (Proxy-Listener von Karakeep) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/v1/` | die REST-API (floccus, Apps) nutzt sie; sechs in einem Sync sperrten die Heimleitung (#544) |
-| `inv.homelab.example` (Proxy-Listener von OpenInvento) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/` | die App ändert und löscht über ihre REST-API |
+| `openinvento.homelab.example` (Proxy-Listener von OpenInvento) | Block; CRS 911100 aus für PUT, PATCH und DELETE unter `/api/` | die App ändert und löscht über ihre REST-API |
 | `readeck.homelab.example` (Proxy-Listener von Readeck) | Block, CRS in Band (siehe Hosts); CRS 911100 aus für PATCH und DELETE | Labels, Markierungen und Löschen nutzen sie; die Methoden-Allowlist gilt weiter (#571) |
+| `miniflux.homelab.example` (Proxy-Listener von Miniflux) | Block; CRS 911100 aus für PUT und DELETE unter `/v1/` | die REST-API ändert und löscht damit Feeds, Einträge und Kategorien (#1556) |
 | `short.homelab.example`, `fotos.homelab.example`, `grafana.homelab.example` (nur die Pfade öffentlicher Dashboards) | Block | öffentlich, ohne Login, in den Detect-Daten nur Scanner |
 | ACME, MQTT 8883, Home-Assistant-App | nichts zu tun | DNS-01 / tls-alpn, reines TCP, und HA läuft über den NetBird-Proxy, nicht über diese Front Doors |
 
@@ -114,9 +115,10 @@ Alarme (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (5 Minuten keine 
 | --- | --- | --- |
 | zummi | `auth.homelab.example` | Block (seit 2026-11-08) |
 | aldrin | `short.homelab.example`, `fotos.homelab.example` | Block (#4) |
-| ursalia | `inv.homelab.example` (Proxy-Listener von OpenInvento, vor den öffentlichen Fundseiten-Pfaden) | Block (#503); Ausnahme unter `/api/` siehe oben |
+| ursalia | `openinvento.homelab.example` (Proxy-Listener von OpenInvento, vor den öffentlichen Fundseiten-Pfaden) | Block (#503); Ausnahme unter `/api/` siehe oben |
 | ursalia | `karakeep.homelab.example` (Proxy-Listener) | Block (Standard des Hosts); Ausnahme unter `/api/v1/` siehe oben |
 | ursalia | `readeck.homelab.example` (Proxy-Listener) | Block, mit Methoden-Allowlist (GET, HEAD, POST, PATCH, DELETE, OPTIONS); CRS in Band im Modus `detect` seit dem Deploy von #571 (Treffer alarmiert, nicht abgewiesen; `block` folgt nach ein, zwei Tagen ohne Fehlalarme; Option `crsInBand`, reine CRS-Treffer füttern keinen Ban) |
+| ursalia | `miniflux.homelab.example` (Proxy-Listener) | Block, mit Methoden-Allowlist (GET, HEAD, POST, PUT, DELETE, OPTIONS); Ausnahme unter `/v1/` siehe oben |
 | aldrin | `cloud.homelab.example` | Block (seit 2026-11-30, #4) |
 | grammi | `grafana.homelab.example` (nur die Pfade öffentlicher Dashboards) | Block (#4) |
 | grammi | `mesh.homelab.example` (Dashboard, `/oauth2/`) | Block (seit 2026-12-03) |

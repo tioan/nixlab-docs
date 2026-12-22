@@ -5,7 +5,7 @@ Dienste hinter SSO und reine Mesh-Dienste heißen nach dem Produkt (`mealie`, `g
 | Erreichbarkeit | Für | Beispiele |
 | --- | --- | --- |
 | Nur im Mesh | Admin-Oberflächen, Dienste für die eigenen Geräte | `garage-ui`, `ollama` |
-| Öffentlich hinter dem Reverse Proxy mit SSO | Web-Apps, die auch von unterwegs ohne NetBird-App erreichbar sein sollen | `mealie`, `grist`, `grafana`, `dokumente` |
+| Öffentlich hinter dem Reverse Proxy mit SSO | Web-Apps, die auch von unterwegs ohne NetBird-App erreichbar sein sollen | `mealie`, `grist`, `grafana`, `paperless` |
 | Direkt öffentlich | Dienste mit eigenem Login für Maschinen oder alle | `auth`, `s3.aldrin` |
 
 ## Nur im Mesh
@@ -25,7 +25,7 @@ Für Dienste auf grammi:
 3. `just dns-gen`, `just dns-push`: Der CNAME `<name>` → `netbird-proxy.homelab.example` entsteht aus derselben Datei (`hosts/grammi/netbird-proxy.nix`) – einige Minuten vor dem Apply pushen, sonst cacht der Resolver NXDOMAIN.
 4. Erst grammi deployen, dann `just netbird-apply`. Das ruft am Ende `just netbird-proxy-certs` auf: Es fragt jeden neuen Namen einmal von außen ab, damit der Proxy sein Zertifikat holt, und startet `netbird-proxy` danach einmal neu – sonst hängt das Dashboard bei „Issuing certificate…“ (NetBird-Diskussion #7118).
 
-Dienste auf anderen Hosts bekommen eine eigene Ressource in `terraform/netbird/reverse-proxy.tf` mit dem Host als Peer-Ziel (Beispiele: `dokumente` auf ursalia – SSO für die App, Freigabelinks unter `/share/` ohne Anmeldung –, `doku` auf aldrin). Ihr Name kommt in `terraform/netbird/proxy-names.json` (Ressourcenname → Name), die Ressource nimmt ihn von dort (`domain = local.proxy_names.services.<ressource>`) und kommt in den `check`-Block am Ende der Datei. Auch hier: erst `just dns-gen` und `just dns-push`, `just netbird-apply` erledigt die Zertifikate.
+Dienste auf anderen Hosts bekommen eine eigene Ressource in `terraform/netbird/reverse-proxy.tf` mit dem Host als Peer-Ziel (Beispiele: `paperless` auf ursalia – SSO für die App, Freigabelinks unter `/share/` ohne Anmeldung –, `doku` auf aldrin). Ihr Name kommt in `terraform/netbird/proxy-names.json` (Ressourcenname → Name), die Ressource nimmt ihn von dort (`domain = local.proxy_names.services.<ressource>`) und kommt in den `check`-Block am Ende der Datei. Auch hier: erst `just dns-gen` und `just dns-push`, `just netbird-apply` erledigt die Zertifikate.
 
 **Ein Name, mehrere Pfade** (öffentlich und SSO nebeneinander, oder ein Pfad gesperrt): den Dienst in `local.path_services` in `reverse-proxy.tf` eintragen – Pfad, `access_action` (`inherit` = SSO, `bypass` = ohne Anmeldung, `block` = 403), Optionen – und die Targets aus `local.path_targets` nehmen. Der Helper baut ein Target je Pfad, schaltet alle gemeinsam auf die Wartungsseite und prüft beim Plan die Regeln: bypass-/block-Pfade enden auf `/`, das Catch-all `/` ist `inherit`, ein Target mit Secret-Header bleibt `inherit`. Danach die Pfade in `just netbird-proxy-smoke` ergänzen (Prüfung von außen per `curl --resolve`) und es nach dem Apply laufen lassen, auch im Wartungsmodus.
 

@@ -97,6 +97,7 @@ in
       enable = true;
       trustedSigners = signers.trusted;
       lockOnlySigners = signers.lockOnly;
+      inherit (signers) lockOnlyInputs;
     };
 
     # `just try` holds (services.gitDeploy.hold, modules/git-deploy-lab.nix)

@@ -28,6 +28,7 @@ Wie Änderungen auf die Hosts kommen, wie das Lab sich selbst überwacht und was
     - [Deployment & Betrieb](explanation/deployment.md)
     - [Monitoring](explanation/monitoring.md)
     - [Ausfallverhalten](explanation/failure-modes.md)
+    - [Wiederherstellungsreihenfolge](explanation/recovery-order.md)
 
 -   **Nachschlagen**: Fakten zum Nachschlagen
 

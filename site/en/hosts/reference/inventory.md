@@ -8,7 +8,7 @@ What it holds today is drawn on the [lab map](../../network/reference/lab-map.md
 | --- | --- |
 | `inventory.json` | The data. JSON, so Nix (`builtins.fromJSON`) and OpenTofu (`jsondecode`) can both read it without help. |
 | [`lib/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/inventory.nix) of [nixos-homelab-inventory](https://github.com/tioan/nixos-homelab-inventory) | Format (`spec`), validation, derived view, JSON Schema generator (`mkInventory`, the flake input `homelab-inventory`). |
-| `lib/inventory-lab.nix` | The lab's part: mesh domain, the OpenWrt hosts, the fields `dnsGroup`, `web` and `mute`, the gruffi uplink rule and the web rules. With it, `flake.nix` exposes `lib.inventory`. |
+| `lib/inventory-lab.nix` | The lab's part: mesh domain, the OpenWrt hosts, the fields `dnsGroup` and `web`, the gruffi uplink rule and the web rules. With it, `flake.nix` exposes `lib.inventory`. |
 | `inventory.schema.json` | JSON Schema for the editor (completion, hover help, inline errors). Generated, never edited. |
 | [`tests/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/tests/inventory.nix) of the input, `tests/inventory-lab.nix` | Tests for the validator: a complete example inventory and one case per rule; the lab's fields and rules on the same base. |
 | [`lib/software.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/software.nix) of the input | What the services run, read from the host configurations (`lib.software`, `just services`). |
@@ -76,8 +76,6 @@ All fields with type, default and meaning: [Inventory schema → hosts](inventor
 
 **Web interface.** `web` records how an unmanaged device's own web interface stands against the web baseline the NixOS hosts follow (`modules/web-baseline.nix`): `redirect` – port 80 only redirects to https, probed from ursalia like the lab's own port 80 (`modules/public-probes-targets.nix`, unless `availability: intermittent`); `plain` – pages over plain HTTP, an accepted gap whose reason goes into `gap`; `none` – no web interface. Without a `web` entry a device counts as `none`. `gap` also holds what a redirecting device still lacks, such as headers or a trusted certificate.
 
-**Mute.** `mute` with `until` (a date) and `reason` (required, with the issue) mutes a host's alerts up to and including that day: grammi exports `nixlab_host_mute_until_timestamp{host,reason}` (00:00 UTC on the day after), and every metric alert rule drops that host's series while it lies in the future. The alerts resolve, so their issues close; after `until` they come back by themselves, without a deploy, and `HostMuteExpired` asks for the entry to be removed. Example: `"mute": { "until": "2026-12-21", "reason": "unreachable since 2026-12-06, physical check pending (#942)" }`. What is never muted is under [Monitoring](../../operate/explanation/monitoring.md#alerting).
-
 Whether a host is virtual follows from `kind` (`vm`, `container`) – not from `runsOn`. A rented VM is a `vm` without `runsOn`: the provider's hypervisor is not in the inventory.
 
 #### Operating system { #os-family }
@@ -101,7 +99,7 @@ Outside the flake the field stays out until it is known: the host is then listed
 
 ### networks
 
-A layer-2 network with its IPv4 prefix: the home LAN, a VLAN in the hackerspace.
+A layer-2 network with its IPv4 prefix: the home LAN, a VLAN in the hackspace.
 
 All fields with type, default and meaning: [Inventory schema → networks](inventory-schema.md#networks).
 
@@ -115,7 +113,7 @@ All fields with type, default and meaning: [Inventory schema → overlays](inven
 
 ### providers
 
-A company or club the lab depends on: an ISP, a hoster, a service bought from outside, the hackerspace.
+A company or club the lab depends on: an ISP, a hoster, a service bought from outside, the hackspace.
 
 All fields with type, default and meaning: [Inventory schema → providers](inventory-schema.md#providers).
 

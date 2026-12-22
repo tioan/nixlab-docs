@@ -59,4 +59,29 @@ First run for sunni (Stalwart, #853), snapshot from the first backup: build 13 s
 5. **Where pocket-id's database goes** (`data/` in its working directory) is in no backup; the copy keeps its file name only.
 6. **A user only the VM has took a mapped number** (sunni, 2026-12-05): the VM takes its address by DHCP, so its first boot created `dhcpcd`, which the host never had, on uid 994, node-exporter's number in the restored map. The run failed with "still numbered unlike sunni". Since then users and groups that exist only in the VM and sit on a number the map gives to another name are created again as well. A real reinstall restores `/var/lib/nixos` before the first activation and never has this.
 
+## The proof has a date { #proof }
+
+A passed `just restore-test <host>` writes `nixlab_restore_test_last_pass_timestamp_seconds{target="<host>"}` into ursalia's textfile directory (`hosts/ursalia/restore-test-metrics.nix`). A failed run leaves the old value, so the date is always that of the last pass. `RestoreTestStale` (`hosts/grammi/alerting/backups.nix`, unit-tested by `tests/restore-test-alert-rules.nix`) fires when a target's value is older than 90 days. A target that never passed has no series and raises no alert, so this table is the list to keep:
+
+| Backup | Test | State |
+| --- | --- | --- |
+| grammi, zummi, sunni | `just restore-test <host>` | covered (2026-11-02, 2026-12-05) |
+| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, OpenInvento, Bambuddy) | VM restore, per service: database opens, row counts against the live host | open, #1746 |
+| tummi `/data` | sampled restore | open, #1746 |
+| aldrin (shortener, OpenCloud via btrbk) | sampled restore | open, #1746 |
+| zorlock, BorgBase copy | not planned yet | open, #1746 |
+| Home Assistant | manual check below | open, #1746 |
+
+Large sets are sampled, not restored whole, and no copy of the admin key stays on a host (#1724).
+
+### Home Assistant, manual check { #home-assistant }
+
+Home Assistant OS makes a daily backup (Nabu Casa). Once per quarter:
+
+1. In Home Assistant, open Settings, System, Backups and download the newest backup. Note its date and size.
+2. Start a throwaway Home Assistant on the admin machine (`podman run --rm -p 8123:8123 ghcr.io/home-assistant/home-assistant:stable`, no volume of the live instance) and restore the backup in its onboarding screen.
+3. Check that the restore finished, that the entity count under Developer tools, States is within a few percent of the live one, and that the Pocket ID login and the MQTT and Prometheus integrations load their config.
+4. Stop and delete the container.
+5. Write the date, backup date and counts into the issue that tracks it. This check writes no metric.
+
 Next: [Deployment & operations](../explanation/deployment.md).
