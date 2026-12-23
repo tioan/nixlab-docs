@@ -1022,7 +1022,7 @@ just restore-test sunni
 4. **Isolation:** the VM must reach neither ursalia, the internet nor aldrin's S3, and neither NetBird nor the restic timers may run – checked before any secret goes into the VM. The check proves itself on the VM's own sshd.
 5. **Secrets:** the restored SSH host key must match `inventory.json`, the restored post-quantum age key `/var/lib/sops-nix/key.txt` (modules/sops-age-pq.nix) the recipient `&<host>-pq` in `.sops.yaml`. In the VM, sops-nix then decrypts every secret of the host with the age key alone (`sops.age.sshKeyPaths = [ ]`, tests/restore/vm.nix) – the way every host decrypts once the classic recipients are gone (#950). A snapshot without `key.txt` fails here.
 6. **Data:** grammi – fresh Postgres cluster, `pg_dumpall` dump loaded, mealie, Grist, Grafana, logchef and NetBird state in place. zummi – the pocket-id database from the consistent `.backup` copy and the Let's Encrypt account. sunni – Stalwart's RocksDB from the read-only btrfs snapshot of `@stalwart` (crash-consistent, RocksDB replays its log on start) and the Let's Encrypt account.
-7. **Checks:** every service has to answer over HTTP; pocket-id's JWKS must hold a key (proves the encryption key fits the database); Stalwart has to report `/healthz/ready`. Then counts (users, peers, documents, OIDC clients, Stalwart's domains and accounts through `stalwart-cli` as the fallback admin) in the VM next to the same counts on the live host – read-only there.
+7. **Checks:** every service has to answer over HTTP; pocket-id's JWKS must hold a key (proves the encryption key fits the database); Stalwart has to report `/healthz/ready`. Then counts (users, peers, documents, OIDC clients, Stalwart's domains and accounts through `stalwart-admin`, with the host's own API key) in the VM next to the same counts on the live host – read-only there.
 8. **Cleanup:** VM and tmpfs are deleted. Should the recipe die halfway, the VM stops itself after 2 h and a timer deletes the tmpfs after 3 h.
 
 ### Isolation
@@ -1531,10 +1531,13 @@ What actually happens when a part of the lab fails: who notices and how fast, th
 
 vmalert and Alertmanager on **grammi** → every alert group becomes a **GitHub issue** in admin/nixlab (label `alert`, #920). Only `severity=critical` (`hosts/grammi/alerting.nix`) also goes by webhook over the **NetBird mesh** → **Home Assistant** at home → push to the iPhone; the Bark app gets the same as HA. Every other alert is an issue only. In the matrix, "issue" means that, and "HA push" means a critical alert. Times add up: a rule's `for`, then Alertmanager's `group_wait` of 1 min. Between 04:00 and 06:00 everything but the Watchdog is muted and arrives at 06:00 if it still fires. HostGone suppresses the other alerts of the same host. Details: [Monitoring](#alerting).
 
+
 Two independent ways notice when that chain itself breaks:
 
 - **HA's timer** (`timer.nixlab_alerting_heartbeat`, 20 min), restarted by the Watchdog every 5 min. Covers grammi, vmalert, Alertmanager and the mesh path to HA.
 - **healthchecks.io** (#169), outside the lab, with its own email and push: the Watchdog, grammi's ping while Pocket ID's probes pass, and HA's own ping. Covers what the timer cannot: HA itself, and the home connection.
+
+remote-collector is not part of this chain: it runs its own vmalert and Alertmanager and notifies through ntfy.sh ([Monitoring](#remote-collector-its-own-alerting)).
 - **AlertIssuesFailing** (critical, so it reaches HA) when the issue receiver or its GitHub token stops working; see the rows for GitHub and the token below.
 
 ### Matrix
@@ -3605,6 +3608,23 @@ The tags come from the header `X-Homelab-Transport`, which a system script write
 
 Accounts: `admin@homelab.example`, `ops@homelab.example`, `mail@personal.example`, `mail@family.example`. Send-only accounts receive nothing and need nothing.
 
+### Undo a faulty archive sort run
+
+A run that moved something writes its own log, `/var/lib/mail-archive-sort/archive-sort-YYYYMMDDTHHMMSSZ.jsonl` (time in UTC). A revert covers exactly one such file. On sunni:
+
+1. **Stop the timer and the push trigger first:** `systemctl stop mail-archive-sort.timer mail-archive-sort-listen.path`. A revert puts the mail back into `Archive`; with one of the two still on, the next run sorts it again.
+2. `systemctl start mail-archive-sort-run@revert-archive-sort-20261220T100000Z.jsonl`, then read the report: `journalctl -u 'mail-archive-sort-run@*' -o cat --since -5min`.
+3. Fix the cause. Only then `systemctl start mail-archive-sort.timer mail-archive-sort-listen.path`.
+
+The revert **leaves a message alone** that is not where the logged run put it any more, and lists it as skipped.
+
+### Alerts of the archive sort
+
+- `MailArchiveSortErrors`: the server keeps refusing moves of an account for 10 minutes. A single failed run does not alert.
+- `MailArchiveSortStalled`: no run in which every account succeeded for 10 minutes: the timer is off (also during a long revert) or an account keeps failing. The journal names the account: `journalctl -u mail-archive-sort`.
+- `MailArchiveSortReplayErrors`: messages the rules could not be replayed on; they stay in `Archive`.
+- `MailArchiveSortListenerDown`: the push trigger has no connection; the timer still sorts every minute.
+
 ### Check
 
 Send a mail from outside and look at its headers: `X-Homelab-Transport: tls=TLSv1.3; ip=…`. Stalwart's log shows the Sieve result (`journalctl -u stalwart` on sunni). The VM test `just test-vm stalwart-sieve` runs the same scripts.
@@ -3759,7 +3779,7 @@ Next: [Webmail plugins (Bulwark)](#webmail-plugins-bulwark).
 
 ## Webmail plugins (Bulwark)
 
-Bulwark on sunni runs nine plugins (admin/nixlab#1169, #1287, #1413). They are declared in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), never in Bulwark's admin dashboard, which is off. Changes go through Nix and a deploy.
+Bulwark on sunni runs ten plugins (admin/nixlab#1169, #1287, #1413). They are declared in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), never in Bulwark's admin dashboard, which is off. Changes go through Nix and a deploy.
 
 ### What runs
 
@@ -3772,10 +3792,11 @@ Bulwark on sunni runs nine plugins (admin/nixlab#1169, #1287, #1413). They are d
 | timezones | time zones next to the clock; settings are per user |
 | paperless | search, preview and upload to Paperless on ursalia |
 | snooze | puts a message aside until a date (folder `Wiedervorlage`, keyword `snooze-…`); the job on sunni brings it back, see [Snooze mail](#snooze-mail-until-a-date). The lab's own plugin from `admin/bulwark-snooze`, built in `hosts/sunni/webmail.nix`, not in the hotfix file |
-| smime | signs, verifies, encrypts and decrypts S/MIME mail in the browser (1.6.0). Privileged, offered only: each user switches it on. See [End-to-end encryption](#end-to-end-encryption-smime-openpgp) |
+| smime | signs, verifies, encrypts and decrypts S/MIME mail in the browser (1.7.0). Privileged, offered only: each user switches it on. See [End-to-end encryption](#end-to-end-encryption-smime-openpgp) |
 | pgp-true-end-to-end | the same for OpenPGP (2.1.0, `paulhenry46/pgp-plugin`). Privileged, offered only. See [End-to-end encryption](#end-to-end-encryption-smime-openpgp) |
+| calendar-true-end-to-end | encrypts and decrypts calendar events with the keys of the PGP plugin (1.1.1, `paulhenry46/calendar-plugin`). Privileged, offered only |
 
-Not wanted, on purpose: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays. calendar-true-end-to-end follows a week after the two above (admin/nixlab#1413, decision 2a).
+Not wanted, on purpose: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays.
 
 ### End-to-end encryption (S/MIME, OpenPGP)
 
@@ -3793,8 +3814,8 @@ Both plugins are privileged (`crypto:full`; PGP also `email:raw-send`, `http:fet
 - Packages and the module come from NixOS/nixpkgs#574920 (open), as a hotfix until it is in the channel: `modules/hotfixes/bulwark-plugins.nix` (the six plugins) and `modules/bulwark-plugins-module.nix` (a copy of the PR's module, switched in with `disabledModules`). A warning at evaluation tells when `pkgs.bulwark-plugins` no longer carries the lab marker: then remove the copy and its `disabledModules` line.
 - Two changes against the PR: the signing key is passed as a systemd credential (the service is a DynamicUser and cannot read the sops file), and the plugin registry is built with `jq` instead of `importJSON` (import from derivation breaks evaluation on the Macs).
 - Plugin settings become `plugin-config/<name>.json` in the Nix store. **No secrets there.**
-- Every plugin bundle is signed at start (`preStart`) with the Ed25519 key `bulwark_plugin_signing_key` from `hosts/sunni/bulwark.yaml`.
-- The browser loads bundles and settings from `/api/admin/plugins/<id>/bundle` and `…/config`. nginx opens exactly these two paths, GET and HEAD only; the rest of `/api/admin` stays 404.
+- Every plugin bundle is signed at start (`preStart`) with the Ed25519 key `bulwark_plugin_signing_key` from `hosts/sunni/bulwark.yaml`. Bulwark 1.23 and later can add ML-DSA-65 signatures; without a key for them (`PLUGIN_SIGNING_PQ_KEY_FILE`) and with a read-only admin config, as here, Ed25519 alone counts. The journal says so at each start, that is expected.
+- The browser loads bundles, signatures and settings from `/api/admin/plugins/<id>/bundle`, `…/bundle/signature` and `…/config`. nginx opens exactly these three paths, GET and HEAD only; the rest of `/api/admin` stays 404.
 - "Outside the organisation" for send-checks: the domains of `lib/mail.nix` (`policies.organisation.externalMail.domains`, derived) plus the domains of the user's own addresses. The sender label and recipient warning of Bulwark stay off.
 
 ### Add or remove a plugin
@@ -3823,6 +3844,7 @@ The plugin talks to the `paperless.*` mesh name of ursalia through Bulwark's ser
 
 ### Checks after a change
 
+- `just test-vm bulwark-plugins`: every plugin's bundle, signature and settings through sunni's nginx locations. Run it before every Bulwark update: 1.23 moved the signatures to a new path, and without it in nginx no plugin loads.
 - `https://webmail.homelab.example/api/admin/plugins/<id>/bundle` answers 401 without a login, `/api/admin`, `/api/admin/plugins` and `/api/admin/config` answer 404, PUT and DELETE on `…/config` 404.
 - In the browser: the plugins are listed, the console shows no CSP or frame errors, send-checks warns for a test IBAN to an external address (do not send), reply-all-guardrail asks above 5 recipients.
 
@@ -4291,6 +4313,19 @@ Services are named by function, not by product. There are three kinds of reachab
 
 **Across all Linux hosts:** vmagent ships metrics, Vector ships journald and nginx logs to grammi. CrowdSec reads the nginx/Traefik logs on the public hosts. restic backups go to Garage buckets on aldrin, for Paperless additionally append-only to BorgBase.
 **SMB and exit nodes:** Samba for the mesh only (`modules/samba-mesh.nix`) serves the share "Paperless" (paperless' consume directory) on ursalia and "Daten" on tummi. aldrin and zummi are NetBird exit nodes (`modules/netbird-exit-node.nix`).
+
+### All services of the inventory
+
+Generated from `inventory.json`, like the host table on [Hosts & roles](#all-hosts-of-the-inventory): every service with its hosts, criticality and endpoints. The table above explains the services in prose. The public site shows the example lab here.
+
+| Service | Name | Hosts | Criticality | Endpoints (exposure) |
+| --- | --- | --- | --- | --- |
+| <span id="inv-service-docs"></span>`docs` | Documents | `club-vm` |  | `docs.example.org` (proxy) |
+| <span id="inv-service-login"></span>`login` | Login | `vps` | core | `auth.example.org` (public) |
+| <span id="inv-service-mail"></span>`mail` | Mail |  |  |  |
+| <span id="inv-service-proxy"></span>`proxy` | Reverse proxy | `vps` | core | `proxy.example.org` (public) |
+| <span id="inv-service-route"></span>`route` | Route into the hackerspace | `club-vm` |  |  |
+| <span id="inv-service-storage"></span>`storage` | S3 storage | `nas` |  | `s3.example.org` (lan), `s3-console.example.org` (proxy) |
 
 Next: [Modules](#modules).
 
@@ -4897,7 +4932,7 @@ Next: [Hosts & roles](#hosts--roles).
 
 ## Hosts & roles
 
-Four rented VMs (grammi, zummi, aldrin, sunni) carry the public services, ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace hackspace, remote-collector at the remote site; gusto is the admin workstation (a MacBook). All servers are reachable in the NetBird mesh as `<host>.peer.homelab.example`; root SSH exists only there. Kind, site, uplink and disk unlock of every machine – including the routers, KVM and appliances – are in the [inventory](#inventory), all of it at a glance on the [lab map](#lab-map).
+Four rented VMs (grammi, zummi, aldrin, sunni) carry the public services, ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace, remote-collector at the remote site; gusto is the admin workstation (a MacBook). All servers are reachable in the NetBird mesh as `<host>.peer.homelab.example`; root SSH exists only there. Kind, site, uplink and disk unlock of every machine – including the routers, KVM and appliances – are in the [inventory](#inventory), all of it at a glance on the [lab map](#lab-map).
 
 | Host | Platform | Role | Notes |
 | --- | --- | --- | --- |
@@ -4912,6 +4947,20 @@ Four rented VMs (grammi, zummi, aldrin, sunni) carry the public services, ursali
 | remote-collector | NixOS, bare metal (Acer Veriton N4680GT) at the remote site | Syslog and metrics of the remote site's Omada router and Synology, kept on the box: its own VictoriaMetrics, VictoriaLogs, Grafana (#622) | Built like tummi (disko, TPM unlock, Secure Boot with lanzaboote), plus SSH in the initrd as unlock fallback; NetBird group `remote-appliances`, reaches nothing in the mesh; no repo/deploy key, pushed from ursalia; nothing sent to grammi, its own disk alerting to ntfy.sh ([monitoring](#remote-collector-its-own-alerting), #804) |
 | zorlock | macOS + nix-darwin, Mac mini M6 | Ollama on the Apple GPU (`ollama`), used by paperless-gpt | Of `modules/*.nix` only `hotfixes.nix` (through `profiles/darwin.nix`) and `dns01-names.nix`, plus `modules/darwin/*` (CAA check, restic, Homebrew policy, system sounds, Linux builder VM only on demand); FileVault unlock after reboot via LAN SSH |
 | gusto | macOS + nix-darwin + home-manager, MacBook Pro | Admin workstation: deploys, secrets, Tofu, docs | Laptop, sshd only for the agent's forced-command key, not monitored; the only secrets are the credentials of the Claude app's MCP servers (`mcp.yaml`); apps as Homebrew casks, NetBird as the official app – see [gusto](#gusto--the-admin-workstation) and [macOS hosts](#macos-hosts) |
+
+### All hosts of the inventory
+
+Generated from `inventory.json`, so a host that is added there shows up here (the docs check fails when one is missing). The table above says what the hosts that this flake configures do; this one lists every device of the inventory, including routers, access points and appliances. The public site shows the example lab here, as it does on the [lab map](#lab-map).
+
+| Host | Kind | What for | Criticality | Managed |
+| --- | --- | --- | --- | --- |
+| <span id="inv-host-club-vm"></span>`club-vm` | `vm` |  |  | yes |
+| <span id="inv-host-kvm"></span>`kvm` | `kvm` |  | lab | no |
+| <span id="inv-host-laptop"></span>`laptop` | `laptop` |  | lab | yes |
+| <span id="inv-host-nas"></span>`nas` | `nas` |  |  | yes |
+| <span id="inv-host-pve"></span>`pve` | `hypervisor` |  |  | no |
+| <span id="inv-host-router"></span>`router` | `router` |  | core | no |
+| <span id="inv-host-vps"></span>`vps` | `vm` |  | core | yes |
 
 Next: [Contents of hosts/&lt;host&gt;/](#contents-of-hostshost).
 

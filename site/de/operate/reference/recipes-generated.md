@@ -1563,6 +1563,20 @@ half goes sops-encrypted to hosts/ursalia/darwin-builder.yaml, the public
 half to hosts/ursalia/darwin-builder.pub, which zorlock reads. Rotating =
 run it again, commit, deploy zorlock first, then ursalia.
 
+## `just mail-api-keys`
+
+A new set of API keys for sunni's own units at Stalwart, into
+hosts/sunni/stalwart-keys.yaml (admin/nixlab#1418): the first time that
+file turns the fallback admin off, later it rotates the keys
+(hosts/sunni/stalwart-api-keys.nix has the steps). Stalwart makes the
+keys; they go from the host through pipes into sops only. The old set
+keeps working until `just mail-api-keys-prune`.
+
+## `just mail-api-keys-prune`
+
+Only after the deploy with the new set: deletes every key but the
+deployed ones.
+
 ## `just opentodo-smtp-secret`
 
 OpenTodo's SMTP password (hosts/grammi/opentodo.nix) into

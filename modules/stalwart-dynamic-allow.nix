@@ -33,6 +33,8 @@
 let
   cfg = config.services.stalwartDynamicAllow;
   prefix = config.services.textfileMetrics.metricPrefix;
+  # What stalwart-cli reads the login from.
+  secretVariable = if cfg.apiKeyFile != null then "STALWART_TOKEN" else "STALWART_PASSWORD";
 in
 {
   imports = [ ./textfile-metrics-lab.nix ];
@@ -83,14 +85,27 @@ in
       description = "Stalwart's HTTP endpoint for stalwart-cli, reachable over loopback.";
     };
 
+    apiKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      description = ''
+        File with an API key, passed as a systemd credential; used instead of
+        `user` and `passwordFile`. It needs the permissions `authenticate`,
+        `sysAllowedIp{Get,Query,Create,Update,Destroy}`, `sysActionCreate`
+        and `actionReloadSettings`.
+      '';
+    };
+
     user = lib.mkOption {
-      type = lib.types.str;
+      type = lib.types.nullOr lib.types.str;
+      default = null;
       example = "admin";
       description = "Stalwart user allowed to manage AllowedIp (basic auth).";
     };
 
     passwordFile = lib.mkOption {
-      type = lib.types.path;
+      type = lib.types.nullOr lib.types.path;
+      default = null;
       description = "File with that user's password, passed as a systemd credential.";
     };
 
@@ -103,6 +118,13 @@ in
   };
 
   config = lib.mkIf (cfg.name != null) {
+    assertions = [
+      {
+        assertion = (cfg.apiKeyFile != null) != (cfg.user != null && cfg.passwordFile != null);
+        message = "services.stalwartDynamicAllow needs either apiKeyFile or user and passwordFile.";
+      }
+    ];
+
     services.textfileMetrics.enable = true;
     services.textfileMetrics.writers.stalwart-dynamic-allow = {
       description = "Stalwart AllowedIp entries for ${cfg.name}";
@@ -122,15 +144,17 @@ in
           IPV6_PREFIX_LENGTH = toString cfg.ipv6PrefixLength;
           METRIC_PREFIX = prefix;
           STALWART_URL = cfg.url;
-          STALWART_USER = cfg.user;
           # stalwart-cli keeps a cache under $HOME/.cache; the unit's private /tmp.
           HOME = "/tmp";
-        };
-        serviceConfig.LoadCredential = [ "password:${cfg.passwordFile}" ];
+        }
+        // lib.optionalAttrs (cfg.apiKeyFile == null) { STALWART_USER = cfg.user; };
+        serviceConfig.LoadCredential = [
+          "secret:${if cfg.apiKeyFile != null then cfg.apiKeyFile else cfg.passwordFile}"
+        ];
       };
       script = ''
-        STALWART_PASSWORD=$(< "$CREDENTIALS_DIRECTORY/password")
-        export STALWART_PASSWORD
+        ${secretVariable}=$(< "$CREDENTIALS_DIRECTORY/secret")
+        export ${secretVariable}
         python3 ${./stalwart-dynamic-allow.py}
       '';
     };

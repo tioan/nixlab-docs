@@ -1,6 +1,6 @@
 # Hosts & roles
 
-Four rented VMs (grammi, zummi, aldrin, sunni) carry the public services, ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace hackspace, remote-collector at the remote site; gusto is the admin workstation (a MacBook). All servers are reachable in the NetBird mesh as `<host>.peer.homelab.example`; root SSH exists only there. Kind, site, uplink and disk unlock of every machine – including the routers, KVM and appliances – are in the [inventory](inventory.md), all of it at a glance on the [lab map](../../network/reference/lab-map.md).
+Four rented VMs (grammi, zummi, aldrin, sunni) carry the public services, ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace, remote-collector at the remote site; gusto is the admin workstation (a MacBook). All servers are reachable in the NetBird mesh as `<host>.peer.homelab.example`; root SSH exists only there. Kind, site, uplink and disk unlock of every machine – including the routers, KVM and appliances – are in the [inventory](inventory.md), all of it at a glance on the [lab map](../../network/reference/lab-map.md).
 
 | Host | Platform | Role | Notes |
 | --- | --- | --- | --- |
@@ -15,5 +15,19 @@ Four rented VMs (grammi, zummi, aldrin, sunni) carry the public services, ursali
 | remote-collector | NixOS, bare metal (Acer Veriton N4680GT) at the remote site | Syslog and metrics of the remote site's Omada router and Synology, kept on the box: its own VictoriaMetrics, VictoriaLogs, Grafana (#622) | Built like tummi (disko, TPM unlock, Secure Boot with lanzaboote), plus SSH in the initrd as unlock fallback; NetBird group `remote-appliances`, reaches nothing in the mesh; no repo/deploy key, pushed from ursalia; nothing sent to grammi, its own disk alerting to ntfy.sh ([monitoring](../../operate/explanation/monitoring.md#remote-collector-alerting), #804) |
 | zorlock | macOS + nix-darwin, Mac mini M6 | Ollama on the Apple GPU (`ollama`), used by paperless-gpt | Of `modules/*.nix` only `hotfixes.nix` (through `profiles/darwin.nix`) and `dns01-names.nix`, plus `modules/darwin/*` (CAA check, restic, Homebrew policy, system sounds, Linux builder VM only on demand); FileVault unlock after reboot via LAN SSH |
 | gusto | macOS + nix-darwin + home-manager, MacBook Pro | Admin workstation: deploys, secrets, Tofu, docs | Laptop, sshd only for the agent's forced-command key, not monitored; the only secrets are the credentials of the Claude app's MCP servers (`mcp.yaml`); apps as Homebrew casks, NetBird as the official app – see [gusto](gusto.md) and [macOS hosts](../explanation/macos-hosts.md) |
+
+## All hosts of the inventory { #inventory-hosts }
+
+Generated from `inventory.json`, so a host that is added there shows up here (the docs check fails when one is missing). The table above says what the hosts that this flake configures do; this one lists every device of the inventory, including routers, access points and appliances. The public site shows the example lab here, as it does on the [lab map](../../network/reference/lab-map.md).
+
+| Host | Kind | What for | Criticality | Managed |
+| --- | --- | --- | --- | --- |
+| <span id="inv-host-club-vm"></span>`club-vm` | `vm` |  |  | yes |
+| <span id="inv-host-kvm"></span>`kvm` | `kvm` |  | lab | no |
+| <span id="inv-host-laptop"></span>`laptop` | `laptop` |  | lab | yes |
+| <span id="inv-host-nas"></span>`nas` | `nas` |  |  | yes |
+| <span id="inv-host-pve"></span>`pve` | `hypervisor` |  |  | no |
+| <span id="inv-host-router"></span>`router` | `router` |  | core | no |
+| <span id="inv-host-vps"></span>`vps` | `vm` |  | core | yes |
 
 Next: [Contents of hosts/&lt;host&gt;/](host-directory.md).

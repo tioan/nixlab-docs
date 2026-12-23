@@ -38,6 +38,23 @@ Die Tags kommen aus dem Header `X-Homelab-Transport`, den ein Systemskript für 
 
 Konten: `admin@homelab.example`, `ops@homelab.example`, `mail@personal.example`, `mail@family.example`. Reine Sendekonten empfangen nichts und brauchen nichts.
 
+## Einen fehlerhaften Lauf der Archiv-Sortierung rückgängig machen
+
+Ein Lauf, der etwas verschoben hat, schreibt sein eigenes Log, `/var/lib/mail-archive-sort/archive-sort-JJJJMMTTTHHMMSSZ.jsonl` (Zeit in UTC). Ein Revert betrifft genau eine solche Datei. Auf sunni:
+
+1. **Zuerst Timer und Push-Auslöser anhalten:** `systemctl stop mail-archive-sort.timer mail-archive-sort-listen.path`. Ein Revert legt die Mail zurück in `Archive`; läuft eines von beiden weiter, sortiert der nächste Lauf sie wieder ein.
+2. `systemctl start mail-archive-sort-run@revert-archive-sort-20261220T100000Z.jsonl`, dann den Bericht lesen: `journalctl -u 'mail-archive-sort-run@*' -o cat --since -5min`.
+3. Die Ursache beheben. Erst dann `systemctl start mail-archive-sort.timer mail-archive-sort-listen.path`.
+
+Eine Nachricht, die nicht mehr dort liegt, wohin der Lauf sie gelegt hat, **lässt der Revert in Ruhe** und führt sie als übersprungen auf.
+
+## Alarme der Archiv-Sortierung
+
+- `MailArchiveSortErrors`: Der Server lehnt 10 Minuten lang immer wieder Verschiebungen eines Kontos ab. Ein einzelner fehlgeschlagener Lauf alarmiert nicht.
+- `MailArchiveSortStalled`: Seit 10 Minuten kein Lauf, in dem jedes Konto klappte: Der Timer steht (auch während eines langen Reverts) oder ein Konto scheitert immer wieder. Das Konto steht im Journal: `journalctl -u mail-archive-sort`.
+- `MailArchiveSortReplayErrors`: Nachrichten, auf die sich die Regeln nicht anwenden ließen; sie bleiben in `Archive`.
+- `MailArchiveSortListenerDown`: Der Push-Auslöser hat keine Verbindung; der Timer sortiert weiter jede Minute.
+
 ## Prüfen
 
 Eine Mail von außen schicken und ihre Header ansehen: `X-Homelab-Transport: tls=TLSv1.3; ip=…`. Stalwarts Log zeigt das Sieve-Ergebnis (`journalctl -u stalwart` auf sunni). Der VM-Test `just test-vm stalwart-sieve` führt dieselben Skripte aus.

@@ -6,10 +6,13 @@ Was wirklich passiert, wenn ein Teil des Labs ausfällt: wer es wie schnell merk
 
 vmalert und Alertmanager auf **grammi** → jede Alarmgruppe wird ein **GitHub-Issue** in admin/nixlab (Label `alert`, #920). Nur `severity=critical` (`hosts/grammi/alerting.nix`) geht zusätzlich per Webhook über das **NetBird-Mesh** → **Home Assistant** zu Hause → Push aufs iPhone; die Bark-App bekommt dasselbe wie HA. Jeder andere Alarm ist nur ein Issue. In der Matrix heißt „Issue“ genau das und „HA-Push“ ein kritischer Alarm. Die Zeiten addieren sich: das `for` einer Regel, dann Alertmanagers `group_wait` von 1 min. Zwischen 04:00 und 06:00 ist alles außer dem Watchdog stumm und kommt um 06:00 an, wenn es dann noch feuert. HostGone unterdrückt die übrigen Alarme desselben Hosts. Details: [Monitoring](monitoring.md#alerting).
 
+
 Zwei unabhängige Wege merken, wenn die Kette selbst reißt:
 
 - **HAs Timer** (`timer.nixlab_alerting_heartbeat`, 20 min), den der Watchdog alle 5 min neu startet. Deckt grammi, vmalert, Alertmanager und den Mesh-Weg zu HA ab.
 - **healthchecks.io** (#169), außerhalb des Labs, mit eigener E-Mail und eigenem Push: der Watchdog, grammis Ping, solange die Prüfungen von Pocket ID bestehen, und HAs eigener Ping. Deckt ab, was der Timer nicht kann: HA selbst und den Internetanschluss zu Hause.
+
+remote-collector gehört nicht zu dieser Kette: Die Box hat ein eigenes vmalert und einen eigenen Alertmanager und meldet über ntfy.sh ([Monitoring](monitoring.md#remote-collector-alerting)).
 - **AlertIssuesFailing** (kritisch, geht also an HA), wenn der Issue-Empfänger oder sein GitHub-Token nicht mehr funktioniert; siehe die Zeilen zu GitHub und Token unten.
 
 ## Matrix { #matrix }

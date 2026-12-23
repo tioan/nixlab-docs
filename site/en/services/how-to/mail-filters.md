@@ -38,6 +38,23 @@ The tags come from the header `X-Homelab-Transport`, which a system script write
 
 Accounts: `admin@homelab.example`, `ops@homelab.example`, `mail@personal.example`, `mail@family.example`. Send-only accounts receive nothing and need nothing.
 
+## Undo a faulty archive sort run
+
+A run that moved something writes its own log, `/var/lib/mail-archive-sort/archive-sort-YYYYMMDDTHHMMSSZ.jsonl` (time in UTC). A revert covers exactly one such file. On sunni:
+
+1. **Stop the timer and the push trigger first:** `systemctl stop mail-archive-sort.timer mail-archive-sort-listen.path`. A revert puts the mail back into `Archive`; with one of the two still on, the next run sorts it again.
+2. `systemctl start mail-archive-sort-run@revert-archive-sort-20261220T100000Z.jsonl`, then read the report: `journalctl -u 'mail-archive-sort-run@*' -o cat --since -5min`.
+3. Fix the cause. Only then `systemctl start mail-archive-sort.timer mail-archive-sort-listen.path`.
+
+The revert **leaves a message alone** that is not where the logged run put it any more, and lists it as skipped.
+
+## Alerts of the archive sort
+
+- `MailArchiveSortErrors`: the server keeps refusing moves of an account for 10 minutes. A single failed run does not alert.
+- `MailArchiveSortStalled`: no run in which every account succeeded for 10 minutes: the timer is off (also during a long revert) or an account keeps failing. The journal names the account: `journalctl -u mail-archive-sort`.
+- `MailArchiveSortReplayErrors`: messages the rules could not be replayed on; they stay in `Archive`.
+- `MailArchiveSortListenerDown`: the push trigger has no connection; the timer still sorts every minute.
+
 ## Check
 
 Send a mail from outside and look at its headers: `X-Homelab-Transport: tls=TLSv1.3; ip=…`. Stalwart's log shows the Sieve result (`journalctl -u stalwart` on sunni). The VM test `just test-vm stalwart-sieve` runs the same scripts.

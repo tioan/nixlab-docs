@@ -16,4 +16,18 @@ Vier gemietete VMs (grammi, zummi, aldrin, sunni) tragen die öffentlichen Diens
 | zorlock | macOS + nix-darwin, Mac mini M6 | Ollama auf der Apple-GPU (`ollama`), genutzt von paperless-gpt | Von `modules/*.nix` nur `hotfixes.nix` (über `profiles/darwin.nix`) und `dns01-names.nix`, dazu `modules/darwin/*` (CAA-Prüfung, restic, Homebrew-Regeln, Systemtöne, Linux-Builder-VM nur bei Bedarf); FileVault-Unlock nach Reboot per LAN-SSH |
 | gusto | macOS + nix-darwin + home-manager, MacBook Pro | Admin-Workstation: Deploys, Secrets, Tofu, Doku | Laptop, sshd nur für den Forced-Command-Schlüssel des Agenten, nicht überwacht; Secrets nur die Zugangsdaten der MCP-Server der Claude-App (`mcp.yaml`); Apps als Homebrew-Casks, NetBird als offizielle App – siehe [gusto](gusto.md) und [macOS-Hosts](../explanation/macos-hosts.md) |
 
+## Alle Hosts des Inventars { #inventory-hosts }
+
+Erzeugt aus `inventory.json`: Ein Host, der dort dazukommt, erscheint hier (die Doku-Prüfung scheitert, wenn einer fehlt). Die Tabelle oben sagt, was die Hosts tun, die dieser Flake konfiguriert; diese hier listet jedes Gerät des Inventars, auch Router, Access Points und Appliances. Die öffentliche Seite zeigt hier das Beispiel-Lab, wie in der [Lagekarte](../../network/reference/lab-map.md).
+
+| Host | Art | Wofür | Kritikalität | Verwaltet |
+| --- | --- | --- | --- | --- |
+| <span id="inv-host-club-vm"></span>`club-vm` | `vm` |  |  | ja |
+| <span id="inv-host-kvm"></span>`kvm` | `kvm` |  | lab | nein |
+| <span id="inv-host-laptop"></span>`laptop` | `laptop` |  | lab | ja |
+| <span id="inv-host-nas"></span>`nas` | `nas` |  |  | ja |
+| <span id="inv-host-pve"></span>`pve` | `hypervisor` |  |  | nein |
+| <span id="inv-host-router"></span>`router` | `router` |  | core | nein |
+| <span id="inv-host-vps"></span>`vps` | `vm` |  | core | ja |
+
 Weiter mit: [Inhalt von hosts/&lt;host&gt;/](host-directory.md).

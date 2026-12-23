@@ -1,6 +1,6 @@
 # Webmail-Plugins (Bulwark)
 
-Bulwark auf sunni betreibt neun Plugins (admin/nixlab#1169, #1287, #1413). Sie stehen in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), nie im Admin-Dashboard von Bulwark, das aus ist. Änderungen gehen über Nix und ein Deploy.
+Bulwark auf sunni betreibt zehn Plugins (admin/nixlab#1169, #1287, #1413). Sie stehen in `hosts/sunni/webmail.nix` (`services.bulwark.plugins`), nie im Admin-Dashboard von Bulwark, das aus ist. Änderungen gehen über Nix und ein Deploy.
 
 ## Was läuft
 
@@ -13,10 +13,11 @@ Bulwark auf sunni betreibt neun Plugins (admin/nixlab#1169, #1287, #1413). Sie s
 | timezones | Zeitzonen neben der Uhr; Einstellungen je Nutzer |
 | paperless | Suche, Vorschau und Upload zu Paperless auf ursalia |
 | snooze | legt eine Nachricht bis zu einem Datum beiseite (Ordner `Wiedervorlage`, Schlagwort `snooze-…`); der Job auf sunni holt sie zurück, siehe [Wiedervorlage](mail-snooze.md). Das eigene Plugin aus `admin/bulwark-snooze`, gebaut in `hosts/sunni/webmail.nix`, nicht in der Hotfix-Datei |
-| smime | signiert, prüft, verschlüsselt und entschlüsselt S/MIME-Mail im Browser (1.6.0). Privilegiert, nur angeboten: jeder Nutzer schaltet es selbst ein. Siehe [Ende-zu-Ende-Verschlüsselung](#e2e) |
+| smime | signiert, prüft, verschlüsselt und entschlüsselt S/MIME-Mail im Browser (1.7.0). Privilegiert, nur angeboten: jeder Nutzer schaltet es selbst ein. Siehe [Ende-zu-Ende-Verschlüsselung](#e2e) |
 | pgp-true-end-to-end | dasselbe für OpenPGP (2.1.0, `paulhenry46/pgp-plugin`). Privilegiert, nur angeboten. Siehe [Ende-zu-Ende-Verschlüsselung](#e2e) |
+| calendar-true-end-to-end | verschlüsselt und entschlüsselt Kalendereinträge mit den Schlüsseln des PGP-Plugins (1.1.1, `paulhenry46/calendar-plugin`). Privilegiert, nur angeboten |
 
-Bewusst nicht: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays. calendar-true-end-to-end folgt eine Woche nach den beiden oben (admin/nixlab#1413, Entscheidung 2a).
+Bewusst nicht: external-recipient-warning, nextcloud, gravatar, ai-assistant, translate, languagetool, block-domain, quarantine-release, impersonation-notice, mail-memory, birthdays.
 
 ## Ende-zu-Ende-Verschlüsselung (S/MIME, OpenPGP) { #e2e }
 
@@ -34,8 +35,8 @@ Beide Plugins sind privilegiert (`crypto:full`; PGP zusätzlich `email:raw-send`
 - Pakete und Modul stammen aus NixOS/nixpkgs#574920 (offen), als Hotfix, bis es im Channel ist: `modules/hotfixes/bulwark-plugins.nix` (die sechs Plugins) und `modules/bulwark-plugins-module.nix` (Kopie des PR-Moduls, per `disabledModules` eingesetzt). Eine Warnung bei der Auswertung meldet, wann `pkgs.bulwark-plugins` die Lab-Markierung nicht mehr trägt: dann Kopie und `disabledModules`-Zeile entfernen.
 - Zwei Abweichungen vom PR: Der Signing-Key kommt als systemd-Credential (der Dienst ist ein DynamicUser und kann die sops-Datei nicht lesen), und die Plugin-Registry entsteht mit `jq` statt mit `importJSON` (Import from derivation bricht die Auswertung auf den Macs).
 - Plugin-Einstellungen werden zu `plugin-config/<name>.json` im Nix-Store. **Dort keine Secrets.**
-- Jedes Plugin-Bundle wird beim Start (`preStart`) mit dem Ed25519-Key `bulwark_plugin_signing_key` aus `hosts/sunni/bulwark.yaml` signiert.
-- Der Browser lädt Bundles und Einstellungen von `/api/admin/plugins/<id>/bundle` und `…/config`. nginx öffnet genau diese zwei Pfade, nur GET und HEAD; der Rest von `/api/admin` bleibt 404.
+- Jedes Plugin-Bundle wird beim Start (`preStart`) mit dem Ed25519-Key `bulwark_plugin_signing_key` aus `hosts/sunni/bulwark.yaml` signiert. Ab Bulwark 1.23 sind zusätzlich ML-DSA-65-Signaturen möglich; ohne Schlüssel dafür (`PLUGIN_SIGNING_PQ_KEY_FILE`) und mit schreibgeschützter Admin-Konfiguration, wie hier, zählt Ed25519 allein. Das Journal meldet das bei jedem Start, das ist erwartet.
+- Der Browser lädt Bundles, Signaturen und Einstellungen von `/api/admin/plugins/<id>/bundle`, `…/bundle/signature` und `…/config`. nginx öffnet genau diese drei Pfade, nur GET und HEAD; der Rest von `/api/admin` bleibt 404.
 - „Außerhalb der Organisation“ für send-checks: die Domains aus `lib/mail.nix` (`policies.organisation.externalMail.domains`, abgeleitet) plus die Domains der eigenen Adressen des Nutzers. Absenderkennzeichnung und Empfängerwarnung von Bulwark bleiben aus.
 
 ## Plugin hinzufügen oder entfernen
@@ -64,6 +65,7 @@ Das Plugin spricht den Mesh-Namen `paperless.*` von ursalia über Bulwarks serve
 
 ## Prüfen nach einer Änderung
 
+- `just test-vm bulwark-plugins`: Bundle, Signatur und Einstellungen jedes Plugins durch sunnis nginx-Locations. Vor jedem Bulwark-Update laufen lassen: 1.23 hat die Signaturen auf einen neuen Pfad gelegt, und ohne ihn in nginx lädt kein Plugin.
 - `https://webmail.homelab.example/api/admin/plugins/<id>/bundle` antwortet ohne Login mit 401, `/api/admin`, `/api/admin/plugins` und `/api/admin/config` mit 404, PUT und DELETE auf `…/config` mit 404.
 - Im Browser: die Plugins sind gelistet, die Konsole zeigt keine CSP- oder Frame-Fehler, send-checks warnt bei einer Test-IBAN an eine externe Adresse (nicht senden), reply-all-guardrail fragt ab 6 Empfängern.
 

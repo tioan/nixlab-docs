@@ -50,4 +50,17 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 **Querschnitt auf allen Linux-Hosts:** vmagent schickt Metriken, Vector schickt journald- und nginx-Logs an grammi. CrowdSec liest die nginx/Traefik-Logs auf den öffentlichen Hosts. restic-Backups gehen in Garage-Buckets auf aldrin, für Paperless zusätzlich append-only zu BorgBase.
 **SMB und Exit-Nodes:** Samba nur für das Mesh (`modules/samba-mesh.nix`) stellt die Freigabe „Paperless“ (Paperless' Consume-Verzeichnis) auf ursalia und „Daten“ auf tummi bereit. aldrin und zummi sind NetBird-Exit-Nodes (`modules/netbird-exit-node.nix`).
 
+## Alle Dienste des Inventars { #inventory-services }
+
+Erzeugt aus `inventory.json`, wie die Host-Tabelle unter [Hosts & Rollen](../../hosts/reference/hosts.md#inventory-hosts): jeder Dienst mit Hosts, Kritikalität und Endpunkten. Die Tabelle oben erklärt die Dienste in Worten. Die öffentliche Seite zeigt hier das Beispiel-Lab.
+
+| Dienst | Name | Hosts | Kritikalität | Endpunkte (Erreichbarkeit) |
+| --- | --- | --- | --- | --- |
+| <span id="inv-service-docs"></span>`docs` | Documents | `club-vm` |  | `docs.example.org` (proxy) |
+| <span id="inv-service-login"></span>`login` | Login | `vps` | core | `auth.example.org` (public) |
+| <span id="inv-service-mail"></span>`mail` | Mail |  |  |  |
+| <span id="inv-service-proxy"></span>`proxy` | Reverse proxy | `vps` | core | `proxy.example.org` (public) |
+| <span id="inv-service-route"></span>`route` | Route into the hackerspace | `club-vm` |  |  |
+| <span id="inv-service-storage"></span>`storage` | S3 storage | `nas` |  | `s3.example.org` (lan), `s3-console.example.org` (proxy) |
+
 Weiter mit: [Module](modules.md).
