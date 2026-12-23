@@ -114,15 +114,31 @@ last 10 system generations, then collects everything they do not need.
 
 ## `just openinvento-image`
 
-Build the OpenInvento test image on ursalia and switch to it, no deploy
-needed. Merges upstream main with the refs listed one per line in
-~/Projects/upstream/openinvento/testbuild.refs (outside every repo; origin/pr/N
-means the current head of that upstream PR) in the local throwaway branch
-test/ursalia, never pushed. Runs the backend tests, copies the database,
-restarts, checks /api/health. Conflicts stop it; resolved ones are replayed by
-rerere. Keeps the last 3 images and database copies.
-OPENINVENTO_NO_RESTART=1 only builds and tags, for the first build before the
-container exists.
+Build an OpenInvento test image on ursalia and roll it out on the test system
+openinvento-dev.homelab.example, no deploy needed. It never touches the real
+instance openinvento.homelab.example: that one has an image name of its own and
+gets images through `just openinvento-release` only. Merges upstream main with
+the refs listed one per line in ~/Projects/upstream/openinvento/testbuild.refs
+(outside every repo; origin/pr/N means the current head of that upstream PR)
+in the local throwaway branch test/ursalia, never pushed. Runs the backend
+tests, copies the database, restarts, checks /api/health. Conflicts stop it;
+resolved ones are replayed by rerere. Keeps the last 3 images and database
+copies. OPENINVENTO_NO_RESTART=1 only builds and tags, for the first build
+before the container exists.
+
+## `just openinvento-release sha`
+
+Take the image the test system runs over to the real OpenInvento instance,
+openinvento.homelab.example - the only way an image gets there. Refuses any other
+image, tries its migrations on a copy of the real database first, then asks;
+only "release" goes on. Copies the database, restarts, checks /api/health.
+Keeps the last 10 images and database copies (*.keep files stay).
+
+## `just openinvento-dev-reset`
+
+Delete all data of the test system openinvento-dev and fill it with invented
+sample data (scripts/openinvento-sample.py). Accounts come back at the next
+login. The instance name is fixed: it cannot hit the real one.
 
 ## `just mac-upgrade`
 
@@ -404,6 +420,12 @@ the module passes them; built on ursalia, all of them or the ones named.
 just test-netdebug              all seven
 just test-netdebug selftest     the test bed against itself
 ```
+
+## `just test-stalwart-upgrade`
+
+The rehearsal of a Stalwart upgrade on sunni (#1668), a template outside
+the checks (#2176): first set `previousPackage` in tests/stalwart-oidc.nix
+to the release sunni runs. Built on ursalia.
 
 ## `just forward-probe host`
 
@@ -910,6 +932,13 @@ Setup key for chummi, the Slate 7 Pro travel router on OpenWrt
 printed, never on disk. The join command (pbpaste into ssh) is in that
 file. One-off, valid for 24 h; run again after every `sysupgrade -n`.
 
+## `just netbird-key-cubbi`
+
+Setup key for cubbi, the fallback router (terraform/netbird/
+fallback-router.tf), on the Mac's clipboard: never printed, never on
+disk. The join command (pbpaste into ssh) is in that file. One-off, valid
+for 24 h; run again after every `sysupgrade -n`.
+
 ## `just netbird-key-nanokvm`
 
 Setup key for the NanoKVM Go+ (terraform/netbird/nanokvm.tf), on the
@@ -936,7 +965,8 @@ proxy maintenance too (`just proxy-maintenance`): the statuses below hold
 in both states, only the body differs (the maintenance page for bypass).
 
 Expectations: sso = redirect to the login (mesh.homelab.example), open = past
-the login (any status except sso and 403 - the backend decides), app =
+the login (any status except sso and 403 - the backend decides), own =
+open, but a redirect of the application's own is fine, app =
 like open, and a 404 must carry the application's JSON, block = 403,
 bad = 400 (path traversal is refused by the proxy). The forged
 X-NetBird-User header goes along on every request: bypass and block must
@@ -959,17 +989,11 @@ straight into hosts/grammi/maxmind.yaml. The values are read from the
 environment (MAXMIND_ACCOUNT_ID, MAXMIND_LICENSE_KEY, e.g. through `op run`)
 and reach jq through pipes only, never argv. Refuses to overwrite.
 
-## `just intruvia-image`
+## `just intruvia-oidc-secret`
 
-Build localhost/intruvia:<version> on grammi for the version in
-hosts/grammi/intruvia.json (scripts/intruvia-image.sh; why it is not
-pulled: header of hosts/grammi/intruvia.nix). Run it BEFORE `just deploy
-grammi` with a new version: the deploy restarts the service onto the new
-tag, which has to exist by then. The running one is not touched. Takes a
-few minutes: Maven downloads its dependencies every time. Keeps the last
-two images, the way back for a bad version. Needs Podman on grammi, which
-the module installs only once "enabled" is true in intruvia.json (deploy
-first, then this).
+The Pocket ID client's secret (terraform/pocket-id/intruvia.tf) from Tofu
+state into hosts/grammi/intruvia-oidc.yaml. The file's existence switches
+the sign-in on (hosts/grammi/intruvia.nix).
 
 ## `just intruvia-password`
 
@@ -1265,6 +1289,16 @@ https://bark.homelab.example (phone on NetBird), copy the test URL it shows (the
 bare key works too), then run this. Commit the file, run `just topology`
 (the receiver's scrape job), deploy grammi.
 
+## `just bark-encryption-key`
+
+End-to-end encryption key of the Bark pushes (modules/alertmanager-bark.py,
+#1806): 32 random printable ASCII characters (the app takes the text, not
+bytes), encrypted into hosts/grammi/bark.yaml next to the device key and put
+on the Mac's clipboard once, to paste into the server's settings in the app
+(Encryption: AES256, mode CBC, padding pkcs7, the key; IV is sent per push).
+Needs the device key to exist already and decrypts the file (YubiKey or
+1Password). Run it again to rotate: paste the new key into the app too.
+
 ## `just bambuddy-metrics-token`
 
 Token for ursalia's scrape of Bambuddy's Prometheus endpoint
@@ -1350,16 +1384,17 @@ Bambuddy's OIDC client secret (terraform/pocket-id/bambuddy.tf) from Tofu
 state into hosts/ursalia/bambuddy-oidc.yaml. Run after pocketid-apply has
 created (or replaced) the client.
 
-## `just openinvento-secrets`
+## `just openinvento-secrets instance`
 
 OpenInvento's secrets on ursalia (hosts/ursalia/openinvento.nix): Django's
 SECRET_KEY and the metrics API key, format <8 chars>.<32 chars> like the keys
-OpenInvento generates itself. Once; rotating a value: `sops set`, deploy.
+OpenInvento generates itself. Once per instance (openinvento or the test
+system openinvento-dev); rotating a value: `sops set`, deploy.
 
-## `just openinvento-oidc-secret`
+## `just openinvento-oidc-secret instance`
 
 OpenInvento's OIDC client secret (terraform/pocket-id/openinvento.tf) from
-Tofu state into hosts/ursalia/openinvento-oidc.yaml. Run after pocketid-apply
+Tofu state into hosts/ursalia/<instance>-oidc.yaml. Run after pocketid-apply
 has created (or replaced) the client.
 
 ## `just immich-oidc-secret`

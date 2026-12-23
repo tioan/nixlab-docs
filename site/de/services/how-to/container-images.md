@@ -1,6 +1,6 @@
 # Container-Image aktualisieren
 
-Die wenigen Dienste, die als Podman-Container laufen (auf ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, der ESPHome-Builder), ziehen ihre Images per Digest, nicht per Tag. Ein Tag wie `latest` oder `1.3.1` ist das, was die Registry heute dafür hält; ein Digest ist der Inhalt selbst, so wie der Hash eines Fetchers in Nix. Nichts aktualisiert sich von selbst: kein `podman auto-update` und kein Auto-Update-Label. [`modules/container-pins.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/container-pins.nix) lässt einen Host mit einem davon nicht auswerten (admin/nixlab#305).
+Die wenigen Dienste, die als Podman-Container laufen (auf ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, der ESPHome-Builder; auf grammi: Intruvia), ziehen ihre Images per Digest, nicht per Tag. Ein Tag wie `latest` oder `1.3.1` ist das, was die Registry heute dafür hält; ein Digest ist der Inhalt selbst, so wie der Hash eines Fetchers in Nix. Nichts aktualisiert sich von selbst: kein `podman auto-update` und kein Auto-Update-Label. [`modules/container-pins.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/container-pins.nix) lässt einen Host mit einem davon nicht auswerten (admin/nixlab#305).
 
 ## Wo die Pins liegen
 
@@ -49,6 +49,7 @@ Je Dienst vor dem Deploy:
 
 - **HealthLog**: Migrationen gehen nur vorwärts. Der Container schreibt vor dem Migrieren einen pg_dump nach `/var/lib/healthlog/backups`; der Weg zurück ist, den Bump zurückzunehmen und diesen Dump einzuspielen.
 - **Bambuddy**: migriert ebenfalls beim Start; der Weg zurück ist, den Bump zurückzunehmen, plus der nächtliche pg_dump.
+- **Intruvia** (grammi): Ein Bump braucht zusätzlich das neue `bundleSha256` in `hosts/grammi/intruvia.json`, aus dem Release-Asset `intruvia-deployment-<version>.tar.gz.sha256`; bis dahin schlägt der Build fehl und der wöchentliche Pull Request bleibt ein Entwurf. Konten und Einstellungen liegen in `/var/lib/intruvia/runtime`, in grammis restic-Job. Version 0.6.0 stellt die Kontenablage einmalig um, und 0.3.0 kann das Ergebnis nicht lesen: Der Weg zurück ist der restic-Snapshot von davor.
 - **ESPHome-Builder**: Das Add-on in Home Assistant aktualisiert sich selbst und ist bis zum nächsten Bump voraus. Seine Version-Match-Policy muss auf „release“ bleiben (Settings > Send builds), dann nimmt es jedes stabile Release auf Builder-Seite an.
 
 ## Ein neuer Container

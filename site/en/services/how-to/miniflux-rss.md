@@ -30,6 +30,8 @@ The web UI sits behind the proxy's SSO (`miniflux_users`, `miniflux_admins`). Th
 
 The proxy listener limits requests on these prefixes (429 above 10 per second per client address, and above 10 per minute on `/accounts/ClientLogin`), because Miniflux has no login rate limit. The Fever API is not on the list; it works inside the mesh only.
 
+Repeated wrong passwords on `/accounts/ClientLogin` (six `401` answers) make CrowdSec ban the caller with `LePresidente/http-generic-401-bf` on every bypass path of ursalia. The home line is exempt from this scenario, any other address is not. When testing from elsewhere, send a few requests, not twenty, and lift a ban on ursalia with `cscli decisions delete --ip <address>`.
+
 `/metrics` is not served through nginx. Everything else, including the OIDC login under `/oauth2/`, needs the proxy's SSO or the mesh.
 
 ## First login

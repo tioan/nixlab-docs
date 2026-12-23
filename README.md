@@ -153,7 +153,7 @@ Next: [Tutorial 2: Add and deploy the first host](#tutorial-2-add-and-deploy-the
 
 ### The pieces
 
-- **Hosts:** three rented VMs carry the public services (grammi, zummi, aldrin), ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace hack/makespace, remote-collector at the remote site; gusto, a MacBook, is the admin workstation. → [Hosts & roles](#hosts--roles)
+- **Hosts:** three rented VMs carry the public services (grammi, zummi, aldrin), ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace, remote-collector at the remote site; gusto, a MacBook, is the admin workstation. → [Hosts & roles](#hosts--roles)
 - **One repo for everything:** NixOS and nix-darwin configurations, modules, OpenTofu, DNS and these docs live in this flake. → [Repository layout](#repository-layout)
 - **Mesh:** every server is in a NetBird mesh; root SSH exists only there. The control plane runs on grammi, login goes through Pocket ID on zummi. → [Network](#network), [Access](#access)
 - **Ingress:** only 22/80/443 are open to the public; grammi's reverse proxy publishes the services, behind SSO where they need it. → [Publish a new service](#publish-a-new-service)
@@ -515,6 +515,10 @@ Which names have a maintenance switch:
 
 Side effects: `s3.aldrin` in maintenance means every host's nightly restic backup fails; `auth` in maintenance means nobody can log in anew through Pocket ID. `garage-ui` only has the error pages: its 443 is open publicly, and the maintenance check would run before its mesh-only `allow`/`deny`.
 
+The panel "Public availability" of the dashboard Homelab / Hosts Overview shows a closed web name as "maintenance", about a minute or two after the switch. On Homelab / Public endpoints every probe that fails because of a maintenance, of a web name or a device, shows "maintenance"; the others, such as the redirect on port 80 or the DNS records, stay "up".
+
+The alert PublicServiceDown stays quiet for a closed web name, except for its DNS records, its port 80 and when the host behind it is down.
+
 ### Devices
 
 A device (any host in `inventory.json`: `aldrin`, `ap-dachboden`, `sw-dachboden`) has no page to show. Maintenance silences its alerts in Alertmanager on grammi; it takes effect at once, without a commit or deploy:
@@ -528,6 +532,8 @@ just maintenance sw-dachboden off
 ```
 
 The fourth argument says how long: `12h`, `7d` or the last day (`2027-01-31`, ends 00:00 UTC the day after); without it 24 hours. A reason is required. `just maintenance list` shows the silenced devices and the web names in maintenance together.
+
+The panel "Public availability" of the dashboard Homelab / Hosts Overview shows such a device as "maintenance" instead of "down", about a minute or two after the switch (`hosts/grammi/device-maintenance.nix`); if it answers, it stays "up".
 
 The same silences are listed, made and ended at [alertmanager.homelab.example](https://alertmanager.homelab.example) (Silences) and in Grafana under Alerting, Silences, Alertmanager "Alertmanager".
 
@@ -1236,6 +1242,7 @@ Everything ends up on grammi: **vmagent** on every host sends metrics, **Vector*
 | `smart_selftest_*` | ursalia | self-test log of every disk in `services.diskHealth.devices` (`smartctl -l selftest`), hourly (`nixos-textfile-metrics: modules/disk-health.nix`) |
 | `wifi_link_*` | tummi | `iw dev wlo1 link` (PHY mode, width, MCS, NSS), every 30 s |
 | `node_wifi_*`, `wifi_link_*` | zorlock | `system_profiler SPAirPortDataType -json` every 60 s, same names as on tummi (no receive rate, retries or separate receive PHY mode on macOS; macOS redacts SSID/BSSID without Location Services even for root, shown as "n/a" in the dashboard), plus `wifi_link_noise_dbm` |
+| `apple_content_cache_*` | zorlock | `AssetCacheManagerUtil --json status` every 5 min: active, space used, limit, bytes served to devices and fetched from Apple |
 | `unit_cgroup_*` | all Linux hosts | CPU time and memory per systemd service from its cgroup, every 15 s (`unit-metrics` in `modules/metrics.nix`); counts every process of the unit, containers with `--cgroups=split` included |
 | `esphome_builder_data_bytes` | ursalia | Size of `/var/lib/esphome-builder` (toolchain cache), hourly |
 | `gruffi_power_watchdog_*` | ursalia | Whether gruffi answers, the strip's Wi-Fi over BLE, the decision and its brakes, every 30 s ([gruffi](#power-watchdog)); dashboard "Homelab / gruffi power watchdog" |
@@ -1275,6 +1282,8 @@ The dashboards are JSON in `hosts/grammi/dashboards/`, provisioned from the repo
 | Wi-Fi | ursalia's and zorlock's band (2.4 / 5 / 6 GHz) over time, channel, signal, PHY mode, link rate, traffic, MCS, retries, time associated |
 | Disk Health | SMART of the disks in `services.diskHealth.devices` (ursalia, tummi): status, critical warnings, wear, spare, temperature, data written, ATA error counters, outcome and age of the last self-tests |
 | Fiber modem | Modem on gruffi's `lan2`: optical Rx/Tx power with the class B+ limits, BIP/CRC errors, hardware status, traffic on the Link port; plus gruffi's load, memory, conntrack and `lan2` |
+| Mobile connection | cubbi's 5G modem: connection, technology and operator, SIM 1/2 and PIN tries, RSRP, SNR and RSRQ per radio, throughput, hourly speed test, latency and loss, data per day and over 30 days |
+| Internet lines | gruffi's home line and cubbi's mobile connection side by side: hourly speed test, latency and packet loss, daily means over 30 days, data used by the tests |
 | Bambuddy | 3D printer behind Bambuddy: connection, state, print progress, layers, time left, queue, nozzle, bed and chamber temperatures against their targets, prints and filament totals |
 | gruffi Wi-Fi | gruffi's access points: stations per SSID and band, signal per client (with MAC, not for sharing), traffic and retries, PCI devices |
 | gruffi Wi-Fi radio | gruffi's radios after mt7996app: channel, noise and busy time per radio, stations per SSID, traffic and stations with rate, MCS and airtime (with MAC, not for sharing), neighbours, mt76 transmit counters |
@@ -1289,11 +1298,12 @@ The dashboards are JSON in `hosts/grammi/dashboards/`, provisioned from the repo
 | ESPHome builds | The build server on ursalia: health, ESPHome version, builds and success rate, duration per build and device, CPU and memory next to Paperless, toolchain cache size, warnings. Builds and durations come from the log lines "Starting job …" / "Job … completed/failed" via LogsQL; device-builder has no metrics endpoint |
 | Shared dashboards | Every public dashboard with the link for guests (live from Grafana's API), whether it is paused and which variables it uses (those panels stay empty for guests); every dashboard links here at the top right |
 | Web & Security | nginx and Traefik requests, status codes, durations; CrowdSec bans, alerts, parser hits; row "Threat feeds (Q-Feeds)": entries, age and licence of the Q-Feeds lists (#1455) |
-| short.homelab.example | Short links by state, code lookups by status (redirect vs. unknown code), OpenInvento scans through `/I/`, requests by route, response time, the external check from zummi; traffic from the vhost's own log `shortener.no-crowdsec.log` (nginxlog namespace `shortener`) |
+| short.homelab.example | Short links by state, code and name lookups by status (redirect vs. unknown), OpenInvento scans through `/I/`, requests by route, response time, the external check from zummi; traffic from the vhost's own log `shortener.no-crowdsec.log` (nginxlog namespace `shortener`) |
 | Public endpoints | Every public endpoint from `inventory.json`, over IPv4 and IPv6 separately, probed from another provider (zummi for aldrin, grammi for zummi): now and history, response time, last HTTP status, time left on the served certificate ([`modules/public-probes.nix`](modules/public-probes.nix), #169). The mail listeners on sunni (SMTP 25 with STARTTLS, submissions 465, IMAPS 993) are probed the same way, banner and certificate only: no mail sent, no login (#882); SMTP 25 comes from grammi because IONOS blocks outbound port 25 by default, the other two from zummi; their row is on *Homelab / Stalwart* |
 | Garage (S3 storage) | aldrin's Garage: cluster health, disk, S3 requests/errors/duration, resync and GC queues |
 | VictoriaMetrics & VictoriaLogs | Ingest rate, disk usage, query duration, active series |
 | zorlock (Mac mini) | mactop: thermal state, CPU/GPU, power, DRAM bandwidth, temperatures, memory, fan (no GPU frequency: mactop reports 0 on the M6); Ollama requests, speed, model load times |
+| Apple Content Caching | zorlock's cache for Apple downloads: status, space used against the limit, served to devices against fetched from Apple, downloads saved |
 
 **Expected vs. known peers (NetBird):** "expected" is computed by OpenTofu from the policies with the group membership at the last `just netbird-apply` (example: aldrin 6, grammi 8, cuckoosegg 4). "known" is what the management server really distributes. A device that joins later raises known at once, expected only after the next apply + deploy of grammi – on purpose, so a new peer is visible. The model ignores posture checks; see the header of `expected-peers.tf`.
 
@@ -1413,6 +1423,7 @@ The input repos have their own checks. Here, `inputMetrics.<input>` lists their 
 | RemoteUplinkDown, RemoteSiteUnreachable | `nixlab_remote_uplink_connected` | one uplink of the remote site disconnected for 30 min; none for 10 min |
 | RemoteUplinkFlapping | `nixlab_remote_uplink_connected_since_timestamp_seconds` | an uplink started at least 4 new sessions within 30 min; stays up 15 min after |
 | DectTunnelDown, DectRadioDown | `nixlab_dect_tunnel_up`, `nixlab_dect_radio_up` | the mobile DECT box has had no WireGuard handshake for 30 min (it fires while the box is unplugged on purpose, too); its DECT radio down for 15 min (nixlab#1762) |
+| CellularDown, CellularSignalWeak, CellularSignalNoisy, CellularReadStale | `nixlab_cellular_*` | cubbi's modem: interface down for 15 min; hourly mean of the best radio below -115 dBm RSRP or below 0 dB SNR for 1 h; modem not read for 15 min (nixlab#2178) |
 | ModemRxPowerOutOfSpec, ModemTxPowerOutOfSpec | `modem_pon_rx_power_dbm`, `modem_pon_tx_power_dbm` | Rx outside -27 to -8 dBm, Tx outside +0.5 to +5 dBm, 5 min each (ITU-T G.984.2, table A.1, class B+; whether the Telekom line is B+ is not confirmed) |
 | ModemRxPowerDropped, ModemBipErrors, ModemUnreachable | `modem_pon_rx_power_dbm`, `modem_pon_rx_bip_crc_total`, `modem_scrape_success` | Rx 3 dB below the 7-day average for 1 h; BIP/CRC rising for 15 min; modem not answering for 10 min (all three thresholds our own choice) |
 | ModemHardwareFault | `modem_hardware_ok` | the modem reports a hardware fault for 5 min |
@@ -1476,6 +1487,8 @@ The input repos have their own checks. Here, `inputMetrics.<input>` lists their 
 **Bark, the second push channel:** <a id="bark"></a>[Bark](https://github.com/Finb/Bark) is an iOS app that keeps received pushes in a list, where the HA push disappears once it is tapped. grammi runs its server, [bark-server](https://github.com/Finb/bark-server) (`modules/bark-server.nix`, `hosts/grammi/bark.nix`), mesh only at `bark.homelab.example`, and the receiver `alertmanager-bark` (`modules/alertmanager-bark.nix`, `127.0.0.1:9099` only). Alertmanager sends Bark the same groups as HA, with the same mutes, except the Watchdog: the routes are generated for both receivers in `hosts/grammi/alerting.nix` (`toPhone`). One notification per group: title `nixlab: <alert> · <host>`, the first five summaries, level `timeSensitive`. The resolve replaces it (same id) with `Behoben: <alert> · <host>` at level `passive`; nothing is deleted. A failed push is answered with 502, so Alertmanager retries, and `AlertmanagerNotificationsFailing` becomes an issue if it keeps failing. HA stays the primary channel: it can clear a push remotely and runs the dead man's switch.
 
 Set up the phone: with NetBird connected, add the server `https://bark.homelab.example` in the app, copy the test URL it shows and run `just bark-device-key`; then `git add` the new file, run `just topology`, commit and deploy grammi. Until `hosts/grammi/bark.yaml` exists the receiver is off; bark-server runs without it. NetBird is needed to register only, pushes come through Apple. The device key is all it takes to push to the phone, so it is in sops, in no access log (Traefik logs nothing for this name, and the package is patched to leave URL and body out of its own) and never in the receiver's messages. The server's data (`/var/lib/bark-server`, registrations only) is not backed up: after a loss, add the server again and store the new key.
+
+**End-to-end encryption of the Bark pushes:** with `bark_encryption_key` in `hosts/grammi/bark.yaml`, `alertmanager-bark` encrypts `title` and `body` (AES-256-CBC in the process with Python `cryptography`, so the key is in no argument list; a new 16-character IV per push, sent as `iv`) and sends them as `ciphertext`; `id`, `group` and `level` stay readable because the replace by `id` and the level need them. Bark-server and Apple then cannot read the title or the summaries. Alert name and host stay readable in the `id` (for example `nixlab-DiskFull-tummi`). Before encrypting, the text is cut to at most 2600 bytes of JSON so the push stays under APNs' limit of 4096 bytes. Set it up: `just bark-encryption-key` writes the key into sops and onto the clipboard; paste it into the server's settings in the app (AES256, CBC, pkcs7), commit the file, deploy grammi. Without the key the pushes stay plain text.
 
 **Testing:** `just alert-test` sends a synthetic alert `Test` through Alertmanager's API on grammi (grammi has no `amtool`). It goes to the phone only (HA and Bark), never becomes an issue and goes away by itself after 5 min. `just alert-test TestIssue` tests the way to the issues: an issue `[alert] TestIssue on test` after about 1 min, closed once the alert ends after 5 min. End to end: `systemd-run --unit=alerting-selftest false` on a host, UnitFailed arrives within about 5 min; the resolve follows once the failure drops out of the 30 min window.
 
@@ -1951,22 +1964,22 @@ Next: [Network](#network).
 
 ## Certificate for the LuCI of an OpenWrt device
 
-The LuCI of the OpenWrt devices on the management network (APs, switches) gets a Let's Encrypt certificate from ursalia (nixlab#389). The devices run no ACME client: `hosts/ursalia/luci-cert-push.nix` orders one certificate per device through dns01proxy on grammi and pushes it over SSH. Names are the device names under the lab domain (`ap-dachboden.homelab.example`), answered only by gruffi's dnsmasq; they show up in the CT logs.
+The LuCI of the OpenWrt devices on the management network (APs, switches) gets a Let's Encrypt certificate from ursalia (nixlab#389). The devices run no ACME client: `hosts/ursalia/luci-cert-push.nix` orders one certificate per device through dns01proxy on grammi and pushes it over SSH. Names are the device names under the lab domain (`ap-dachboden.homelab.example`), answered only by gruffi's dnsmasq; they show up in the CT logs. cubbi is the exception: ursalia reaches it over the mesh, and its name is its NetBird peer name (`cubbi.peer.homelab.example`).
 
 ### How it works
 
 - **Order:** `security.acme.certs.<name>` on ursalia, with lego's `httpreq` provider against `https://acme.homelab.example:8446` (dns01proxy account `luci`, allowed only for the device names). It is ursalia's own ACME account, so its CAA pin already covers the names. The deSEC token of ursalia does not widen: the certificates do not use the `desec` provider.
 - **Push:** the textfile writer `luci-cert-push` runs every 6 hours. It compares the certificate ursalia holds with the one the device serves on 443. If they differ, it sends chain and key over SSH to the forced command `/usr/libexec/luci-cert-install` (`openwrt/luci-cert-install.sh`), which writes uhttpd's certificate files (`uhttpd.main.cert` and `.key`, `/etc/uhttpd.crt` and `.key` by default) and restarts uhttpd. A factory reset or a new image is repaired by the next run.
 - **The SSH key** is restricted in the device's `authorized_keys` (`restrict,command=...`, `openwrt/ap/gen-files.sh`): it can install a certificate and do nothing else. The device's host key is pinned from the inventory.
-- **Access:** gruffi's firewall rules ursalia → device on tcp 22 and 443 (from the same inventory services). The proxy is reached through the NetBird policy `shelly-runner-acme`, which covers ursalia.
+- **Access:** gruffi's firewall rules ursalia → device on tcp 22 and 443 (from the same inventory services); for a device with a `mesh` endpoint a NetBird policy instead (cubbi: `ursalia-to-cubbi`). The proxy is reached through the NetBird policy `shelly-runner-acme`, which covers ursalia.
 - **Metrics and alerts:** `nixlab_luci_cert_push_synced`, `_push_success`, `_not_after_timestamp_seconds`; alert `LuciCertNotSynced`. The certificate's renewal itself is watched by `CertExpiring`, a silent timer by `TextfileWriterStale`.
 
 ### A new device
 
-1. Inventory: a service `luci-<host>-web` with one `lan` endpoint (the name) and `"hosts": ["<host>"]`; the host needs `sshHostKeys` and a fixed IPv4 address.
+1. Inventory: a service `luci-<host>-web` with one `lan` endpoint (the name) and `"hosts": ["<host>"]`; the host needs `sshHostKeys` and a fixed IPv4 address. Reached over the mesh: a `mesh` endpoint with the peer name instead, no fixed address, a NetBird policy ursalia → device on 22 and 443; `just gruffi-dns-apply` and gruffi's rules do not apply then.
 2. `just desec-names` (the name goes to grammi's token), `just desec-apply`, `just dns-gen` (the CAA pin), `just dns-push`, `just gruffi-dns-apply` (the A record).
 3. Deploy grammi (account allow list), gruffi (firewall rules), ursalia.
-4. The device needs the installer and the runner's public key: a new image (for the access points only: `openwrt/ap/gen-files.sh` installs `/usr/libexec/luci-cert-install` and the `authorized_keys` line; `openwrt/gs1900-8hp/gen-files.sh` does not, so switches need the manual way for now), or by hand: copy `openwrt/luci-cert-install.sh` to `/usr/libexec/luci-cert-install` (mode 755) and add `restrict,command="/usr/libexec/luci-cert-install" <contents of hosts/ursalia/luci-cert-push.pub>` to `/root/.ssh/authorized_keys`.
+4. The device needs the installer and the runner's public key: a new image (for the access points and cubbi: `openwrt/ap/gen-files.sh` and `openwrt/cubbi/gen-files.sh` install `/usr/libexec/luci-cert-install` and the `authorized_keys` line; `openwrt/gs1900-8hp/gen-files.sh` does not, so switches need the manual way for now), or by hand: copy `openwrt/luci-cert-install.sh` to `/usr/libexec/luci-cert-install` (mode 755) and add `restrict,command="/usr/libexec/luci-cert-install" <contents of hosts/ursalia/luci-cert-push.pub>` to `/root/.ssh/authorized_keys`.
 5. Check: `systemctl start luci-cert-push` on ursalia, then `curl -sv https://<name>/` verifies, and `nixlab_luci_cert_push_synced` is 1.
 
 ### First setup
@@ -1994,6 +2007,8 @@ Per call: an ephemeral ed25519 key, signed with `-V +30m` and a unique serial (t
 Refused while another `ssh-sk-helper` or `ssh-keygen` holds the YubiKey (a git signature, an ssh login): `lab-cert` retries once after 3 seconds, then stops.
 
 Each issuance appends one JSON line to `$XDG_STATE_HOME/lab-cert/issuances.jsonl`: `v`, `serial`, `keyid`, `kind`, `principals`, `hosts`, `session`, `issue`, `reason`, `issued_at`, `valid_until`.
+
+It then rewrites the counters in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` from that log: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` and `lab_cert_last_issued_timestamp_seconds{kind}`. The usage exporter ([claude-usage](https://github.com/admin/nixlab/tree/main/scripts/claude-usage)) pushes the `lab_cert_*` lines of that file with its own metrics, so there is no new shipper. The dashboard "Homelab / Agent SSH certificates" shows them.
 
 ### Status
 
@@ -2282,6 +2297,8 @@ Both wrappers write one JSON line per request to the journal (`journalctl -t lab
 **Validity limit:** sshd itself does not limit how long a certificate is valid, so both wrappers read the validity from the certificate and refuse (and log `refused-lifetime`) anything valid longer than `lab.ssh.userCA.maxValiditySeconds` (default 3600) or without an end. There is no revocation list; a certificate ends by expiry.
 
 **Dashboard:** `hosts/grammi/dashboards/agent-certificates.json` (Homelab / Agent SSH certificates, [admin/nixlab#1965](https://github.com/admin/nixlab/issues/1965)) reads the wrappers' JSON lines (journal tags `lab-agent-read` and `lab-agent-root`) and sshd's login lines from VictoriaLogs: certificate logins, root certificate logins, commands and refusals per host and key ID. No new shipper: the lines come with each host's journal. `tests/agent-certificates-dashboard.nix` runs the panels' queries against sample lines.
+
+**Notice on root logins:** every root certificate login sends a push message (alert `AgentRootCertLogin`, phone only, never an issue, not held back by the night or the upgrade window). A root login from an address other than gusto's mesh address (`terraform/netbird/admin-peers.json`) also opens an alert issue (`AgentRootCertLoginUnexpectedSource`). Rules: `hosts/grammi/alerting/agent-certificates.nix`, tested against sample log lines in `tests/agent-certificates-dashboard.nix`. Issued certificates are counted by `lab-cert` on gusto ([30-minute SSH certificates](#30-minute-ssh-certificates-for-the-agent)) and shown on the dashboard.
 
 ### Certificates: deSEC tokens and CAA
 
@@ -2653,7 +2670,7 @@ All per name, under `services.crowdsecWaf.hosts."<name>"`:
 | `cloud.homelab.example` (OpenCloud) | block; `no-server-side-scripts` off on `/remote.php`, `/status.php`, `/ocs/`; CRS 911100 off for WebDAV methods, PUT, PATCH and DELETE, CRS 942290 off on `/graph/`; POST/PUT/PATCH bodies on `/remote.php/dav/`, `/remote.php/webdav/`, `/dav/`, `/data/` not inspected | the sync clients use ownCloud's paths and WebDAV; uploads with `proxy_request_buffering off` |
 | `mail.homelab.example` (Stalwart: OAuth login, JMAP) and `webmail.homelab.example` (Bulwark) | detect from the first deploy (with #911), then block; webmail: CRS 911100 off for PUT and DELETE under `/api/auth/` (Bulwark's session and token routes) and on `/api/plugin-secrets` (plugin credentials), POST bodies under `/api/plugin-proxy` not inspected (Paperless uploads, #1169); mail: `no-server-side-scripts` and `foreign-stack-probing` off on `/jmap/download/`; POST bodies under `/jmap` not inspected; out-of-band CRS false positives off (#968): webmail 930120 under `/api/auth/` (refresh token cookie); mail 932115 on `POST /api/auth`, 930120 on `POST /auth/token`, 941370 under `/jmap/download/`, 911100 for the DAV methods under `/dav/` | downloads carry the attachment's file name in the path; uploads up to 50 MB and drafts with HTML, which the out-of-band CRS reads as XSS (#853, #695) |
 | `karakeep.homelab.example` (Karakeep's proxy listener) | block; CRS 911100 off for PUT, PATCH and DELETE under `/api/v1/` | the REST API (floccus, apps) uses them; six in one sync banned the home line (#544) |
-| `openinvento.homelab.example` (OpenInvento's proxy listener) | block; CRS 911100 off for PUT, PATCH and DELETE under `/api/` | the app edits and deletes through its REST API |
+| `openinvento.homelab.example` and `openinvento-dev.homelab.example` (OpenInvento's proxy listener) | block; CRS 911100 off for PUT, PATCH and DELETE under `/api/` | the app edits and deletes through its REST API |
 | `readeck.homelab.example` (Readeck's proxy listener) | block, CRS in band (see Hosts); CRS 911100 off for PATCH and DELETE | labels, highlights and removals use them; the method allowlist still applies (#571) |
 | `miniflux.homelab.example` (Miniflux's proxy listener) | block; CRS 911100 off for PUT and DELETE under `/v1/` | the REST API edits and removes feeds, entries and categories with them (#1556) |
 | `short.homelab.example`, `fotos.homelab.example`, `grafana.homelab.example` (public dashboard paths only) | block | public, no login, only scanners in the detect data |
@@ -2675,7 +2692,7 @@ A body over 10 MiB is judged by its first 10 MiB (`SetBodySizeExceededAction("pa
 
 ### Home line
 
-The home connection has a dynamic address and has been banned before: `http-crawl-non_statics` and `http-probing` caught a workstation running `tofu apply` and the first nightly prebuild. Since #444 (once deployed), CrowdSec drops the ban for those scenarios (and `homelab/http-malformed-request`, plus `http-admin-interface-probing` since the webmail's public-path test banned the line on sunni, #853) when the source is the resolved IPv4 address or in the resolved IPv6 prefix:
+The home connection has a dynamic address and has been banned before: `http-crawl-non_statics` and `http-probing` caught a workstation running `tofu apply` and the first nightly prebuild. Since #444 (once deployed), CrowdSec drops the ban for those scenarios (and `homelab/http-malformed-request`, plus `http-admin-interface-probing` since the webmail's public-path test banned the line on sunni, #853, and `LePresidente/http-generic-401-bf` since six wrong passwords on Miniflux's `/accounts/ClientLogin` banned it on ursalia, #2003) when the source is the resolved IPv4 address or in the resolved IPv6 prefix:
 
 - gruffi keeps a dyndns name on the line's addresses (`uplinks.home.dyndnsName` in `inventory.json`; A the IPv4, AAAA gruffi's own address in the delegated prefix). The name sits in a zone of its own, `dyn.homelab.example`, delegated by DNSControl: deSEC's minimum TTL is per zone, 900 s for `homelab.example`, and the dyndns zone gets a lower one. The script `openwrt/gruffi/ddns-home.sh` runs when the line comes up and every 15 minutes; its deSEC token may write only those two records (`terraform/desec-tokens`).
 - On the public hosts a postoverflow whitelist (`modules/crowdsec-dynamic-allow.nix`) resolves the name whenever a scenario overflows and drops the ban if the source is in the A address or the AAAA's prefix (`ipv6PrefixLength` from the inventory). A failed lookup means no exemption.
@@ -2712,7 +2729,7 @@ Alerts (`hosts/grammi/alerting/security.nix`): `WafAppsecDown` (no answer for 5 
 | --- | --- | --- |
 | zummi | `auth.homelab.example` | block (since 2026-11-08) |
 | aldrin | `short.homelab.example`, `fotos.homelab.example` | block (#4) |
-| ursalia | `openinvento.homelab.example` (OpenInvento's proxy listener, before its public lost-and-found paths) | block (#503); exception under `/api/` above |
+| ursalia | `openinvento.homelab.example` and `openinvento-dev.homelab.example` (OpenInvento's proxy listener, before its public paths: the finder's page, public collections and the sales page, #2277) | block (#503); exception under `/api/` above |
 | ursalia | `karakeep.homelab.example` (proxy listener) | block (the host's default); exception under `/api/v1/` above |
 | ursalia | `readeck.homelab.example` (proxy listener) | block, with a method allowlist (GET, HEAD, POST, PATCH, DELETE, OPTIONS); CRS in band in `detect` since the deploy of #571 (a match is alerted, not refused; `block` follows after a day or two without false alarms; option `crsInBand`, own CRS-only matches feed no ban) |
 | ursalia | `miniflux.homelab.example` (proxy listener) | block, with a method allowlist (GET, HEAD, POST, PUT, DELETE, OPTIONS); exception under `/v1/` above |
@@ -3490,7 +3507,7 @@ Next: [Update a container image](#update-a-container-image).
 
 ## Update a container image
 
-The few services that run as Podman containers (on ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, the ESPHome builder) pull their images by digest, not by tag. A tag such as `latest` or `1.3.1` is whatever the registry says it is today; a digest is the content itself, just as a fetcher's hash is in Nix. Nothing updates on its own: there is no `podman auto-update` and no auto-update label. [`modules/container-pins.nix`](modules/container-pins.nix) refuses to evaluate a host that has either (admin/nixlab#305).
+The few services that run as Podman containers (on ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, the ESPHome builder; on grammi: Intruvia) pull their images by digest, not by tag. A tag such as `latest` or `1.3.1` is whatever the registry says it is today; a digest is the content itself, just as a fetcher's hash is in Nix. Nothing updates on its own: there is no `podman auto-update` and no auto-update label. [`modules/container-pins.nix`](modules/container-pins.nix) refuses to evaluate a host that has either (admin/nixlab#305).
 
 ### Where the pins are
 
@@ -3539,6 +3556,7 @@ Per service, before deploying:
 
 - **HealthLog**: migrations are forward-only. The container writes a pg_dump to `/var/lib/healthlog/backups` before migrating, so the way back is reverting the bump and restoring that dump.
 - **Bambuddy**: also migrates on start; the way back is reverting the bump plus the nightly pg_dump.
+- **Intruvia** (grammi): a bump also needs the new `bundleSha256` in `hosts/grammi/intruvia.json`, from the release asset `intruvia-deployment-<version>.tar.gz.sha256`; until then the build fails and the weekly pull request stays a draft. Accounts and settings are in `/var/lib/intruvia/runtime`, in grammi's restic job. Version 0.6.0 converts the account store once and 0.3.0 cannot read the result: the way back is the restic snapshot from before.
 - **ESPHome builder**: the Home Assistant add-on updates itself and runs ahead until the next bump. Its version-match policy has to stay at "release" (Settings > Send builds), which accepts any stable release on the builder's side.
 
 ### A new container
@@ -4078,6 +4096,8 @@ The web UI sits behind the proxy's SSO (`miniflux_users`, `miniflux_admins`). Th
 
 The proxy listener limits requests on these prefixes (429 above 10 per second per client address, and above 10 per minute on `/accounts/ClientLogin`), because Miniflux has no login rate limit. The Fever API is not on the list; it works inside the mesh only.
 
+Repeated wrong passwords on `/accounts/ClientLogin` (six `401` answers) make CrowdSec ban the caller with `LePresidente/http-generic-401-bf` on every bypass path of ursalia. The home line is exempt from this scenario, any other address is not. When testing from elsewhere, send a few requests, not twenty, and lift a ban on ursalia with `cscli decisions delete --ip <address>`.
+
 `/metrics` is not served through nginx. Everything else, including the OIDC login under `/oauth2/`, needs the proxy's SSO or the mesh.
 
 ### First login
@@ -4230,7 +4250,7 @@ Services are named by function, not by product. There are three kinds of reachab
 | `mesh` | NetBird management/dashboard | grammi | public (Traefik terminates TLS) |
 | `s3.aldrin` | Garage S3 API | aldrin | public (nginx) |
 | `cloud` | OpenCloud | aldrin | public (nginx), login via Pocket ID; not behind the reverse proxy, its SSO would stop the sync clients |
-| `short.homelab.example` | URL shortener (Chhoto URL) | aldrin | public (nginx), codes without login, management at `/admin/manage/` via Pocket ID |
+| `short.homelab.example` | URL shortener (Chhoto URL) | aldrin | public (nginx), codes and names without login, management at `/admin/manage/` via Pocket ID. Codes (Crockford Base32) and names work in any upper/lower case; enter a name in lower case, a code with the same letters wins (`hosts/aldrin/shortener-nginx.nix`) |
 | `mealie` | Mealie | grammi | reverse proxy + SSO, API for the techo5 Shows on the mesh ([how-to](#mealie-recipes-on-a-techo5-show)); `rezepte` redirects to it until the end of the transition (#603) |
 | `traccar` | Traccar | grammi | mesh only (the Traccar Manager app cannot pass the proxy's SSO); device ingest for Teltonika trackers directly public at `teltonika-obd.homelab.example:5027` (TLS) |
 | `grist` | Grist | grammi | reverse proxy + SSO |
@@ -4247,7 +4267,8 @@ Services are named by function, not by product. There are three kinds of reachab
 | `ollama` | Ollama (behind Caddy) | zorlock | mesh only |
 | `healthlog` | [HealthLog](https://github.com/MBombeck/HealthLog) ([`0497d60`](https://github.com/MBombeck/HealthLog/tree/0497d60a893784e709899cdb6fbdf155ef29e3e3) by Marc Bombeck) | ursalia | mesh only (the iOS app needs NetBird too), login via Pocket ID only (group `healthlog_users`); its own encrypted off-host copies in Garage on aldrin (bucket `healthlog-backups`, 30 days) |
 | `bambuddy` | [Bambuddy](https://github.com/maziggy/bambuddy) ([`98ecaf5`](https://github.com/maziggy/bambuddy/tree/98ecaf5020e3a20a5de49859b8ad5a754d5ad85c) by MartinNYHC) | ursalia | through the reverse proxy with SSO (groups `bambuddy_user` / `bambuddy_admin`), then Bambuddy's own login via Pocket ID; printers by IP in LAN mode; virtual printer for Bambu Studio on ursalia's LAN address (ports in the home LAN only, from outside via the NetBird route into the home LAN) |
-| `openinvento` | [OpenInvento](https://github.com/openinvento/openinvento) (mrtncode), test system from upstream `main` and unreleased branches | ursalia | through the reverse proxy with SSO (groups `inventar_users` / `inventar_admins`), then login via Pocket ID without another prompt; the finder's page of the publicpage module (`/i/…` and `/api/publicpage/scan/…`; the owner's `/api/publicpage/entries/…` stays behind SSO) is public (`openinvento_publicpage` in `reverse-proxy.tf`, on since 2026-11-20; the contact limit counts per worker, so up to 10 messages an hour per IP, openinvento#168); `inventar` redirects here; image built locally with `just openinvento-image` |
+| `openinvento` | [OpenInvento](https://github.com/openinvento/openinvento) (mrtncode), the real inventory | ursalia | through the reverse proxy with SSO (groups `inventar_users` / `inventar_admins`), then login via Pocket ID without another prompt; the finder's page of the publicpage module (`/i/…`, `/api/publicpage/scan/…` and `/api/publicpage/label/…`; public collections and the sales page, `/public/collections/…` and `/public/sales/…` with their API paths, have flags of their own, on since 2026-12-22, #2277; the owner's `/api/publicpage/entries/…` stays behind SSO) is public (`openinvento_publicpage` in `reverse-proxy.tf`, on since 2026-11-20; the contact limit counts per worker, so up to 10 messages an hour per IP, openinvento#168); `inventar` redirects here; image built on the host, gets there only with `just openinvento-release <sha>` from the test system |
+| `openinvento-dev` | OpenInvento, test system from upstream `main` and unreleased branches, with invented data (`just openinvento-dev-reset`) and without a backup | ursalia | the same as `openinvento`, public pages included; container, database, secrets and Pocket ID client of its own; `just openinvento-image` builds and rolls out here only |
 | `karakeep` | [Karakeep](https://github.com/karakeep-app/karakeep) (bookmarks, smart lists, AI tags) | ursalia | in the mesh directly (app, browser extension, floccus with their API keys); from outside through the reverse proxy: the web UI after SSO (`karakeep_users`), the REST API `/api/v1/` without the proxy's login (API keys); login via Pocket ID only |
 | `readeck` | [Readeck](https://codeberg.org/readeck/readeck) (read-later, OPDS) | ursalia | in the mesh directly; from outside through the reverse proxy: the web UI after SSO (`readeck_users` / `readeck_admins`), the apps' paths (`/api/`, `/opds/`, `/bm/`, `/.well-known/`, share links under `/@b/`) without the proxy's login, Readeck checks its own tokens |
 | `miniflux` | [Miniflux](https://miniflux.app) (feed reader, Google Reader API for Reeder Classic) | ursalia | in the mesh directly; from outside through the reverse proxy: the web UI after SSO (`miniflux_users` / `miniflux_admins`), the client APIs (`/v1/`, `/reader/`, `/accounts/`) without the proxy's login, Miniflux checks its own credentials; login via Pocket ID ([RSS with Miniflux](#rss-with-miniflux)) |
@@ -4304,7 +4325,7 @@ The modules under `modules/` carry the configuration shared by all hosts; every 
 | [netbird-group-sync.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-group-sync.nix) | grammi's part of the Pocket ID → NetBird group sync (`services.netbirdGroupSync` from the input [netbird-extras](https://github.com/tioan/nixos-netbird-extras), #763): config from `terraform/netbird/group-sync.json`, credentials from sops, Pocket ID over zummi's mesh name, metrics `nixlab_netbird_group_sync_*` | `netbirdApiUrl`, `pocketId.{url,connectAddress}`, `netbirdTokenFile`, `pocketIdApiKeyFile`, `configFile`/`settings`, `tokenUsers`, `peopleSource`, `userAgent`, `interval`, `connectRetrySeconds`, `metricPrefix`; check `netbird-group-sync` |
 | [bark-server.nix](modules/bark-server.nix), [bark.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/bark.nix) | grammi's bark-server (mesh only, behind Traefik, no access log) |
 | [alertmanager-bark.nix](modules/alertmanager-bark.nix) | the alert receiver for the Bark app: one push per group, replaced on resolve |
-| [intruvia.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/intruvia.nix) | grammi's Intruvia, a viewer for the CrowdSec alerts of the lab: OCI container from an image built on the host, PostgreSQL role with a password over loopback, Traefik router for a name that exists in the mesh only | version, commit and base images in `hosts/grammi/intruvia.json`; database password from `hosts/grammi/intruvia.yaml` (`just intruvia-secret`); `just intruvia-image`, `just intruvia-password`; expiry of the hosts' ingest tokens in `hosts/grammi/intruvia-tokens.json` (alert IntruviaTokenExpiring) |
+| [intruvia.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/intruvia.nix) | grammi's Intruvia, a viewer for the CrowdSec alerts of the lab: OCI container from upstream's image, sign-in through Pocket ID next to a local `admin`, PostgreSQL role with a password over loopback, Traefik router for a name that exists in the mesh only | image pin in `hosts/grammi/container-images.json`, hash of the release bundle in `hosts/grammi/intruvia.json`; database password from `hosts/grammi/intruvia.yaml` (`just intruvia-secret`); OIDC client in `terraform/pocket-id/intruvia.tf`, its secret from `hosts/grammi/intruvia-oidc.yaml` (`just intruvia-oidc-secret`); `just intruvia-password`; expiry of the hosts' ingest tokens in `hosts/grammi/intruvia-tokens.json` (alert IntruviaTokenExpiring) |
 | [netbird.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird.nix), [netbird-proxy.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-proxy.nix), [netbird-debug-upload.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-debug-upload.nix), [netbird-geolite.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-geolite.nix) | grammi's part of the NetBird control plane; the modules come from the input [netbird-server](https://github.com/tioan/nixos-netbird-server) (#763): combined server on local PostgreSQL with secrets from sops, Traefik routers `mesh-*` with the lab's middlewares, reverse proxy behind Traefik's SNI passthrough, debug bundle upload server, GeoLite age `nixlab_netbird_geolite_*` | `services.netbirdCombined` (`domain`, ports, `secretFiles`, `store.engine`, `database.createLocally`, `settings`, `setupPat`, `traefik.*`, `geoliteMetrics.*`), `services.netbirdProxy`, `services.netbirdUpload` (`name` = `netbird-debug-upload`); VM tests `netbird-server-combined`, `netbird-server-proxy`, `netbird-server-upload`, check `netbird-server-eval` |
 | [ssh.nix](modules/ssh.nix) | Who may log in from where: root only on the mesh address, TCP forwarding only on the mesh, `AllowUsers`; no sshd penalties for the admin devices | keys stay per host |
 | [ssh-user-ca.nix](modules/ssh-user-ca.nix) | SSH user CA for the agent's short-lived certificates: principals `agent-read` and `agent-root@<host>` with forced commands that log to the journal; off while `lab.ssh.userCA.keyFiles` is empty (#1962) | `lab.ssh.userCA`: `keyFiles`, `maxValiditySeconds`, `readJournalUnits` |
@@ -4772,6 +4793,7 @@ Both Macs are peers in the NetBird mesh, but they get their client in two differ
 - **Rosenpass** is turned off by the same job (off mesh-wide for good since 2026-10-24, see below), the client's local Prometheus endpoint (`127.0.0.1:9191`, scraped by vmagent) on – nix-darwin's module has no `config.d` like the NixOS one.
 - After a reboot zorlock joins the mesh only once FileVault has been unlocked (over SSH from the home LAN), because the daemon lives on the data volume. Over Wi-Fi the unlock worked in the test of 2026-11-06 with "Limit IP Address Tracking" and "Private Wi-Fi Address" off, and not with both on. They were changed together; whether one of them alone is enough is not known.
 - **macOS updates** are installed with `just upgrade-macos zorlock` (never unattended). `softwareupdate --restart` restarts with an authenticated restart: on the 27.2 → 27.2.1 update of 2026-11-25 zorlock came back into the mesh by itself, without the FileVault prompt, 234 s after going down. Should that ever fail, the unlock from the home LAN remains; so the recipe only starts when zorlock's current LAN address answers from here, and prints the command for it.
+- **Apple Content Caching** (`hosts/zorlock/content-caching.nix`): zorlock keeps macOS, iOS, App Store and iCloud downloads (up to 40 GB together) and serves them to devices in its own subnet. It fills on demand; there is no preloading. Limit and content come from a configuration profile, `/etc/nixlab/content-caching.mobileconfig`, installed by hand on zorlock (again after a change of it). `AssetCacheLocatorUtil` on a Mac shows whether it finds the cache.
 - **Weekly restart:** Saturdays at 04:30, once the boot is two days old, zorlock restarts itself with `fdesetup authrestart` and the password from `hosts/zorlock/authrestart.yaml` (`hosts/zorlock/reboot.nix`, log `/var/log/planned-reboot.log`). Without that file there is no job. If it ever stays at the FileVault screen, unlock it from the home LAN as above.
 
 That is what a server needs: no GUI session (zorlock should stay logged out, Ollama counts free RAM), coming back by itself, the same client version as the rest of the mesh, and metrics.
@@ -4884,7 +4906,7 @@ Four rented VMs (grammi, zummi, aldrin, sunni) carry the public services, ursali
 | aldrin | NixOS, rented VM | Garage S3 (`s3.aldrin.homelab.example`), `garage-ui`, backup target for restic, docs site (`doku`), Immich Public Proxy (`fotos` from outside), OpenCloud (`cloud`), Chhoto URL (`short.homelab.example`) | Own garage-ui package built from upstream (`pkgs/garage-ui.nix`, no fork since 0.13.0); Secure Boot with lanzaboote: UEFI (Proxmox OVMF at realtox), own PK/KEK kept offline in sops (`hosts/aldrin/secureboot-{pk,kek}.yaml`) and only the host's db key enrolled, no Microsoft keys; enabled (user) since 2026-12-15, Setup Mode off, checked over SSH (#418) |
 | sunni | NixOS, rented VM (eth-fra) | Mail: Stalwart for homelab.example, personal.example and family.example (replaces mailbox.org, #853) | The backup MX is Postfix on aldrin; vTPM present but unused, no LUKS (decision 2026-12-05); see the [inventory](#inventory) for the contract |
 | gw-remote | NixOS container in aldrin's configuration (`containers.gw-remote`, `hosts/gw-remote/`) | OpenVPN server for the remote site's ER7206 router, NetBird routing peer into its networks (#84) | Not a flake configuration of its own; down whenever aldrin is down |
-| ursalia | NixOS, bare metal (ASRock NUC BOX-1260P) | Paperless-ngx 3 + paperless-gpt (`paperless`), HealthLog (`healthlog`), Immich (`fotos`), Karakeep (`karakeep`), Readeck (`readeck`), Atuin sync (`atuin`), OpenInvento (`openinvento`), Bambuddy (`bambuddy`), AdGuard Home (`dns`, `adguard`), ph-intercept (`intercept`), docs site (`doku`), Samba for the scanner, routing peer into the home LAN, build host for cuckoosegg and remote-collector, ESPHome build server for Home Assistant (home LAN only, port 6055), Claude Code bridge to the NanoKVM Go+ (on demand) | LUKS + btrfs via disko, TPM unlock, Secure Boot (lanzaboote), cable only (no WLAN since 2026-11-02; the AX211 stays for Bluetooth), its own CrowdSec engine only for the NetBird proxy listeners with public paths (#503) |
+| ursalia | NixOS, bare metal (ASRock NUC BOX-1260P) | Paperless-ngx 3 + paperless-gpt (`paperless`), HealthLog (`healthlog`), Immich (`fotos`), Karakeep (`karakeep`), Readeck (`readeck`), Atuin sync (`atuin`), OpenInvento (`openinvento`, test system `openinvento-dev`), Bambuddy (`bambuddy`), AdGuard Home (`dns`, `adguard`), ph-intercept (`intercept`), docs site (`doku`), Samba for the scanner, routing peer into the home LAN, build host for cuckoosegg and remote-collector, ESPHome build server for Home Assistant (home LAN only, port 6055), Claude Code bridge to the NanoKVM Go+ (on demand) | LUKS + btrfs via disko, TPM unlock, Secure Boot (lanzaboote), cable only (no WLAN since 2026-11-02; the AX211 stays for Bluetooth), its own CrowdSec engine only for the NetBird proxy listeners with public paths (#503) |
 | tummi | NixOS, bare metal (ASRock NUC BOX-1260P) | Copying and sorting files: 8 TB on `/data`, SMB share "Daten" on the mesh, all of `/data` backed up to Garage on aldrin; the AI agent's tests (VM tests, containers, VMs – user `agent-test`, see [gusto](#agent-gate)) | Built like ursalia (disko, TPM unlock, Secure Boot), WLAN with a wired fallback, nothing exposed |
 | cuckoosegg | NixOS, VM on the Hackspace Proxmox | NetBird routing peer into the Hackspace networks | Group `hackspace-devices` instead of `servers`, no repo/deploy key, deployed by push; legacy BIOS with GRUB (as of the audit of 2026-11-17), no Secure Boot (#418) |
 | remote-collector | NixOS, bare metal (Acer Veriton N4680GT) at the remote site | Syslog and metrics of the remote site's Omada router and Synology, kept on the box: its own VictoriaMetrics, VictoriaLogs, Grafana (#622) | Built like tummi (disko, TPM unlock, Secure Boot with lanzaboote), plus SSH in the initrd as unlock fallback; NetBird group `remote-appliances`, reaches nothing in the mesh; no repo/deploy key, pushed from ursalia; nothing sent to grammi, its own disk alerting to ntfy.sh ([monitoring](#remote-collector-its-own-alerting), #804) |
@@ -8655,6 +8677,7 @@ All LAN ports are in one VLAN-filtering bridge `br-lan`; every network is a VLAN
 - **Radios:** `wifi_ap.uc` also reads the survey of each channel in use (noise, active, busy, receive and transmit time), width and transmit power per access point, per station the last transmit rate (mode, MCS, spatial streams, width), its airtime and the expected throughput, and from the scan cache the foreign networks per primary channel, only their number and the strongest signal. It never triggers a scan. The driver's transmit counters live in debugfs, which only root reads: `/usr/sbin/mt76-stats` (cron, every minute) copies `tx_stats` and `xmit-queues` unchanged to `/var/run/mt76-stats/`, the jail mounts that directory read-only and `mt76.uc` parses it (attempts, successes, missed block acks, beamforming, multi-user, A-MPDU and A-MSDU sizes, DMA queues). The driver's own `Tx PER` line is wrong (93 % with 7 % failed), so the dashboard computes it. `cronloglevel=9`: crond logged every run as `cron.err`. Dashboard "Homelab / gruffi Wi-Fi radio", rebuilt after [mt7996app by Rudy Andram](https://github.com/rmandrad/mt7996app/tree/542392262043e4f165d70c6894603cf1ecf04b16): one tile per radio (channel, noise, busy time and neighbours belong to the radio, not to an SSID) with its stations per SSID below; no sharing link, it carries MACs. Alerts `GruffiWifiChannelBusy` (a channel busy above 70 % for 30 minutes) and `GruffiMt76StatsStale`. Kernel messages (DFS, firmware) do not reach VictoriaLogs, so the event panel shows hostapd only. nixlab#491; per-link metrics for MLO in nixlab#490.
 - **Leases:** `dhcp_leases.uc` reads `/tmp/dhcp.leases`, the only file from `/tmp` in the jail, and needs neither `ubus` nor root. dnsmasq rewrites the file in place, so the mount stays valid. Networks and pools come from the uci section `collector dhcp_leases`, derived from the inventory. Client hostnames are not trusted: only letters, digits, `.`, `_` and `-`, at most 63 characters. The series carry MAC and hostname, so the dashboard "Homelab / gruffi DHCP" is not for public sharing. Alert `DhcpPoolFilling` above 80 % for 30 minutes. nixlab#115.
 - **Certificate and ACME accounts** (nixlab#829): `/usr/sbin/acme-stats` (root, cron every 5 minutes) writes the certificate file's end date and the account URIs to `/var/run/acme-stats`, `acme.uc` exports them (`gruffi_acme_cert_not_after_timestamp_seconds`, `gruffi_acme_account_info`). Alerts: `GruffiCertExpiring` (under 14 days or no certificate), `GruffiAcmeAccountUnknown` (an account CAA does not pin), `GruffiAcmeStatsNotRunning`. It reads the file, not what uhttpd serves.
+- **Speed and latency** (nixlab#2178): `/usr/sbin/uplink-speed` (`openwrt/uplink-speed`, a service, the same as on [cubbi](#metrics-and-certificate)) pings `speed.ffmuc.net` once a minute and tests the speed over `pppoe-wan` once an hour, at a random minute from 35 to 54 (cubbi: 5 to 24). A test fills the line for about 15 s and moves up to 470 MB, at most about 340 GB a month. cake shapes it like all traffic, so it cannot show more than the rates set there, and the home's own traffic of that moment counts as speed. `uplink_speed.uc` exports `/var/run/uplink-speed/state` as `nixlab_uplink_*`. Dashboard "Internet lines". Stop it with `/etc/init.d/uplink-speed stop`.
 - **Uplinks** (nixlab#1445, planned, not installed: only with the failover, [Backup uplink](#backup-uplink)): `/usr/sbin/mwan3-stats` (root, cron every minute) writes mwan3's tracking state per uplink and target and the active uplink to `/var/run/mwan3-stats`, `mwan3.uc` exports them (`gruffi_uplink_active`, `gruffi_uplink_online`, `gruffi_uplink_up`, `gruffi_uplink_status_info`, `gruffi_uplink_track_up`, `gruffi_uplink_last_resort`; labels `interface` and `role` primary/backup). Alerts: `GruffiOnBackupUplink` (traffic over the RUTX50 for 5 minutes), `GruffiUplinkTrackingFails` (no uplink online by tracking for 15 minutes, the main table routes), `GruffiUplinkStatsNotRunning`.
 - **dyndns:** `/usr/sbin/ddns-home` keeps the home line's dyndns name (`uplinks.home.dyndnsName`) on the PPPoE IPv4 and gruffi's own global address in the `server` network, for CrowdSec's home exemption on the public hosts ([WAF](#home-line), nixlab#444). It runs from `/etc/hotplug.d/iface/95-ddns-home` when `wan` or `wan6` comes up and from cron every 15 minutes, and sends one request with both families only when something changed, compared with its state and the authoritative answer from `ns1.desec.io`. Settings in `/etc/config/ddns_home`, the token (it may write only the name's A and AAAA) in `/etc/ddns-home.token`, 0600. The request goes through `/usr/libexec/ddns-home-request` (ucode with the `uclient` module, packages `ucode-mod-uclient` and `ucode-mod-uloop`), which reads the token file itself, so the token is in no command line (nixlab#451). A gruffi flashed before that gets the two files by hand until the next image: first `apk add --simulate ucode-mod-uclient ucode-mod-uloop` (it must name only these two modules, no upgrade of `ucode`, `libucode` or `libuclient`), then `apk add` them, copy `openwrt/gruffi/ddns-home-request.uc` to `/usr/libexec/ddns-home-request` and `openwrt/gruffi/ddns-home.sh` to `/usr/sbin/ddns-home` (both `chmod 755`, the helper first). After a token rotation `just gruffi-ddns-token` puts the new token on. `ddns_home.uc` exports `gruffi_ddns_in_sync`, `gruffi_ddns_last_error` and timestamps from `/var/run/ddns-home/state`, never the addresses. Alerts `GruffiDyndnsOutOfSync`, `GruffiDyndnsNotRunning`.
 - **Flows:** one `softflowd` per bridge `br-lan.191`-`195` exports IPFIX to ursalia, before NAT. goflow2 runs as a child of Vector there (`hosts/ursalia/flows.nix`), which adds the device from the inventory by MAC and AS and country from DB-IP Lite, then ships to VictoriaLogs on grammi, 30 days. Bytes match conntrack with offloading on (nixlab#59). softflowd sets `br-lan` to promiscuous mode. A flow appears when it ends, long ones every minute. Connections between two VLANs count once. Internal includes gruffi's delegated IPv6 prefix: `ipv6_prefix.uc` reports the one from DHCPv6-PD (its unreachable route in `/proc/net/ipv6_route`), Vector reads it back from VictoriaMetrics every 5 minutes; the inventory's prefix length is the fallback. Alerts `GruffiPrefixLengthMismatch` (live length differs from the inventory) and `GruffiNoDelegatedPrefix`. Connections inside one VLAN are mostly not visible. Multicast and broadcast are dropped. `/etc/hotplug.d/iface/90-softflowd` restarts it when a network comes up. Alert `FlowExportStopped`.
@@ -8889,7 +8912,7 @@ result/bin/nixos-test-driver
 
 ## cubbi – the fallback router
 
-cubbi is Homelab's fallback device (decided 2026-12-11, admin/nixlab#1412): a Teltonika RUTX50 with a 5G modem, running OpenWrt instead of RutOS. One image, two roles switched at runtime: in the **uplink** role it is gruffi's backup line, in the **router** role it stands in for gruffi with the home networks and WLANs. The recipe is `openwrt/cubbi/` (admin/nixlab#1444). Status: recipe written, not built or flashed yet; the unit's hardware revision, U-Boot and RutOS version are still to be read (#1412). The host was called `rutx50` until 2026-12-16; the name cubbi was chosen then (#1444).
+cubbi is Homelab's fallback device (decided 2026-12-11, admin/nixlab#1412): a Teltonika RUTX50 with a 5G modem, running OpenWrt instead of RutOS. One image, two roles switched at runtime: in the **uplink** role it is gruffi's backup line, in the **router** role it stands in for gruffi with the home networks and WLANs. The recipe is `openwrt/cubbi/` (admin/nixlab#1444). It runs OpenWrt since 2026-12-21 and stands next to gruffi for good, in the uplink role; gruffi's side of the failover is still to come (#1445). The host was called `rutx50` until 2026-12-16; the name cubbi was chosen then (#1444).
 
 ### Overview
 
@@ -8901,8 +8924,9 @@ cubbi is Homelab's fallback device (decided 2026-12-11, admin/nixlab#1412): a Te
 | Configuration | everything at first boot from `/etc/uci-defaults/90-cubbi`, generated by `openwrt/cubbi/uci.nix` from the inventory and the shared modules (`openwrt/wlans.nix`, `openwrt/luci.nix`, `openwrt/sshd-admin-exempt.sh`, the node exporter's `os_release.lua`) |
 | Built | on ursalia in the container `openwrt-cubbi` (`openwrt/cubbi/build.sh`, gruffi's build environment) |
 | Checked | `checks.x86_64-linux.openwrt-cubbi` (`tests/openwrt-cubbi.nix`): first boot, then router, then uplink again, in a VM |
-| Installed | first install with the factory image (see [Flashing](#flashing)), later `sysupgrade -n` with the sysupgrade image |
-| Access | OpenSSH, gusto's key only (`hosts/gusto/ssh/cubbi.homelab.example.pub`, still to be created), from the lan zone: the port to gruffi and, in the router role, the private network. LuCI over HTTPS (self-signed) from there |
+| Installed | 2026-12-21, from RutOS with the factory image (see [Flashing](#flashing)); later images with `sysupgrade -n` |
+| Unit | hwver 0202, Teltonika U-Boot 3.0 r16279, RutOS 7.21.3 kept on the second firmware set (`rootfs_1`, mtd17) |
+| Access | OpenSSH, gusto's key only (`hosts/gusto/ssh/cubbi.homelab.example.pub`, `ssh cubbi`), from the lan zone: the port to gruffi and, in the router role, the private network. LuCI over HTTPS from there; its Let's Encrypt certificate is for the mesh name `cubbi.peer.homelab.example`. Both also over the mesh for the admin devices, see [Emergency access](#emergency-access-netbird) |
 | Secrets | the WLAN keys (`wifi_psk_*`) from `openwrt/gruffi/secrets.yaml`, shared with gruffi and the APs; `root_password_hash` and `sim_pin` (the SIM's PIN) from `openwrt/cubbi/secrets.yaml` (sops) – created by Claude Code (#1412); `gen-files.sh` stops without them. The root password is the 1Password login "cubbi root", root's SSH key the 1Password key "cubbi.homelab.example" |
 
 ### Files
@@ -8912,13 +8936,17 @@ cubbi is Homelab's fallback device (decided 2026-12-11, admin/nixlab#1412): a Te
 | `openwrt/cubbi/uci.nix` | Both roles' settings: ports, the transfer network, the modem, the router role's networks with gruffi's addresses and pools, zones, the WLANs (disabled until the router role), the settings of `travelctl role` |
 | `openwrt/travelctl/files/travelctl` | The role switch (`travelctl role`), installed as `/usr/sbin/travelctl`: the script alone, without travelctl's daemon, hotplug hook or DNS packages |
 | `openwrt/cubbi/gen-files.sh` | The image's `files/`: SSH key and sshd drop-in, the first-boot script with the secrets from sops, travelctl, the collector |
-| `openwrt/cubbi/config.seed` | Target, package selection (OpenSSH instead of Dropbear, LuCI, QMI, node exporter) |
+| `openwrt/cubbi/config.seed` | Target, package selection (OpenSSH instead of Dropbear, LuCI, QMI, node exporter, NetBird) |
 | `openwrt/cubbi/build.sh`, `inner.sh` | Starts the build on ursalia (detached, incremental, state in `/var/lib/openwrt-build/cubbi`); `build.sh log`, `build.sh fetch` |
-| `openwrt/cubbi/mobile-leds`, `mobile-leds.init` | network type, signal and SIM LEDs from uqmi (OpenWrt has no trigger for them), enabled on first boot; the test report for openwrt/openwrt#27165 was posted 2026-12-21 |
+| `openwrt/cubbi/quick-inner.sh` | `build.sh quick`, see [Building](#building) |
+| `openwrt/cubbi/modem-watchdog`, `modem-watchdog.init` | see [Modem watchdog](#modem-watchdog) |
+| `terraform/netbird/fallback-router.tf` | cubbi's NetBird group, setup key and policies |
+| `openwrt/cubbi/mobile-leds`, `mobile-leds.init` | network type, signal and SIM LEDs from uqmi, and the state file for the [signal metrics](#metrics-and-certificate) (OpenWrt has no trigger for them), enabled on first boot; the test report for openwrt/openwrt#27165 was posted 2026-12-21 |
+| `openwrt/uplink-speed/`, `openwrt/cubbi/uplink-speed.init` | latency every minute and the hourly speed test, the same on gruffi ([Speed and latency](#metrics-and-certificate)), enabled on first boot |
 
 ### Roles
 
-Both roles keep the modem as WAN (`wwan`, QMI on `/dev/cdc-wdm0`, IPv4 and IPv6, the SIM's default APN; which SIM is still open). The WAN port keeps the board's `wan`/`wan6` (DHCP) with a higher metric, for a cable uplink behind the modem.
+Both roles keep the modem as WAN (`wwan`, QMI on `/dev/cdc-wdm0`; SIM with a PIN, the APN is in `uci.nix`, IPv4 only behind CGNAT). The WAN port keeps the board's `wan`/`wan6` (DHCP) with a higher metric, for a cable uplink behind the modem.
 
 | | uplink (default after a flash) | router |
 | --- | --- | --- |
@@ -8927,7 +8955,7 @@ Both roles keep the modem as WAN (`wwan`, QMI on `/dev/cdc-wdm0`, IPv4 and IPv6,
 | Networks | – | `private`, `iot`, `guest` (the zones of `openwrt/wlans.nix`) with gruffi's addresses (`198.51.100.101`, `.194.1`, `.195.1`) and DHCP pools from the inventory; IPv4 only |
 | Wi-Fi | off | the home WLANs of `openwrt/wlans.nix` on 2.4 GHz (channel 6) and 5 GHz (channel 36) |
 | Firewall | lan zone: `uplink` (and `private`, down) | lan zone `private`; `iot` and `guest` only DHCP and DNS to the router and out to the WAN |
-| Node exporter | on `uplink` | on `private` |
+| Node exporter | on every interface; the zones let in `lan` and `mesh` only | the same |
 
 The router role takes gruffi's gateway addresses, so clients keep their configuration. It is meant for when gruffi is gone: with gruffi still on the same network there would be two gateways with one address. The user's answers of 2026-12-16 (#1444) widen this: all of gruffi's networks with a trunk port and gruffi's DHCP reservations, and VRRP between gruffi and cubbi so the gateway addresses move by themselves. Neither is built yet; see [Open](#open-1).
 
@@ -8939,28 +8967,64 @@ travelctl role router
 travelctl role uplink
 ```
 
-A switch only changes uci (the interfaces' `disabled`, the ports of `br-private`, the WLANs' `disabled`, the node exporter's interface) and reloads netifd, Wi-Fi, dnsmasq, fw4 and the exporter: no reflash, no reboot. The role is `travelctl.role.mode` and survives a reboot. The switch is part of `travelctl` (`openwrt/travelctl`, the travel router chummi's tool) since 2026-12-16 (answer 1b in #1444); until then it was a separate `fallbackctl`. The board has no mode switch; DIN1 could become one later (#1412: measure first).
+A switch only changes uci (the interfaces' `disabled`, the ports of `br-private`, the WLANs' `disabled`) and reloads netifd, Wi-Fi, dnsmasq, fw4 and the exporter: no reflash, no reboot. The role is `travelctl.role.mode` and survives a reboot. The switch is part of `travelctl` (`openwrt/travelctl`, the travel router chummi's tool) since 2026-12-16 (answer 1b in #1444); until then it was a separate `fallbackctl`. The board has no mode switch; DIN1 could become one later (#1412: measure first).
+
+### Emergency access (NetBird)
+
+cubbi is a NetBird peer of its own (`cubbi`, admin/nixlab#2178), in both roles. With its own 5G uplink it stays reachable when gruffi or the fibre line is down, which is when the router role is switched on. The admin devices reach it with SSH, LuCI and ping, ursalia for [metrics and the certificate](#metrics-and-certificate), nobody else (`terraform/netbird/fallback-router.tf`). cubbi itself reaches nothing in the mesh, forwards nothing between the mesh and its networks, and does not use the mesh's DNS (`--disable-dns`).
+
+NetBird accepts traffic on `wt0` ahead of OpenWrt's firewall zones, so its policies decide who gets in; the zone `mesh` in `uci.nix` holds the same limits as a second line. Joined and tested on 2026-12-22 over the 5G line: peer to peer from gusto with about 45 ms, back on the mesh within 2 minutes after a reboot, NetBird uses about 54 MB of the 256 MB RAM.
+
+The join is done by hand, once per flash: `sysupgrade -n` wipes NetBird's state. Run `just netbird-key-cubbi` (setup key on the clipboard, one-off, valid for 24 h), then the join command in `terraform/netbird/fallback-router.tf`; delete the old peer in NetBird before, or the new one gets another name.
+
+### Metrics and certificate
+
+Both come from ursalia over the mesh (policy `ursalia-to-cubbi`: tcp 9100, 443 and 22), so they need no port on gruffi and go on when gruffi is down.
+
+- **Metrics:** vmagent scrapes the node exporter once a minute (`hosts/ursalia/scrape-openwrt.nix`), about 1 GB a month over the SIM, which has a flat rate. cubbi is in the dashboard "Hosts Overview"; `TargetDown` reports it after 15 minutes without an answer.
+- **Signal:** `mobile-leds` asks the modem once a minute and leaves RSRP, RSRQ, RSSI, SNR, radio technology, operator and the SIM's state in `/var/run/mobile-signal`; `openwrt/cubbi/cellular.lua` exports them as `nixlab_cellular_*`. The dashboard "Mobile connection" shows them together with SIM 1/2 (which slot the board connects to the modem; the other one is invisible to it) and the traffic of `wwan0` per day and over 30 days. Alerts: `CellularDown`, `CellularSignalWeak`, `CellularSignalNoisy`, `CellularReadStale` ([Monitoring](#monitoring)). As long as the modem is cubbi's only uplink, an outage shows as `TargetDown`, because the metrics travel over the same line.
+- **Speed and latency:** `uplink-speed` (`openwrt/uplink-speed`, the same on [gruffi](#metrics-1)) pings `speed.ffmuc.net` (Freifunk Munich) once a minute and tests the speed there once an hour, at a random minute from 5 to 24 (gruffi: 35 to 54, so the two never test at the same time): 10 s download, 5 s upload, with 4 connections over `wwan0`. At 168 Mbit/s down and 91 up (2026-12-22) one test moves 246 MB, about 177 GB a month, on a flat rate. In the router role it does not test. Stop it with `/etc/init.d/uplink-speed stop`, for good with `disable`. The metrics are `nixlab_uplink_ping_*` and `nixlab_uplink_speedtest_*`, on the dashboards "Mobile connection" and "Internet lines".
+- **LuCI certificate:** `luci-cert-push` on ursalia, see [Certificate for the LuCI of an OpenWrt device](#certificate-for-the-luci-of-an-openwrt-device). Its SSH key may only run `/usr/libexec/luci-cert-install`. After a flash the self-signed certificate is back until the next run (every 6 hours); it needs the NetBird join and the new `sshHostKeys` in the inventory, deployed on ursalia.
+
+### Modem watchdog
+
+`/usr/sbin/modem-watchdog` (service `modem-watchdog`) pings `1.1.1.1` and `9.9.9.9` through the modem's interface once a minute; one answer is enough. After 3 failed rounds it restarts `wwan`, after 5 more it pulses the modem's reset line (`modem_reset`) and starts `wwan` again, then it waits an hour before it starts over. Tried on the unit on 2026-12-22: the reset makes the modem's control device go away and come back within about 12 seconds; after `ifdown wwan` the connection was back in just under 4 minutes, and netifd alone did not bring it back within a minute after a reset. It logs each step (`logread -e modem-watchdog`) and never calls `uqmi`, which would block the modem while the connection is being set up. To keep `wwan` down on purpose, run `/etc/init.d/modem-watchdog stop` first.
+
+### Building
+
+| Command | Result |
+| --- | --- |
+| `PR_HEAD_EXPECTED=<commit> openwrt/cubbi/build.sh` | the tree build on ursalia, incremental; also leaves an Image Builder of this tree |
+| `openwrt/cubbi/build.sh quick` | an image from that Image Builder with the current `files/` and package list, in minutes. Kernel, PR head and package versions stay those of the tree build |
+| `openwrt/cubbi/build.sh fetch`, `fetch-quick` | the images of the one or the other to `~/Downloads/cubbi` |
+
+There is no official Image Builder for the device while openwrt/openwrt#27165 is open. The own one holds only packages built in the tree: a package new to `config.seed` needs one tree build first.
 
 ### Flashing
 
-Not done yet. The steps, to be confirmed on the unit (#1412):
+Later images: `sysupgrade -n` with the sysupgrade image, then the NetBird join. Without `-n`, the first-boot script would run over the kept configuration.
 
-1. In RutOS, read `mnf_info` (hwver, serial, MACs) and the U-Boot version; back up the configuration.
-2. Install the factory image `*-teltonika_rutx50-squashfs-factory.ubi`. At the head of openwrt/openwrt#27165 it is a raw UBI image (`IMAGE/factory.ubi := append-ubi`) without Teltonika's firmware metadata, so the RutOS web UI will probably not take it: write it with `ubiformat` from a shell on the unit or through the U-Boot recovery. Which way works is to be confirmed on the unit.
-3. First boot: uplink role; SSH from gruffi's side to `203.0.113.1`.
-4. Later images: `sysupgrade -n` with the sysupgrade image. Without `-n`, the first-boot script would run over the kept configuration.
+The first install from RutOS, as done on 2026-12-21 (#1412):
+
+1. In RutOS, read `mnf_info` (hwver, serial, MACs) and the U-Boot version, back up the configuration. Do not update RutOS.
+2. OpenWrt goes to the first firmware set (mtd16), so RutOS has to run from the second (`primaryboot` 1). If it does not, install the same RutOS version once more through its web UI, which writes the other set (`sysupgrade` in the shell refuses Teltonika's image).
+3. The factory image is a raw UBI image that the web UI does not take. In the RutOS shell: `ubiformat /dev/mtd16 -y -f factory.ubi`, set `primaryboot` to 0 and write the bootconfig blobs to mtd2 and mtd3, as described in [openwrt/openwrt@844bb4bf](https://github.com/openwrt/openwrt/commit/844bb4bfad84). Reboot.
+4. That first image was a plain build of openwrt/openwrt#27165; cubbi's own image followed with `sysupgrade -n`.
+5. First boot: uplink role, `203.0.113.1` on LAN1, no DHCP. The computer needs an address in `203.0.113.0/29`.
 
 #### Hardware revisions
 
-Teltonika's units differ by `tlt-mnf,hwver`: below 400 and from 400 on. From 400, modem reset and power move to shift_io 16/17, SIM select to 20, the SIM LEDs to 18/19, the power LED to 1, DOUT1 from shift_io 10 to 0. openwrt/openwrt#27165 has one device tree; a kernel fixup disables the nodes of the other revision by `tlt-mnf,hwver`, read from U-Boot's `hwver=`. So the recipe is the same for both; which one the unit has goes here once it is read.
+Teltonika's units differ by `tlt-mnf,hwver`: below 400 and from 400 on. From 400, modem reset and power move to shift_io 16/17, SIM select to 20, the SIM LEDs to 18/19, the power LED to 1, DOUT1 from shift_io 10 to 0. openwrt/openwrt#27165 has one device tree; a kernel fixup disables the nodes of the other revision by `tlt-mnf,hwver`, read from U-Boot's `hwver=`. So the recipe is the same for both. This unit is hwver 0202, the layout below 400.
 
 #### U-Boot v2.27
 
-Teltonika U-Boot v2.27 boots a FIT image only through a `conf_mdtb@N` configuration; an image without them does not boot ([openwrt/openwrt#25916](https://github.com/openwrt/openwrt/issues/25916)). openwrt/openwrt#27165 builds them. Images from before that PR, or from main without it, can leave a unit with U-Boot v2.27 in the recovery loop. Check the U-Boot version before the first flash.
+Teltonika U-Boot v2.27 boots a FIT image only through a `conf_mdtb@N` configuration; an image without them does not boot ([openwrt/openwrt#25916](https://github.com/openwrt/openwrt/issues/25916)). openwrt/openwrt#27165 builds them. Images from before that PR, or from main without it, can leave a unit with U-Boot v2.27 in the recovery loop. This unit's U-Boot calls itself 3.0 (r16279, 2026-03-20) and has the `conf_mdtb@N` selection too, although it came with RutOS 7.21.3: only an image from openwrt/openwrt#27165 boots on it.
 
 ### Way back to RutOS
 
-Teltonika's U-Boot keeps its web recovery: hold the reset button while powering on until the LEDs signal recovery, set a static address in `192.168.1.0/24` on a LAN port and upload a RutOS firmware image (from Teltonika's wiki) at `http://192.168.1.1`. The details of the button sequence are to be confirmed on the unit.
+- RutOS 7.21.3 is still on the second firmware set (mtd17); selecting it means setting the bootconfig back to that set.
+- Teltonika's U-Boot has a web recovery: hold the reset button for more than 5 seconds while powering on (there is an upper limit too), set a static address in `192.168.1.0/24` on a LAN port and upload a RutOS image at `http://192.168.1.1`. Found in the U-Boot binary, not tried yet.
+- Backups are on gusto in `~/.local/share/rutx50/`: the RutOS configuration and a raw dump of the MTD partitions except the two firmware sets, both from 2026-12-21. They hold secrets and exist only there.
 
 ### VRRP with gruffi (switch, off by default)
 
@@ -8978,11 +9042,8 @@ Not covered: gruffi's keepalived and the `lan8` trunk (#1445), the firewall poli
 
 ### Open
 
-- The unit's hwver, U-Boot and RutOS version (#1412).
-- Which SIM and APN the modem uses (#1444).
 - gruffi's side of VRRP: keepalived, the trunk on `lan8`, real addresses next to the virtual ones (#1445).
 - IPv6 towards the LAN in the router role.
-- The scrape job on ursalia, the SSH host key in the inventory.
 
 ## Conventions
 
@@ -9078,7 +9139,7 @@ The project "nixlab backlog" (number 1) carries the state of every item in three
 | Priority | `High`, `Normal`, `Low` | how urgent; unset counts as `Normal`, `High` is meant to be rare |
 | Status | `Ready`, `In progress`, `Done`, `Waiting` | `Ready` while waiting to start, `In progress` from pick-up to the confirmed check, `Done` after it. `Waiting` only for something outside: upstream or a follow-up date. |
 
-Waiting on the user is `Agent = User`, not Status `Waiting`. An issue is closed only after its function is confirmed, so commits and PRs say `refs #n`, never `fixes #n`.
+Waiting on the user is `Agent = User`, not Status `Waiting`. An issue is closed only after its function is confirmed, so commits and PRs say `refs #n`, never `fixes #n`. GitHub closes on any form of `close`, `fix` or `resolve` directly before an issue number, negated ones included, so no PR title, body or commit message has that wording; `/agent-review` reports it.
 
 Claude Code proposes every handover to the user first and creates the issue (template `agent-task`) only after their OK, with `Agent = Kiro` and `Step = Ready`. Mixed tasks are split: Kiro gets the part it can do, Claude Code the rest.
 

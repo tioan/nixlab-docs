@@ -18,6 +18,8 @@ Refused while another `ssh-sk-helper` or `ssh-keygen` holds the YubiKey (a git s
 
 Each issuance appends one JSON line to `$XDG_STATE_HOME/lab-cert/issuances.jsonl`: `v`, `serial`, `keyid`, `kind`, `principals`, `hosts`, `session`, `issue`, `reason`, `issued_at`, `valid_until`.
 
+It then rewrites the counters in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` from that log: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` and `lab_cert_last_issued_timestamp_seconds{kind}`. The usage exporter ([claude-usage](https://github.com/admin/nixlab/tree/main/scripts/claude-usage)) pushes the `lab_cert_*` lines of that file with its own metrics, so there is no new shipper. The dashboard "Homelab / Agent SSH certificates" shows them.
+
 ## Status
 
 ```sh

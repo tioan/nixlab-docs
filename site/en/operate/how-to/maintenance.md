@@ -106,6 +106,10 @@ Which names have a maintenance switch:
 
 Side effects: `s3.aldrin` in maintenance means every host's nightly restic backup fails; `auth` in maintenance means nobody can log in anew through Pocket ID. `garage-ui` only has the error pages: its 443 is open publicly, and the maintenance check would run before its mesh-only `allow`/`deny`.
 
+The panel "Public availability" of the dashboard Homelab / Hosts Overview shows a closed web name as "maintenance", about a minute or two after the switch. On Homelab / Public endpoints every probe that fails because of a maintenance, of a web name or a device, shows "maintenance"; the others, such as the redirect on port 80 or the DNS records, stay "up".
+
+The alert PublicServiceDown stays quiet for a closed web name, except for its DNS records, its port 80 and when the host behind it is down.
+
 ## Devices { #devices }
 
 A device (any host in `inventory.json`: `aldrin`, `ap-dachboden`, `sw-dachboden`) has no page to show. Maintenance silences its alerts in Alertmanager on grammi; it takes effect at once, without a commit or deploy:
@@ -119,6 +123,8 @@ just maintenance sw-dachboden off
 ```
 
 The fourth argument says how long: `12h`, `7d` or the last day (`2027-01-31`, ends 00:00 UTC the day after); without it 24 hours. A reason is required. `just maintenance list` shows the silenced devices and the web names in maintenance together.
+
+The panel "Public availability" of the dashboard Homelab / Hosts Overview shows such a device as "maintenance" instead of "down", about a minute or two after the switch (`hosts/grammi/device-maintenance.nix`); if it answers, it stays "up".
 
 The same silences are listed, made and ended at [alertmanager.homelab.example](https://alertmanager.homelab.example) (Silences) and in Grafana under Alerting, Silences, Alertmanager "Alertmanager".
 

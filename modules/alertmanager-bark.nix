@@ -18,6 +18,8 @@
 let
   cfg = config.services.alertmanagerBark;
   receiver = import ./alertmanager-webhook-source.nix { inherit lib; };
+  # cryptography: the AES of the encrypted mode, in the process (no key in argv).
+  python = pkgs.python3.withPackages (ps: [ ps.cryptography ]);
 in
 {
   options.services.alertmanagerBark = {
@@ -35,6 +37,17 @@ in
       description = ''
         File with the device key the Bark app got when it registered with the
         server, read with LoadCredential.
+      '';
+    };
+
+    encryptionKeyFile = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = null;
+      example = "/run/secrets/bark_encryption_key";
+      description = ''
+        File with the 32 ASCII characters that end-to-end encrypt title and
+        body (AES-256-CBC), the same text as in the app's server settings.
+        Read with LoadCredential. Null: pushes go out in plain text.
       '';
     };
 
@@ -79,22 +92,31 @@ in
       description = "Alertmanager webhook receiver for the Bark app";
       wantedBy = [ "multi-user.target" ];
       serviceConfig = {
-        ExecStart = lib.escapeShellArgs [
-          (lib.getExe pkgs.python3)
-          "-I"
-          (receiver "alertmanager-bark.py")
-          "--listen"
-          "${cfg.listenAddress}:${toString cfg.port}"
-          "--server"
-          cfg.serverUrl
-          "--device-key-file"
-          "/run/credentials/alertmanager-bark.service/device-key"
-          "--title-prefix"
-          cfg.titlePrefix
-          "--metric-prefix"
-          cfg.metricPrefix
-        ];
-        LoadCredential = [ "device-key:${cfg.deviceKeyFile}" ];
+        ExecStart = lib.escapeShellArgs (
+          [
+            "${python}/bin/python3"
+            "-I"
+            (receiver "alertmanager-bark.py")
+            "--listen"
+            "${cfg.listenAddress}:${toString cfg.port}"
+            "--server"
+            cfg.serverUrl
+            "--device-key-file"
+            "/run/credentials/alertmanager-bark.service/device-key"
+            "--title-prefix"
+            cfg.titlePrefix
+            "--metric-prefix"
+            cfg.metricPrefix
+          ]
+          ++ lib.optionals (cfg.encryptionKeyFile != null) [
+            "--encryption-key-file"
+            "/run/credentials/alertmanager-bark.service/encryption-key"
+          ]
+        );
+        LoadCredential = [
+          "device-key:${cfg.deviceKeyFile}"
+        ]
+        ++ lib.optional (cfg.encryptionKeyFile != null) "encryption-key:${cfg.encryptionKeyFile}";
         DynamicUser = true;
         Restart = "on-failure";
         RestartSec = "10s";

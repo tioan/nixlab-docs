@@ -2,7 +2,7 @@
 
 ## The pieces
 
-- **Hosts:** three rented VMs carry the public services (grammi, zummi, aldrin), ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace hack/makespace, remote-collector at the remote site; gusto, a MacBook, is the admin workstation. → [Hosts & roles](../../hosts/reference/hosts.md)
+- **Hosts:** three rented VMs carry the public services (grammi, zummi, aldrin), ursalia, tummi and zorlock sit at home, cuckoosegg in the Hackspace, remote-collector at the remote site; gusto, a MacBook, is the admin workstation. → [Hosts & roles](../../hosts/reference/hosts.md)
 - **One repo for everything:** NixOS and nix-darwin configurations, modules, OpenTofu, DNS and these docs live in this flake. → [Repository layout](../reference/repository.md)
 - **Mesh:** every server is in a NetBird mesh; root SSH exists only there. The control plane runs on grammi, login goes through Pocket ID on zummi. → [Network](../../network/explanation/network.md), [Access](../../network/explanation/access.md)
 - **Ingress:** only 22/80/443 are open to the public; grammi's reverse proxy publishes the services, behind SSO where they need it. → [Publish a new service](../../services/how-to/new-service.md)

@@ -244,7 +244,10 @@ let
     if [ "$ok" = 1 ]; then
       # A failed ping is not this unit's failure: healthchecks.io notifies
       # once pings stay away, an extra UnitFailed would only repeat it.
-      "$curl" -fsS --max-time 10 --retry 3 -o /dev/null "$(cat "$CREDENTIALS_DIRECTORY/ping-url")" \
+      # The URL is a secret: through a config file from a pipe (printf is a
+      # shell builtin), never in curl's argv (admin/nixlab#1729).
+      "$curl" -fsS --max-time 10 --retry 3 -o /dev/null \
+        --config <(printf 'url = "%s"\n' "$(cat "$CREDENTIALS_DIRECTORY/ping-url")") \
         || echo "ping to the dead man's switch failed" >&2
     fi
   '';

@@ -10,6 +10,7 @@
 {
   config,
   lib,
+  pkgs,
   inputs,
   ...
 }:
@@ -19,6 +20,18 @@ let
 
   tokenFile = ../hosts + "/${host}/maintenance.yaml";
   hasToken = builtins.pathExists tokenFile;
+
+  # Every name with a switch on this host, for the flag `all`.
+  names = lib.unique (
+    map (
+      n:
+      let
+        inherit (config.services.nginx.virtualHosts.${n}) serverName;
+      in
+      if serverName != null then serverName else n
+    ) cfg.nginx.vhosts
+    ++ cfg.traefik.names
+  );
 in
 {
   imports = [
@@ -32,6 +45,27 @@ in
     warnings =
       lib.optional (!hasToken)
         "maintenance: no hosts/${host}/maintenance.yaml - the bypass cookie is disabled; run `just maintenance-token`.";
+
+    # The names in maintenance as a metric, for the probe panels of
+    # hosts/grammi/dashboards/ (hosts-overview.json, public-endpoints.json).
+    services.textfileMetrics.enable = true;
+    services.textfileMetrics.writers.web-maintenance = {
+      description = "Web names in maintenance for node_exporter's textfile collector";
+      file = "web-maintenance.prom";
+      script = lib.escapeShellArgs (
+        [
+          pkgs.runtimeShell
+          "${./web-maintenance-metrics.sh}"
+          "/var/lib/maintenance"
+        ]
+        ++ names
+      );
+      timer = {
+        OnBootSec = "2min";
+        OnUnitActiveSec = "1min";
+        AccuracySec = "5s";
+      };
+    };
 
     services.maintenanceMode = {
       language = "de";

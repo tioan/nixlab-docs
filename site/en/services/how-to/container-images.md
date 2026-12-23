@@ -1,6 +1,6 @@
 # Update a container image
 
-The few services that run as Podman containers (on ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, the ESPHome builder) pull their images by digest, not by tag. A tag such as `latest` or `1.3.1` is whatever the registry says it is today; a digest is the content itself, just as a fetcher's hash is in Nix. Nothing updates on its own: there is no `podman auto-update` and no auto-update label. [`modules/container-pins.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/container-pins.nix) refuses to evaluate a host that has either (admin/nixlab#305).
+The few services that run as Podman containers (on ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, the ESPHome builder; on grammi: Intruvia) pull their images by digest, not by tag. A tag such as `latest` or `1.3.1` is whatever the registry says it is today; a digest is the content itself, just as a fetcher's hash is in Nix. Nothing updates on its own: there is no `podman auto-update` and no auto-update label. [`modules/container-pins.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/container-pins.nix) refuses to evaluate a host that has either (admin/nixlab#305).
 
 ## Where the pins are
 
@@ -49,6 +49,7 @@ Per service, before deploying:
 
 - **HealthLog**: migrations are forward-only. The container writes a pg_dump to `/var/lib/healthlog/backups` before migrating, so the way back is reverting the bump and restoring that dump.
 - **Bambuddy**: also migrates on start; the way back is reverting the bump plus the nightly pg_dump.
+- **Intruvia** (grammi): a bump also needs the new `bundleSha256` in `hosts/grammi/intruvia.json`, from the release asset `intruvia-deployment-<version>.tar.gz.sha256`; until then the build fails and the weekly pull request stays a draft. Accounts and settings are in `/var/lib/intruvia/runtime`, in grammi's restic job. Version 0.6.0 converts the account store once and 0.3.0 cannot read the result: the way back is the restic snapshot from before.
 - **ESPHome builder**: the Home Assistant add-on updates itself and runs ahead until the next bump. Its version-match policy has to stay at "release" (Settings > Send builds), which accepts any stable release on the builder's side.
 
 ## A new container

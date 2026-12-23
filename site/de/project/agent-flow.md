@@ -63,7 +63,7 @@ Das Projekt „nixlab backlog“ (Nummer 1) hält den Stand jedes Eintrags in dr
 | Priority | `High`, `Normal`, `Low` | wie eilig; leer gilt als `Normal`, `High` soll selten sein |
 | Status | `Ready`, `In progress`, `Done`, `Waiting` | `Ready` bis zum Start, `In progress` von der Abholung bis zur bestätigten Prüfung, `Done` danach. `Waiting` nur für etwas außerhalb: Upstream oder einen Wiedervorlage-Termin. |
 
-Wartet etwas auf den Nutzer, heißt das `Agent = User`, nicht Status `Waiting`. Ein Issue wird erst geschlossen, wenn seine Funktion bestätigt ist; Commits und PRs schreiben deshalb `refs #n`, nie `fixes #n`.
+Wartet etwas auf den Nutzer, heißt das `Agent = User`, nicht Status `Waiting`. Ein Issue wird erst geschlossen, wenn seine Funktion bestätigt ist; Commits und PRs schreiben deshalb `refs #n`, nie `fixes #n`. GitHub schließt bei jeder Form von `close`, `fix` oder `resolve` direkt vor einer Issue-Nummer, auch verneint; deshalb enthält kein PR-Titel, PR-Text und keine Commit-Message diese Wendung, und `/agent-review` meldet sie.
 
 Claude Code schlägt jede Übergabe erst dem Nutzer vor und legt das Issue (Vorlage `agent-task`) erst nach seinem OK an, mit `Agent = Kiro` und `Step = Ready`. Gemischte Aufgaben werden geteilt: Kiro bekommt den Teil, den es kann, Claude Code den Rest.
 

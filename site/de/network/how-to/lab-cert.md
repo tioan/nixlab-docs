@@ -18,6 +18,8 @@ Abgelehnt, solange ein anderer `ssh-sk-helper` oder `ssh-keygen` den YubiKey bel
 
 Jede Ausstellung hängt eine JSON-Zeile an `$XDG_STATE_HOME/lab-cert/issuances.jsonl`: `v`, `serial`, `keyid`, `kind`, `principals`, `hosts`, `session`, `issue`, `reason`, `issued_at`, `valid_until`.
 
+Danach schreibt es die Zähler in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` aus diesem Log neu: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` und `lab_cert_last_issued_timestamp_seconds{kind}`. Der Usage-Exporter ([claude-usage](https://github.com/admin/nixlab/tree/main/scripts/claude-usage)) schiebt die `lab_cert_*`-Zeilen dieser Datei mit seinen eigenen Metriken mit, es gibt also keinen neuen Shipper. Das Dashboard „Homelab / Agent SSH certificates“ zeigt sie an.
+
 ## Status
 
 ```sh

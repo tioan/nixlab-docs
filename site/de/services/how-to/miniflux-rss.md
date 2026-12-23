@@ -30,6 +30,8 @@ Die Web-Oberfläche liegt hinter der SSO des Proxys (`miniflux_users`, `miniflux
 
 Der Proxy-Listener begrenzt die Anfragen auf diese Präfixe (429 über 10 pro Sekunde je Client-Adresse und über 10 pro Minute auf `/accounts/ClientLogin`), weil Miniflux kein eigenes Limit für Anmeldeversuche hat. Die Fever-API steht nicht in der Liste; sie geht nur im Mesh.
 
+Wiederholte falsche Passwörter auf `/accounts/ClientLogin` (sechs Antworten `401`) lassen CrowdSec den Aufrufer mit `LePresidente/http-generic-401-bf` auf allen Bypass-Pfaden von ursalia sperren. Der Heimanschluss ist von diesem Szenario ausgenommen, jede andere Adresse nicht. Wer von anderswo testet, schickt wenige Anfragen statt zwanzig und hebt eine Sperre auf ursalia mit `cscli decisions delete --ip <Adresse>` auf.
+
 `/metrics` liefert nginx nicht aus. Alles andere, auch die OIDC-Anmeldung unter `/oauth2/`, braucht die SSO des Proxys oder das Mesh.
 
 ## Erste Anmeldung

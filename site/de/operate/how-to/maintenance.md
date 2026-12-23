@@ -106,6 +106,10 @@ Welche Namen einen Wartungsschalter haben:
 
 Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Backups aller Hosts scheitern; `auth` in Wartung heißt, dass sich niemand neu per Pocket ID anmelden kann. `garage-ui` hat nur die Fehlerseiten: Sein 443 ist öffentlich offen, und die Wartungsprüfung liefe vor dessen Mesh-Sperre (`allow`/`deny`).
 
+Das Panel „Public availability“ im Dashboard Homelab / Hosts Overview zeigt einen geschlossenen Web-Namen als „maintenance“, etwa ein bis zwei Minuten nach dem Umschalten. Unter Homelab / Public endpoints steht „maintenance“ bei jeder Prüfung, die wegen einer Wartung fehlschlägt, ob Web-Name oder Gerät; die übrigen, etwa die Weiterleitung auf Port 80 oder die DNS-Einträge, bleiben „up“.
+
+Der Alarm PublicServiceDown schweigt bei einem geschlossenen Web-Namen. Ausgenommen sind seine DNS-Einträge, sein Port 80 und der Fall, dass der Host dahinter ausfällt.
+
 ## Geräte { #devices }
 
 Ein Gerät (jeder Host aus `inventory.json`: `aldrin`, `ap-dachboden`, `sw-dachboden`) hat keine Seite, die man sperren könnte. Wartung heißt hier: Seine Alarme werden im Alertmanager auf grammi stummgeschaltet. Das wirkt sofort, ohne Commit und Deploy:
@@ -119,6 +123,8 @@ just maintenance sw-dachboden off
 ```
 
 Das vierte Argument gibt die Dauer an: `12h`, `7d` oder den letzten Tag (`2027-01-31`, endet 00:00 UTC am Folgetag); ohne Angabe 24 Stunden. Ein Grund ist Pflicht. `just maintenance list` zeigt stummgeschaltete Geräte und Web-Namen in Wartung zusammen.
+
+Das Panel „Public availability“ im Dashboard Homelab / Hosts Overview zeigt ein solches Gerät als „maintenance“ statt „down“, etwa ein bis zwei Minuten nach dem Umschalten (`hosts/grammi/device-maintenance.nix`); antwortet es, bleibt es bei „up“.
 
 Dieselben Silences sieht, erstellt und beendet man unter [alertmanager.homelab.example](https://alertmanager.homelab.example) (Silences) und in Grafana unter Alerting, Silences, Alertmanager „Alertmanager“.
 

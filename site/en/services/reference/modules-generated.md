@@ -152,6 +152,7 @@ Tested by tests/alertmanager-bark.nix against a stand-in for bark-server.
 | `enable` | Enable: the Alertmanager webhook receiver that pushes to the Bark app |
 | `serverUrl` | bark-server base URL. |
 | `deviceKeyFile` | File with the device key the Bark app got when it registered with the server, read with LoadCredential. |
+| `encryptionKeyFile` | File with the 32 ASCII characters that end-to-end encrypt title and body (AES-256-CBC), the same text as in the app's server settings. Read with LoadCredential. Null: pushes go out in plain text. |
 | `titlePrefix` | First word of a firing notification's title, also the group the app files the notifications under and the start of their ids. |
 | `metricPrefix` | Prefix of the metric names on /metrics (before `alert_bark_`). |
 | `listenAddress` | Address the receiver listens on. |
@@ -836,16 +837,17 @@ not here: it has two keys and a file of its own
 
 ## ghostty-shell-integration.nix
 
-Ghostty's prompt marks (OSC 133) for bash on every host: Cmd+triple-click
-in Ghostty (gusto, hosts/gusto/home.nix) then selects one command's output
-over SSH too, and Cmd+Up/Down jump between prompts. The script is a small
-file of its own (ghostty-osc133.bash) so it can be run in a real bash
-without Nix. Ghostty's own integration is not used: it ships in the
-ghostty package, which on Linux pulls in GTK; modules/base.nix takes only
-the terminfo output.
+Ghostty's prompt marks (OSC 133) for bash and zsh on every host:
+Cmd+triple-click in Ghostty (gusto, hosts/gusto/home.nix) then selects one
+command's output over SSH too, and Cmd+Up/Down jump between prompts. The
+scripts are small files of their own (ghostty-osc133.bash, .zsh) so they
+can be run in a real shell without Nix (scripts/ghostty-osc133). Ghostty's
+own integration is not used: it ships in the ghostty package, which on
+Linux pulls in GTK; modules/base.nix takes only the terminfo output.
 
-programs.bash, not environment.interactiveShellInit: the latter is
-sourced by zsh as well, and the script is bash.
+programs.bash and programs.zsh, not environment.interactiveShellInit: the
+latter is sourced by both shells, and each script is for one of them. The
+zsh line does nothing on a host without programs.zsh.enable.
 
 [Source](https://github.com/tioan/nixlab-docs/blob/main/modules/ghostty-shell-integration.nix)
 
@@ -1694,6 +1696,17 @@ ALTER DATABASE ... REFRESH COLLATION VERSION.
 Active on every host that runs PostgreSQL.
 
 [Source](https://github.com/tioan/nixlab-docs/blob/main/modules/postgres-collation-metrics.nix)
+
+## postgresql-password-roles.nix
+
+PostgreSQL roles that log in with a password over loopback TCP, the
+password from sops. For apps that cannot use the unix socket with peer
+auth: the Java apps on grammi (their JDBC driver cannot speak to the
+socket), the containers on ursalia. Used by hosts/grammi/postgresql.nix,
+hosts/ursalia/bambuddy.nix and hosts/ursalia/healthlog.nix; test:
+tests/postgresql-password-roles.nix.
+
+[Source](https://github.com/tioan/nixlab-docs/blob/main/modules/postgresql-password-roles.nix)
 
 ## public-probes-targets.nix
 

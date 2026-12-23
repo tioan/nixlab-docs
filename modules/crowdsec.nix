@@ -134,9 +134,11 @@ in
     # is resolved when a scenario overflows (modules/crowdsec-dynamic-allow.nix).
     # Only the scenarios that banned it before - a workstation running
     # `tofu apply`, a load test of the public path, a client sending junk -
-    # so brute force, CVE probes and the WAF's own scenarios still ban a
-    # compromised device or a guest at home. If that turns out too narrow,
-    # the fallback is scenarios = [ ] (all of them).
+    # so SSH and mail brute force, CVE probes and the WAF's own scenarios
+    # still ban a compromised device or a guest at home. The exception is
+    # guessing passwords against a web login that answers 401, exempt since
+    # 2026-12-23 (see the list below). If that turns out too narrow, the
+    # fallback is scenarios = [ ] (all of them).
     # http-admin-interface-probing since 2026-12-06 (admin/nixlab#853): the
     # public-path test of the webmail on sunni (/admin, /api/admin) banned
     # the home line on sunni - IMAP and submission included.
@@ -151,6 +153,10 @@ in
       ++ lib.optionals config.services.nginx.enable [
         "crowdsecurity/http-admin-interface-probing"
         "homelab/http-malformed-request"
+        # Wrong passwords on a bypass path (Miniflux's /accounts/ClientLogin,
+        # admin/nixlab#2003): six 401 banned the home line on ursalia, and a
+        # mistyped client password at home would do the same.
+        "LePresidente/http-generic-401-bf"
       ];
     };
 
