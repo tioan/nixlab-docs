@@ -1011,6 +1011,7 @@ just restore-test sunni
 ```
 
 - `isolation` ist der Probelauf: Die VM bootet und muss beweisen, dass sie nichts erreicht. Kein Secret ist beteiligt. Zuerst laufen lassen, wenn sich [`tests/restore/vm.nix`](https://github.com/admin/nixlab/blob/main/tests/restore/vm.nix) geändert hat.
+- `just restore-test sunni oidc` macht nach dem Restore weiter: Es probt die Umstellung auf die Anmeldung über Pocket ID (`lab.stalwart.oidc`, #1945) mit den zurückgeholten Mails und einem Wegwerf-Pocket-ID in derselben isolierten VM. Es gibt die Postfächer frei, schaltet um und prüft, dass Mails, Ordner, Sieve-Skripte und App-Passwörter bleiben und eine Anmeldung als alle vier Adressen senden kann.
 - Ohne Modus ist es der Restore. 1Password fragt gleich am Anfang nach dem `admin-pq`-Key (`op://<vault>/<item>/password`, andere Referenz per `NIXLAB_ADMIN_AGE_KEY`).
 - Etwa zwei Minuten pro Host. Wiederholen, wenn sich Backup-Pfade, Datenbanken oder das Datenverzeichnis eines Dienstes ändern, sonst alle paar Monate.
 
