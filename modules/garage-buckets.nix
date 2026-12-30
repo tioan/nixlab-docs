@@ -1,8 +1,8 @@
 # The buckets in Garage on aldrin this configuration writes to, each with
 # the one read-write key terraform/garage gives it.
 #
-# Only a declaration - nothing here acts on it. lib.hostRoles in flake.nix
-# collects it into lib/host-roles.json (`garageBuckets`), which
+# Only a declaration - nothing here acts on it. lib.hostRoles
+# (lib/outputs/host-roles.nix) collects it into lib/host-roles.json (`garageBuckets`), which
 # terraform/garage/buckets.tf turns into bucket, key and permission, and
 # which aldrin reads for the CrowdSec bucket whitelist and the upload
 # metrics (hosts/aldrin/garage-buckets.nix). A bucket claimed by two

@@ -15,7 +15,7 @@ Jede Mail-Domain veröffentlicht SRV-Records für diese beiden Dienste (`hosts/s
 
 ## App-Passwort pro Gerät
 
-Jedes Gerät bekommt ein eigenes App-Passwort. Das Hauptpasswort bleibt in 1Password und kommt in keinen Client; so trifft der Verlust eines Geräts nur ein Geheimnis, das sich widerrufen lässt. Vom Arbeitsplatz aus, wenn der 1Password-Eintrag des Postfachs mit dem Tag `stalwart` vorhanden ist (siehe `just mail-password`):
+Jedes Gerät bekommt ein eigenes App-Passwort. Hauptpasswörter gelten nicht mehr (die Anmeldung läuft über Pocket ID), und der Verlust eines Geräts trifft nur ein Geheimnis, das sich widerrufen lässt. Vom Arbeitsplatz aus:
 
 ```bash
 just mail-app-password admin@homelab.example iPhone

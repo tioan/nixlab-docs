@@ -67,7 +67,7 @@ Ein bestandenes `just restore-test <host>` schreibt `nixlab_restore_test_last_pa
 | Backup | Test | Stand |
 | --- | --- | --- |
 | grammi, zummi, sunni | `just restore-test <host>` | abgedeckt (2026-11-02, 2026-12-05) |
-| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, OpenInvento, Bambuddy) | VM-Restore, je Dienst: Datenbank öffnet, Zeilenzahlen gegen den Live-Host | offen, #1746 |
+| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, Mail-Archiver, OpenInvento, Bambuddy) | VM-Restore, je Dienst: Datenbank öffnet, Zeilenzahlen gegen den Live-Host | offen, #1746 |
 | tummi `/data` | Stichproben-Restore | offen, #1746 |
 | aldrin (shortener, OpenCloud über btrbk) | Stichproben-Restore | offen, #1746 |
 | zorlock, BorgBase-Kopie | noch nicht geplant | offen, #1746 |

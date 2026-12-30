@@ -13,7 +13,7 @@
 # on probe_success, probe_duration_seconds, probe_http_status_code and
 # probe_ssl_earliest_cert_expiry. Alerts PublicServiceDown,
 # PublicProbeMissing and ServedCertExpiring in hosts/grammi/alerting/hosts-services.nix,
-# dashboard Homelab / Public endpoints.
+# dashboard Network / Public endpoints.
 #
 # Local probes (`local`, admin/nixlab#1296): a service that no public probe
 # can reach, e.g. one behind the reverse proxy's SSO, is asked on its own

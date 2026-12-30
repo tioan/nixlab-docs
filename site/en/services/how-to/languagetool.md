@@ -65,7 +65,7 @@ In the LanguageTool extension (Chrome, Firefox, Safari): Settings, Advanced sett
 | --- | --- |
 | Host part: unit, heap cap (2 GB), nginx names, probe, pin watch | `hosts/ursalia/languagetool.nix` |
 | Mesh DNS zones, certificate names | `lib/host-roles.json`, `terraform/desec-tokens/acme-names.json` (`just host-roles`, `just desec-names`) |
-| Probe | local probe of `/v2/languages` on ursalia, dashboard Homelab / Public endpoints (section for local probes) |
+| Probe | local probe of `/v2/languages` on ursalia, dashboard Network / Public endpoints (section for local probes) |
 | Alert | `LocalProbeDown`, critical after 5 minutes without a successful probe |
 
 The unit listens on `127.0.0.1:8160` only. Memory: the JVM heap is capped at 2 GB. A restart of `languagetool.service` is all a hang needs; there is no state.

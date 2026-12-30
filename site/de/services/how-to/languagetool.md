@@ -65,7 +65,7 @@ In der LanguageTool-Erweiterung (Chrome, Firefox, Safari): Einstellungen, Erweit
 | --- | --- |
 | Host-Teil: Dienst, Heap-Grenze (2 GB), nginx-Namen, Prüfung, Pin-Überwachung | `hosts/ursalia/languagetool.nix` |
 | Mesh-DNS-Zonen, Zertifikatsnamen | `lib/host-roles.json`, `terraform/desec-tokens/acme-names.json` (`just host-roles`, `just desec-names`) |
-| Prüfung | lokale Prüfung von `/v2/languages` auf ursalia, Dashboard Homelab / Public endpoints (Abschnitt für lokale Prüfungen) |
+| Prüfung | lokale Prüfung von `/v2/languages` auf ursalia, Dashboard Network / Public endpoints (Abschnitt für lokale Prüfungen) |
 | Alarm | `LocalProbeDown`, kritisch nach 5 Minuten ohne erfolgreiche Prüfung |
 
 Der Dienst lauscht nur auf `127.0.0.1:8160`. Speicher: Der JVM-Heap ist auf 2 GB begrenzt. Hängt der Dienst, genügt ein Neustart von `languagetool.service`; er hat keinen Zustand.

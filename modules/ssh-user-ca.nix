@@ -1,7 +1,8 @@
 # SSH user certificates for the agent (admin/nixlab#1962, spec #1960): the
 # hosts trust the lab's user CA and accept two principals from it.
 #   agent-read          -> user `agent`, forced command lab-agent-read: a fixed
-#                          list of read-only questions, every one logged.
+#                          list of read-only questions (version, failed, active,
+#                          journal, metrics), every one logged.
 #   agent-root@<host>   -> root, forced command lab-agent-root: logs one JSON
 #                          line per command (key ID, serial, command line),
 #                          then runs it as a normal ssh command would, so
@@ -74,6 +75,8 @@ let
       pkgs.jq
       pkgs.util-linux
       pkgs.systemd
+      pkgs.curl
+      pkgs.gawk
     ];
     text = ''
       cmd="''${SSH_ORIGINAL_COMMAND:-}"
@@ -92,8 +95,19 @@ let
             *) return 1 ;;
           esac
         }
+        # Exact metric names only; the series come from this host's own
+        # node_exporter on loopback.
+        metric_ok() {
+          case "$1" in
+            ${lib.optionalString (cfg.readMetrics != [ ])
+              "${lib.concatMapStringsSep "|" lib.escapeShellArg cfg.readMetrics}) return 0 ;;"
+            }
+            *) return 1 ;;
+          esac
+        }
         case "''${w[0]}:''${#w[@]}" in
           version:1) verdict=ok ;;
+          metrics:2) metric_ok "''${w[1]}" && verdict=ok ;;
           failed:1) verdict=ok ;;
           active:2) unit_ok "''${w[1]}" && verdict=ok ;;
           journal:2) journal_ok "''${w[1]}" && verdict=ok ;;
@@ -106,7 +120,7 @@ let
         exit 126
       fi
       if [[ $verdict != ok ]]; then
-        echo "lab-agent-read: refused. Allowed: version | failed | active <unit> | journal <unit> (allowlisted units)" >&2
+        echo "lab-agent-read: refused. Allowed: version | failed | active <unit> | journal <unit> (allowlisted units) | metrics <name> (allowlisted names)" >&2
         exit 126
       fi
       case "''${w[0]}" in
@@ -114,6 +128,10 @@ let
         failed) systemctl --failed --no-legend --plain --no-pager ;;
         active) systemctl is-active "''${w[1]}" ;;
         journal) journalctl --no-pager -n 200 --since -7d -u "''${w[1]}" ;;
+        metrics)
+          curl -fsS --max-time 5 "http://127.0.0.1:${toString cfg.metricsPort}/metrics" \
+            | awk -v n="''${w[1]}" 'index($0, n "{") == 1 || index($0, n " ") == 1'
+          ;;
       esac
     '';
   };
@@ -179,9 +197,45 @@ in
         that its log holds no secrets.
       '';
     };
+    readMetrics = lib.mkOption {
+      type = lib.types.listOf lib.types.str;
+      default = [
+        "node_load1"
+        "node_load5"
+        "node_load15"
+        "node_boot_time_seconds"
+        "node_time_seconds"
+        "node_memory_MemTotal_bytes"
+        "node_memory_MemAvailable_bytes"
+        "node_filesystem_size_bytes"
+        "node_filesystem_avail_bytes"
+        "node_cpu_seconds_total"
+        "node_network_receive_bytes_total"
+        "node_network_transmit_bytes_total"
+      ];
+      description = ''
+        Metric names the read principal may ask for with `metrics <name>`
+        (exact names, no patterns, no arguments beyond the name). The answer
+        is every series of that name from this host's own node_exporter on
+        loopback. Allowlist: add a name only after checking that neither
+        the name nor its labels carry secrets.
+      '';
+    };
+    metricsPort = lib.mkOption {
+      type = lib.types.port;
+      default = 9100;
+      description = "Loopback port of the node_exporter that `metrics <name>` reads.";
+    };
   };
 
   config = lib.mkIf enabled {
+    assertions = [
+      {
+        assertion = lib.all (n: builtins.match "[a-zA-Z_:][a-zA-Z0-9_:]*" n != null) cfg.readMetrics;
+        message = "lab.ssh.userCA.readMetrics: only plain metric names (letters, digits, _ and :).";
+      }
+    ];
+
     services.openssh = {
       settings = {
         # Joined at build time (no import-from-derivation), a newline after

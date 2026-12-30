@@ -16,6 +16,7 @@ The machines of the lab, how NixOS and OpenTofu describe them, and the inventory
 
     - [Add a new host](how-to/new-host.md)
     - [Build for aarch64-linux](how-to/aarch64-builds.md)
+    - [Wi-Fi and DNS profiles for Apple devices](how-to/apple-profiles.md)
 
 -   **Understand**: why it is built this way
 

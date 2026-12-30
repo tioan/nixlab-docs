@@ -56,6 +56,49 @@ let
 
   buckets = config.services.crowdsecBuckets;
 
+  # What a banned address still reaches (services.crowdsecBanPass).
+  pass = config.services.crowdsecBanPass;
+  bouncer = config.services.crowdsec-firewall-bouncer;
+  # A connection the redirect below sent to the lifeline's port, as opposed
+  # to one that dials that port itself.
+  redirected = "tcp dport ${toString pass.tcpRedirect.to} ct original proto-dst ${toString pass.tcpRedirect.port} accept";
+  # The bouncer's table for one family, as nixpkgs' module writes it
+  # (createRulesets), plus the accepts before the drop and the redirect.
+  bouncerTable =
+    {
+      family,
+      addrType,
+      set,
+      chain,
+    }:
+    {
+      inherit family;
+      content = ''
+        set ${set} {
+          type ${addrType}
+          flags timeout
+        }
+
+        chain ${chain} {
+          type filter hook input priority filter; policy accept;
+          ${lib.optionalString (pass.udpPorts != [ ])
+            "udp dport { ${
+              lib.concatMapStringsSep ", " toString (lib.sort lib.lessThan (lib.unique pass.udpPorts))
+            } } accept"
+          }
+          ${lib.optionalString (pass.tcpRedirect != null) redirected}
+          ${family} saddr @${set} drop
+        }
+      ''
+      + lib.optionalString (pass.tcpRedirect != null) ''
+
+        chain ${chain}-redirect {
+          type nat hook prerouting priority dstnat; policy accept;
+          ${family} saddr @${set} fib daddr type local tcp dport ${toString pass.tcpRedirect.port} redirect to :${toString pass.tcpRedirect.to}
+        }
+      '';
+    };
+
   # The home line: its dyndns name (kept current by gruffi,
   # openwrt/gruffi/ddns-home.sh) and the prefix it delegates.
   home = inventory.uplinks.home;
@@ -124,6 +167,62 @@ in
         The vhost's access log, in nginx's combined format, for anything else
         that reads nginx's access logs. Matches /var/log/nginx/*.log, so
         CrowdSec and logrotate pick it up without further configuration.
+      '';
+    };
+  };
+
+  # Opening a dashboard is a burst of API requests (see the whitelist below).
+  options.services.crowdsecGrafana.traefikRouter = lib.mkOption {
+    type = lib.types.nullOr (lib.types.strMatching "[A-Za-z0-9_-]+@[a-z]+");
+    default = null;
+    example = "grafana@file";
+    description = ''
+      Traefik router, as its access log names it, that carries only
+      signed-in Grafana traffic. Successful reads of Grafana's API through it
+      are not counted. null: no exemption on this host.
+    '';
+  };
+
+  # The firewall bouncer drops everything from a banned address. These stay
+  # open to it, so that a ban costs a mesh peer the host's services and not
+  # its mesh (see the bouncer's tables below).
+  options.services.crowdsecBanPass = {
+    udpPorts = lib.mkOption {
+      type = lib.types.listOf lib.types.port;
+      default = [ ];
+      example = [ 51820 ];
+      description = ''
+        UDP ports a banned address still reaches, if the host's firewall opens
+        them. Only for protocols that authenticate every packet or give
+        nothing away; the port of services.netbird.clients.mesh is added where
+        that client exists.
+      '';
+    };
+
+    tcpRedirect = lib.mkOption {
+      type = lib.types.nullOr (
+        lib.types.submodule {
+          options = {
+            port = lib.mkOption {
+              type = lib.types.port;
+              example = 443;
+              description = "TCP port a banned address dials.";
+            };
+            to = lib.mkOption {
+              type = lib.types.port;
+              example = 8444;
+              description = ''
+                Local port its new connections end at instead. Reachable only
+                through the redirect, never directly.
+              '';
+            };
+          };
+        }
+      );
+      default = null;
+      description = ''
+        A TCP port that leads a banned address to another listener, which
+        offers only what it may keep. null: every TCP port is closed to it.
       '';
     };
   };
@@ -292,13 +391,40 @@ in
           # 2026-10-18 (and the day before), which locked the workstation out of
           # the mesh. The login (/oauth2/), the dashboard and /api/setup stay
           # under CrowdSec. (With nginx this was a separate log CrowdSec skipped.)
+          # The -lifeline routers are the same traffic from a banned address
+          # (services.crowdsecBanPass, hosts/grammi/netbird.nix).
           ++ lib.optional config.services.traefik.enable {
             name = "homelab/netbird-machine-traffic";
             description = "NetBird API/gRPC/relay through Traefik - authenticated machine traffic";
             whitelist = {
               reason = "NetBird machine traffic";
               expression = [
-                "evt.Meta.log_type == 'http_access-log' && evt.Parsed.traefik_router_name matches '^mesh-(grpc|relay|api)@'"
+                "evt.Meta.log_type == 'http_access-log' && evt.Parsed.traefik_router_name matches '^mesh-(grpc|relay|api)(-lifeline)?@'"
+              ];
+            };
+          }
+          # Grafana's API on grammi: opening a dashboard, or a script reading
+          # them one by one, asks for many distinct /api/... names within
+          # seconds, which is what crowdsecurity/http-crawl-non_statics counts
+          # (capacity 40, one leaks every 0.5 s). On 2026-12-27 it banned an
+          # admin who had signed in through the proxy's SSO, and with the ban
+          # went that client's mesh (admin/nixlab#2477). Replayed over 14 days
+          # of Traefik's log that was the scenario's only overflow; without
+          # these requests Grafana fills its bucket to 9 of 40 at most.
+          # As narrow as that allows:
+          #  - the signed-in router only; the public dashboards
+          #    (grafana-public@file) stay under CrowdSec and the WAF,
+          #  - below /api/, and only reads that succeeded: writes, probes that
+          #    end in 4xx and failed logins still count.
+          # Not for VictoriaMetrics, VictoriaLogs or LogChef: in 30 days they
+          # had 143, 10 and 47 requests, with few distinct names.
+          ++ lib.optional (config.services.crowdsecGrafana.traefikRouter != null) {
+            name = "homelab/grafana-api";
+            description = "Reads of Grafana's API by signed-in users";
+            whitelist = {
+              reason = "signed-in Grafana API reads";
+              expression = [
+                "evt.Meta.log_type == 'http_access-log' && evt.Parsed.traefik_router_name == '${config.services.crowdsecGrafana.traefikRouter}' && evt.Parsed.request startsWith '/api/' && evt.Parsed.verb in ['GET', 'HEAD'] && evt.Meta.http_status matches '^[23][0-9][0-9]$'"
               ];
             };
           };
@@ -471,6 +597,67 @@ in
       registerBouncer.enable = false;
 
       secrets.apiKeyPath = config.sops.secrets."crowdsec_bouncer_api_key".path;
+
+      # The tables are declared below instead.
+      createRulesets = false;
+    };
+
+    # The bouncer's nftables tables. nixpkgs' module writes them with one rule,
+    # "drop everything from a banned address", and no room for another. That
+    # drop also took the mesh: WireGuard to this host at once, and on grammi,
+    # where NetBird's management, signal and relays live, the client's whole
+    # mesh within about 90 minutes (admin/nixlab#2477).
+    #
+    # An accept has to sit in the bouncer's own chain, before its drop: the
+    # chain has the priority of nixos-fw's input chain, a drop is final in any
+    # base chain, and an accept only ends its own. So these accepts open
+    # nothing by themselves, nixos-fw still judges the packet.
+    #
+    # The names are the ones the bouncer fills (set-only), read from its
+    # settings. NetBird puts an accept for its interface at the top of both
+    # chains at runtime.
+    #
+    # The redirect is NAT, which looks at a connection's first packet only:
+    # one that was open when the ban came is dropped like before, and the
+    # client's next one ends at the lifeline; after the ban, new ones are
+    # normal again.
+    networking.nftables.tables = lib.mkIf (bouncer.settings.mode == "nftables") {
+      ${bouncer.settings.nftables.ipv4.table} = bouncerTable {
+        family = "ip";
+        addrType = "ipv4_addr";
+        set = bouncer.settings.blacklists_ipv4;
+        inherit (bouncer.settings.nftables.ipv4) chain;
+      };
+      ${bouncer.settings.nftables.ipv6.table} = bouncerTable {
+        family = "ip6";
+        addrType = "ipv6_addr";
+        set = bouncer.settings.blacklists_ipv6;
+        inherit (bouncer.settings.nftables.ipv6) chain;
+      };
+    };
+
+    # The redirect's target is open to redirected connections only.
+    networking.firewall.extraInputRules = lib.mkIf (pass.tcpRedirect != null) ''
+      ${redirected}
+    '';
+
+    services.crowdsecBanPass.udpPorts = lib.optional (
+      config.services.netbird.clients ? mesh
+    ) config.services.netbird.clients.mesh.port;
+
+    # A reload of nftables deletes and recreates every declared table, the
+    # bouncer's sets with it, and the bouncer never notices: it asks the LAPI
+    # for changes only and fills the sets once, at its own start. After a
+    # deploy that touched any firewall rule, no earlier ban was enforced until
+    # then (shown in tests/crowdsec-bouncer-pass.nix). So the reload ends with
+    # its restart.
+    # try-restart: one stopped on purpose stays stopped. --no-block: it is
+    # ordered after nftables.service, which is still reloading here. `-`: the
+    # firewall is loaded by then, whatever becomes of this step.
+    systemd.services.nftables = lib.mkIf (bouncer.settings.mode == "nftables") {
+      serviceConfig.ExecReload = lib.mkAfter [
+        "-${config.systemd.package}/bin/systemctl try-restart --no-block crowdsec-firewall-bouncer.service"
+      ];
     };
 
     # Upstream's unit sets no Restart, so systemd's defaults apply: Restart=no

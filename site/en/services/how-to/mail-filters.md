@@ -8,6 +8,7 @@ New mail lands in the Inbox first, so you see everything (decision 24b, admin/ni
 
 | Mail | Result | When |
 | --- | --- | --- |
+| with a virus ([virus scan](mail-virus-scan.md)) | tag `virus`, folder Junk, no other rule | delivery |
 | received without TLS | tag `ohne-tls` | delivery |
 | received with TLS 1.2 | tag `tls12` | delivery |
 | received over IPv6 | tag `ipv6` | delivery |
@@ -25,7 +26,7 @@ The tags come from the header `X-Homelab-Transport`, which a system script write
 
 ## Once per account, in Bulwark
 
-1. Create the tags `ohne-tls`, `tls12` and `ipv6` (as for the flag colours, #1094).
+1. Create the tags `virus`, `ohne-tls`, `tls12` and `ipv6` (as for the flag colours, #1094).
 2. Open the filter settings and switch to the raw Sieve editor.
 3. Add, below the line `# --- External rules (managed outside Bulwark) ---` (create the line if it is not there):
 

@@ -4,7 +4,9 @@ One flake, `nixosConfigurations` for seven hosts plus `darwinConfigurations` for
 
 | Path | Contents |
 | --- | --- |
-| `flake.nix` / `flake.lock` | Inputs, host definitions, packages, `lib.topology`, `lib.inventory`, `checks` |
+| `flake.nix` / `flake.lock` | Inputs, host definitions, packages |
+| `lib/outputs/` | The flake's `lib.*` outputs (`lib.inventory`, `lib.topology`, `lib.hostRoles`, …), one file each |
+| `checks/` | The flake's `checks` by cost: `eval.nix` (pure evaluation), `builds.nix` (small builds), `vm.nix` (NixOS VM tests) |
 | `lib/hosts.nix` | `mkHost` and `mkDarwin`: profiles + own modules + `hosts/<host>/configuration.nix`, module arguments `inputs` and `inventory` |
 | `profiles/` | Module lists several hosts share: `common`, `pulled`, `public-vm`, `services`, `home-nuc`, `docs-site`, `darwin` |
 | `modules/` | The modules shared by the hosts, one file each; what each does and its options: [Modules](../../services/reference/modules.md) |

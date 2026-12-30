@@ -2,8 +2,8 @@
 # of its own with an A and an AAAA record pointing at this peer, and no
 # public record (terraform/netbird/mesh-services.tf).
 #
-# Only a declaration - nothing here acts on it. lib.hostRoles in flake.nix
-# collects it into lib/host-roles.json (`meshNames`), which
+# Only a declaration - nothing here acts on it. lib.hostRoles
+# (lib/outputs/host-roles.nix) collects it into lib/host-roles.json (`meshNames`), which
 # terraform/netbird reads; a name served by several hosts gets one record
 # per host. Plain option module, so it works on NixOS and nix-darwin alike.
 #

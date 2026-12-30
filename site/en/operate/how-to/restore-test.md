@@ -67,7 +67,7 @@ A passed `just restore-test <host>` writes `nixlab_restore_test_last_pass_timest
 | Backup | Test | State |
 | --- | --- | --- |
 | grammi, zummi, sunni | `just restore-test <host>` | covered (2026-11-02, 2026-12-05) |
-| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, OpenInvento, Bambuddy) | VM restore, per service: database opens, row counts against the live host | open, #1746 |
+| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, Mail-Archiver, OpenInvento, Bambuddy) | VM restore, per service: database opens, row counts against the live host | open, #1746 |
 | tummi `/data` | sampled restore | open, #1746 |
 | aldrin (shortener, OpenCloud via btrbk) | sampled restore | open, #1746 |
 | zorlock, BorgBase copy | not planned yet | open, #1746 |

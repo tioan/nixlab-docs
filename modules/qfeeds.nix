@@ -26,7 +26,7 @@
 # the lab.
 #
 # Metrics, for the alerts in hosts/grammi/alerting/security.nix and the
-# row "Threat feeds (Q-Feeds)" of hosts/grammi/dashboards/nginx-security.json:
+# row "Threat feeds (Q-Feeds)" of hosts/grammi/dashboards/security/nginx-security.json:
 #
 #   <prefix>qfeeds_feed_entries{feed}                       entries in the current list
 #   <prefix>qfeeds_feed_licensed{feed,type}                 1/0 from licenses.php

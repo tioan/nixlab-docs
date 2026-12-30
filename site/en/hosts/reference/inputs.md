@@ -16,33 +16,43 @@ Every pin bumped by hand has an alert that says when it is due ([#553](https://g
 | `sops-nix` | main | all | no – by hand, diff read (runs as root with every secret) | – |
 | `nixpkgs-netbird` | nixos-unstable | NetBird server and the clients of the NixOS hosts and zorlock (gusto: `netbirdio-tap`) | no – on a security advisory, for a needed feature or two minor versions behind, otherwise at most monthly; NetBird VM tests, Postgres dump, server first, then clients ([#293](https://github.com/admin/nixlab/issues/293)) | none – stable branches never get a newer NetBird after branch-off |
 | `nixpkgs-pocketid` | nixos-26.11 | zummi (pocket-id package) | no | none – the IdP stays off the nightly update on purpose; the pin follows `nixpkgs` to each new release branch, and the zummi build fails while it is on another release |
+| `nixpkgs-stalwart` | nixos-unstable | sunni: `stalwart-cli` and the base of the Stalwart package (`pkgs/stalwart-sendas.nix`) | no – by hand; sunni's server version moves in `pkgs/stalwart-sendas.nix`, after reading the release notes | back to the release branch once it ships at least the running version |
+| `stalwart-module` | commit of an open nixpkgs PR (`flake = false`) | sunni: the NixOS module for Stalwart 1.x from [NixOS/nixpkgs#552103](https://github.com/NixOS/nixpkgs/pull/552103); nixpkgs' own still writes the 0.15 configuration | no | once the PR is in the release branch `nixpkgs` follows |
 | `disko` | main | ursalia, tummi, remote-collector (all mounts) | no | – |
-| `lanzaboote` | v1.2.0 | ursalia, tummi, aldrin, grammi, remote-collector (Secure Boot) | no | – |
-| `textfile-metrics` | v0.1.0 (own public flake) | all NixOS hosts: the sandboxed textfile writers, their sandbox profile and the single writers; the other own flakes below build on it | no – by tag, `just bump textfile-metrics <tag>`, signed commit | – |
-| `restic-verified` | v0.2.0 (own public flake) | restic modules of the NixOS hosts and zorlock: verification, S3 jobs, btrfs snapshots | no – by tag, `just bump restic-verified <tag>` | – |
-| `git-deploy` | v0.3.0 (own public flake) | every host's pull deploy: the signature-checked nightly update, its prebuild and the way back | no – by tag, `just bump git-deploy <tag>`; never in the nightly `updateInputs` | – |
-| `maintenance-mode` | v0.1.0 (own public flake) | hosts with nginx or Traefik: maintenance mode and error pages | no – by tag, `just bump maintenance-mode <tag>` | – |
-| `s3-binary-cache` | v0.1.0 (own public flake) | hosts that use the S3 binary cache: substituter, credentials, upload tool | no – by tag, `just bump s3-binary-cache <tag>` | – |
-| `netbird-extras` | v0.1.0 (own public flake) | the exit nodes (aldrin, zummi), the forward filter and grammi's group sync | no – by tag, `just bump netbird-extras <tag>` | – |
-| `netbird-server` | v0.1.0 (own public flake) | grammi: the combined NetBird server, the reverse proxy and the upload server for debug bundles (`hosts/grammi/netbird*.nix`); the NetBird packages stay from `nixpkgs-netbird` | no – by tag, `just bump netbird-server <tag>` | – |
-| `nixos-agent-gate` | v0.1.0 (own public flake) | tummi and grammi: the agent's test and read-only users and the VM module (`hosts/tummi/agent-test.nix`, `hosts/grammi/agent-read.nix`, `modules/agent-vm-lab.nix`); gusto: the agent gate (`hosts/gusto/agent-gate.nix`); its darwin inputs follow `nixpkgs-darwin` and `nix-darwin` | no – by tag, `just bump nixos-agent-gate <tag>` | – |
-| `homelab-inventory` | v0.1.0 (own public flake) | the inventory's validator, the software view, `inventory-collect` and the lab map, read at evaluation by every host | no – by tag, `just bump homelab-inventory <tag>` | – |
-| `intel-gpu-metrics` | v0.1.0 (own public flake) | ursalia: Intel GPU load from `intel_gpu_top` as textfile metrics | no – by tag, `just bump intel-gpu-metrics <tag>` | – |
-| `disk-rescue` | v0.1.0 (own public flake) | tummi: images old disks once with ddrescue and mounts the images read-only | no – by tag, `just bump disk-rescue <tag>` | – |
+| `lanzaboote` | tag | ursalia, tummi, aldrin, grammi, remote-collector (Secure Boot) | no | – |
+| `textfile-metrics` | tag (own public flake) | all NixOS hosts: the sandboxed textfile writers, their sandbox profile and the single writers; the other own flakes below build on it | no – by tag, `just bump textfile-metrics <tag>`, signed commit | – |
+| `restic-verified` | tag (own public flake) | restic modules of the NixOS hosts and zorlock: verification, S3 jobs, btrfs snapshots | no – by tag, `just bump restic-verified <tag>` | – |
+| `git-deploy` | tag (own public flake) | every host's pull deploy: the signature-checked nightly update, its prebuild and the way back | no – by tag, `just bump git-deploy <tag>`; never in the nightly `updateInputs` | – |
+| `maintenance-mode` | tag (own public flake) | hosts with nginx or Traefik: maintenance mode and error pages | no – by tag, `just bump maintenance-mode <tag>` | – |
+| `crowdsec-waf` | tag (own public flake) | the public hosts: the CrowdSec AppSec WAF for nginx and Traefik (`modules/waf-lab.nix`) | no – by tag, `just bump crowdsec-waf <tag>` | – |
+| `s3-binary-cache` | tag (own public flake) | hosts that use the S3 binary cache: substituter, credentials, upload tool | no – by tag, `just bump s3-binary-cache <tag>` | – |
+| `netbird-extras` | tag (own public flake) | the exit nodes (aldrin, zummi), the forward filter and grammi's group sync | no – by tag, `just bump netbird-extras <tag>` | – |
+| `netbird-server` | tag (own public flake) | grammi: the combined NetBird server, the reverse proxy and the upload server for debug bundles (`hosts/grammi/netbird*.nix`); the NetBird packages stay from `nixpkgs-netbird` | no – by tag, `just bump netbird-server <tag>` | – |
+| `nixos-agent-gate` | tag (own public flake) | tummi and grammi: the agent's test and read-only users and the VM module (`hosts/tummi/agent-test.nix`, `hosts/grammi/agent-read.nix`, `modules/agent-vm-lab.nix`); gusto: the agent gate (`hosts/gusto/agent-gate.nix`); its darwin inputs follow `nixpkgs-darwin` and `nix-darwin` | no – by tag, `just bump nixos-agent-gate <tag>` | – |
+| `homelab-inventory` | tag (own public flake) | the inventory's validator, the software view, `inventory-collect` and the lab map, read at evaluation by every host | no – by tag, `just bump homelab-inventory <tag>` | – |
+| `dnscontrol` | tag (own public flake) | all NixOS hosts: DNS records declared in the host configurations, rendered to `dns/generated.js` for DNSControl | no – by tag, `just bump dnscontrol <tag>` | – |
+| `intel-gpu-metrics` | tag (own public flake) | ursalia: Intel GPU load from `intel_gpu_top` as textfile metrics | no – by tag, `just bump intel-gpu-metrics <tag>` | – |
+| `bitkasten-fetch` | tag (own public flake) | ursalia: fetches documents into Paperless (`hosts/ursalia/bitkasten.nix`) | no – by tag, `just bump bitkasten-fetch <tag>` | – |
+| `shelly-cert-push` | tag (own public flake) | ursalia: Let's Encrypt certificates for the Shelly devices (`hosts/ursalia/shelly-cert-push.nix`) | no – by tag, `just bump shelly-cert-push <tag>` | – |
+| `disk-rescue` | tag (own public flake) | tummi: images old disks once with ddrescue and mounts the images read-only | no – by tag, `just bump disk-rescue <tag>` | – |
+| `testbed` | tag (own public flake) | checks only, no host: OIDC providers, reverse proxies, databases and a browser as NixOS VM tests (`tests/testbed/`) | no – by tag, `just bump testbed <tag>` | – |
 | `nixpkgs-darwin`, `nix-darwin` | nixpkgs-26.11, nix-darwin-26.11 | zorlock, gusto | yes – ursalia's prebuild, optional group `darwin`: only once both Macs' systems built on zorlock | – |
 | `home-manager` | release-26.11 | gusto (dotfiles) | yes – in the group `darwin`, with `nix-darwin` | – |
 | `nix-homebrew` | main | Macs with Homebrew (gusto): the module that installs Homebrew | no – `just mac-upgrade` | – |
 | `homebrew-core`, `homebrew-cask` | main (`flake = false`) | Macs with Homebrew: the pinned taps | no – `just mac-upgrade` | – |
 | `netbirdio-tap` | main (`flake = false`) | gusto: NetBird app (cask `netbird-ui`) | no – `just mac-upgrade` | – |
 | `stablyai-orca-tap` | main (`flake = false`) | gusto: Orca (cask `orca`), pinned by `apps` | no – `just mac-upgrade` | – |
-| `darwin-apps` | v0.1.0 (own public flake) | the Macs: software as data (`apps.json`), the Homebrew policy, the `apps` tool, `darwin-rebuild-guard` | no – by tag, `just bump darwin-apps <tag>` | – |
+| `darwin-apps` | tag (own public flake) | the Macs: software as data (`apps.json`), the Homebrew policy, the `apps` tool, `darwin-rebuild-guard` | no – by tag, `just bump darwin-apps <tag>` | – |
 | `admin-formulae-tap` | main (`flake = false`) | gusto: universal-clipboard-doctor (own Homebrew tap) | no – `just mac-upgrade` | – |
+| `timothefcn-tap` | main (`flake = false`) | gusto: rbw-ng, the client of the Vaultwarden pilot (Homebrew tap) | no – `just mac-upgrade` | – |
 | `yetidevworks-drydock-tap` | main (`flake = false`) | gusto: drydock (Homebrew tap), pinned by `apps` | no – `just mac-upgrade` | – |
 | `hyprmac` | main | gusto: the HyprMac tiling window manager and its home-manager module; the app updates only through `just mac-upgrade` | no – `just mac-upgrade` | – |
-| `proxmark5` | v0.2.2 (own public flake) | gusto: client and firmware for the Proxmark5 (`proxmark3-pm5`) and the BLE bridge for macOS (`pm5-ble-bridge`), through `pkgs/default.nix` | no – by tag, `just bump proxmark5 <tag>`; a new firmware needs flashing afterwards | – |
-| `phos5gui` | v0.1.10 (own public flake) | gusto: Phos5GUI, the Proxmark5 desktop GUI (`phos5gui`), on `proxmark3-pm5` from `proxmark5`, through `pkgs/default.nix` | no – by tag, `just bump phos5gui <tag>` | – |
+| `proxmark5` | tag (own public flake) | gusto: client and firmware for the Proxmark5 (`proxmark3-pm5`) and the BLE bridge for macOS (`pm5-ble-bridge`), through `pkgs/default.nix` | no – by tag, `just bump proxmark5 <tag>`; a new firmware needs flashing afterwards | – |
+| `phos5gui` | tag (own public flake) | gusto: Phos5GUI, the Proxmark5 desktop GUI (`phos5gui`), on `proxmark3-pm5` from `proxmark5`, through `pkgs/default.nix` | no – by tag, `just bump phos5gui <tag>` | – |
 | `pyproject-nix`, `uv2nix`, `pyproject-build-systems` | main | gusto: build the Claude app's Python MCP servers from their `uv.lock` (`pkgs/uv-mcp.nix`) | no – by hand with a look at the diff (`nix flake update pyproject-nix uv2nix pyproject-build-systems`) | – |
 | `arkkvm-mcp-src` | main (`flake = false`) | gusto: source of the ArkKVM MCP server (public repo) | no – by hand (`nix flake update arkkvm-mcp-src`) | – |
+
+An input pinned by tag has no version here: it is in `flake.nix` only, where a bump moves it.
 
 The deliberately bumped pins (`nixpkgs-netbird` and `nixpkgs-stalwart`, both on nixos-unstable, onto `nixpkgs-unstable`'s revision where possible) move on their own days; the pins for OpenCloud, Karakeep and Readeck, `nixpkgs-next` and `nixpkgs-immich` ended with the move to 26.11 ([#434](https://github.com/admin/nixlab/issues/434), [#1093](https://github.com/admin/nixlab/issues/1093)); a bump lands on a revision another of them already has where the wanted version is there – one revision fewer to evaluate, one copy less of every library in the closures. Hosts and modules read a pin as `inputs.<pin>.legacyPackages.${system}` ([#17](https://github.com/admin/nixlab/issues/17), [#315](https://github.com/admin/nixlab/issues/315)).
 
@@ -59,6 +69,6 @@ The deliberately bumped pins (`nixpkgs-netbird` and `nixpkgs-stalwart`, both on 
 
 The Homebrew inputs are the reason a cask has a fixed version: with `mutableTaps = false` Homebrew cannot update its taps itself, see [macOS hosts](../explanation/macos-hosts.md).
 
-`nix flake check` additionally verifies that `hosts/grammi/dashboards/topology.json` matches what `topology.nix` currently generates – a new exporter without `just topology` fails the check.
+`nix flake check` additionally verifies that `hosts/grammi/dashboards/hosts/topology.json` matches what `topology.nix` currently generates – a new exporter without `just topology` fails the check – and that the table above has a row for every root input of `flake.nix`, in both languages, and none for an input that is gone (`inputs-docs` in `checks/eval.nix`).
 
 Next: [gusto – the admin workstation](gusto.md).

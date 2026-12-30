@@ -156,7 +156,7 @@ The rule is the same everywhere: a hold blocks as long as what is about to be de
 
 - `just holds` – every NixOS host at once
 - login shell on the host – a warning line, after 48 h with a pointer to `just release`
-- Grafana "Homelab / Hosts Overview", panel **Deploy holds (just try)** – metric `nixlab_deploy_hold_since_timestamp_seconds{branch,commit}`, orange while a hold exists, red after 48 h. The lab has no real alerting; the panel is the reminder.
+- Grafana "Hosts / Hosts Overview", panel **Deploy holds (just try)** – metric `nixlab_deploy_hold_since_timestamp_seconds{branch,commit}`, orange while a hold exists, red after 48 h. The lab has no real alerting; the panel is the reminder.
 
 ## Limits { #limits }
 

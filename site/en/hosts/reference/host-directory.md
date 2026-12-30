@@ -16,7 +16,7 @@ What a host directory contains and who writes it. Not every host has every file.
 | `github-deploy.pub` | public half, read by `terraform/github` | `just github-key <host>` |
 | further `*.yaml` | sops files of single services, e.g. `netbird-server.yaml`, `netbird-proxy.yaml` (grammi), `push-cuckoosegg.yaml` (ursalia) | their recipes, e.g. `just netbird-server-secrets`, `just netbird-proxy-token` |
 | `push-key.pub` | public key for the push deploy (cuckoosegg only) | `just cuckoosegg-push-key` |
-| `dashboards/*.json` | Grafana dashboards (grammi only) | by hand, `topology.json` via `just topology` |
+| `dashboards/<folder>/*.json` | Grafana dashboards (grammi only), one directory per Grafana folder (`dashboards/folders.nix`); `overview.json`, the home dashboard, sits above them | by hand, `hosts/topology.json` via `just topology` |
 | `proxy-services.json` | services behind the reverse proxy (grammi only) | by hand, read by Tofu and `topology.nix` |
 
 Next: [Inventory](inventory.md).

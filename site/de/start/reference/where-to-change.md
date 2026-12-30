@@ -6,7 +6,8 @@ Welche Datei für welche Änderung zuständig ist, wie oft das vorkommt und was 
 | --- | --- | --- | --- |
 | Dienst, Paket oder Option auf einem Host | `hosts/<host>/*.nix` | häufig | `just ship <host> "…"` |
 | Etwas für alle Hosts | `modules/*.nix` | gelegentlich | `just ship-all "…"`; neues Modul: öffentlich oder in `docs/modules-private.txt`? |
-| Name hinter dem Reverse Proxy (grammi) | `hosts/grammi/proxy-services.json`; auf einem anderen Host `terraform/netbird/proxy-names.json` und eine Ressource in `reverse-proxy.tf` | selten | `just dns-gen`, `just dns-push`, grammi deployen, `just netbird-apply` |
+| Name hinter dem Reverse Proxy (grammi) | `hosts/grammi/proxy-services.json`; auf einem anderen Host `terraform/netbird/proxy-names.json`, eine Ressource in `reverse-proxy.tf` und `lab.proxyBackends.<dienst>.port` neben dem Listener (`modules/proxy-backends.nix`) | selten | `just proxy-backends`, `just dns-gen`, `just dns-push`, grammi deployen, `just netbird-apply` |
+| Port eines Proxy-Listeners außerhalb von grammi | das Modul des Hosts (`listenPort` o. Ä., das `lab.proxyBackends` setzt) | sehr selten | `just proxy-backends` (bis dahin scheitert der Flake-Check `proxy-backends`), Host deployen, `just netbird-apply` |
 | Name nur im Mesh | die Konfiguration des Hosts: `lab.vhosts.<name>.meshOnly`, sonst `lab.meshNames` (`modules/mesh-names.nix`) | selten | `just host-roles`, `just netbird-apply`, Host deployen |
 | Wer die private Doku lesen darf | Gruppe `admin-workstations` (`terraform/netbird/hackspace.tf`, Peer-Namen) | selten | `just netbird-apply`, `admin-peers.json` committen, aldrin und ursalia deployen |
 | NetBird-Policies, Gruppen, Personen, Routen | `terraform/netbird/*.tf` | selten | `just netbird-plan`, `just netbird-apply` |
@@ -21,7 +22,7 @@ Welche Datei für welche Änderung zuständig ist, wie oft das vorkommt und was 
 | Version eines separat gepinnten Inputs | `flake.lock` (`nix flake update <input>`) | von Hand | Hosts deployen, die ihn nutzen |
 | Eine Paketversion, die nixpkgs noch nicht hat (Sicherheitsfix) | `modules/hotfixes/` oder `hotfix` im Host-Modul | bei Bedarf | deployen; entfernen, sobald der Build warnt – [Paket per Hotfix fixen](../../operate/how-to/hotfix.md) |
 | Ein Thema vor dem Merge auf einem Host testen | Worktree des Themas | bei Bedarf | `just try <host>`, nach dem Merge `just deploy <host>` – [Branch vor dem Merge testen](../../operate/how-to/try-branch.md) |
-| Grafana-Dashboard | `hosts/grammi/dashboards/*.json` | gelegentlich | grammi deployen |
+| Grafana-Dashboard | `hosts/grammi/dashboards/<Ordner>/*.json` | gelegentlich | grammi deployen |
 | Metrik anlegen, umbenennen oder streichen | der Writer, dazu `tests/metrics/fixtures/<slug>.prom` und `tests/metrics/exceptions.nix` ([Metriknamen](../../operate/explanation/monitoring.md#metric-names)) | gelegentlich | Gate `fmt` und `check` (`metrics-lint`, `metrics-names`) |
 | Topologie (neuer Host, Exporter, vHost) | `topology.nix` erzeugt sie | bei Bedarf | `just topology`, committen |
 | Maschinendaten: Art, Hardware, Site, Uplink, Strom, Entsperren, Netze, Interfaces, Host-Keys | `inventory.json` | mit jedem neuen Gerät | `just inventory-collect`, `just inventory-test` ([Inventar](../../hosts/reference/inventory.md)) |

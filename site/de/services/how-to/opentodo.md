@@ -101,7 +101,7 @@ Geräte führen ihre neueren Änderungen beim nächsten Sync wieder zusammen ([U
 
 ## Überwachung
 
-OpenTodo hat keinen Prometheus-Endpunkt. `GET /healthz` braucht keine Anmeldung und liefert `{"status":"ok","version":…}`; seit 1.21.1 ist die Version ohne Sitzung oder API-Token leer. Die SSO des Proxys verbirgt ihn vor den öffentlichen Prüfungen, deshalb fragt der Blackbox-Exporter auf grammi ihn über Loopback ab (`services.publicProbes.local.opentodo`). Der Alarm `LocalProbeDown` feuert nach 5 Minuten; die Dashboard-Zeile heißt „Services on their own host“ in Homelab / Public endpoints. Release-Alter und veröffentlichte Advisories kommen aus `services.pinnedReleases` (`PinnedPackageNewerRelease`).
+OpenTodo hat keinen Prometheus-Endpunkt. `GET /healthz` braucht keine Anmeldung und liefert `{"status":"ok","version":…}`; seit 1.21.1 ist die Version ohne Sitzung oder API-Token leer. Die SSO des Proxys verbirgt ihn vor den öffentlichen Prüfungen, deshalb fragt der Blackbox-Exporter auf grammi ihn über Loopback ab (`services.publicProbes.local.opentodo`). Der Alarm `LocalProbeDown` feuert nach 5 Minuten; die Dashboard-Zeile heißt „Services on their own host“ in Network / Public endpoints. Release-Alter und veröffentlichte Advisories kommen aus `services.pinnedReleases` (`PinnedPackageNewerRelease`).
 
 ## Aktualisieren
 
@@ -109,7 +109,7 @@ Nichts bewegt das Paket von selbst, und `just bump` bewegt nur unsere eigenen Fl
 
 1. `version` in `pkgs/opentodo.nix` setzen und beide Hashes aus der `SHA256SUMS` des Releases übernehmen, gegen die geladenen Dateien geprüft (das Rezept steht im Kopf der Datei).
 2. `nix build .#opentodo`, dann grammi ausrollen.
-3. Die Version unter Einstellungen, Über prüfen, oder im Dashboard Homelab / OpenTodo (Versions); `/healthz` nennt sie seit 1.21.1 nur mit Token. `journalctl -u opentodo` zeigt die Zeile `opentodo listening`.
+3. Die Version unter Einstellungen, Über prüfen, oder im Dashboard Apps / OpenTodo (Versions); `/healthz` nennt sie seit 1.21.1 nur mit Token. `journalctl -u opentodo` zeigt die Zeile `opentodo listening`.
 
 Ein Build aus den Quellen (Go und der npm-Build in `web/`) ersetzt das Release-Binary in einem späteren Schritt.
 

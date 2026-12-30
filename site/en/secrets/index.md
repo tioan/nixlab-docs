@@ -16,6 +16,7 @@ sops-nix with age keys: where secrets live, how to add them and how to rotate ke
 
     - [Add secrets](how-to/secrets.md)
     - [Rotate keys](how-to/key-rotation.md)
+    - [Read secrets from Vaultwarden instead of 1Password](how-to/secret-backend.md)
     - [Post-quantum authentication: contingency plan](how-to/pq-auth-contingency.md)
 
 -   **Understand**: why it is built this way

@@ -102,6 +102,7 @@ nav = [
       "secrets/how-to/secrets.md",
       "secrets/how-to/key-rotation.md",
       "secrets/how-to/pq-auth-contingency.md",
+      "secrets/how-to/secret-backend.md",
     ] },
     { "Verstehen" = [
       "secrets/explanation/secrets.md",
@@ -119,9 +120,12 @@ nav = [
       "services/how-to/mail-clients.md",
       "services/how-to/jmap-clients.md",
       "services/how-to/mail-snooze.md",
+      "services/how-to/mail-virus-scan.md",
       "services/how-to/webmail-plugins.md",
+      "services/how-to/mail-archive.md",
       "services/how-to/opentodo.md",
       "services/how-to/opentodofamily.md",
+      "services/how-to/apple-mdm.md",
       "services/how-to/mealie-techo5.md",
       "services/how-to/miniflux-rss.md",
       "services/how-to/languagetool.md",
@@ -140,6 +144,7 @@ nav = [
     { "Machen" = [
       "hosts/how-to/new-host.md",
       "hosts/how-to/aarch64-builds.md",
+      "hosts/how-to/apple-profiles.md",
     ] },
     { "Verstehen" = [
       "hosts/explanation/nixos-opentofu.md",

@@ -18,7 +18,7 @@ A client that looks up SRV finds the server from the mail address alone. Plume d
 
 ## Sign-in
 
-Clients sign in with OAuth and the account's **main password**. Stalwart refuses app passwords for OAuth by design; the journal says "App passwords and API keys cannot be used for OAuth sign-in." App passwords (`just mail-app-password`) stay for IMAP and SMTP. They also work for JMAP with Basic auth: `mail-resort` uses them that way on loopback (`http://127.0.0.1:8080`, checked 2026-12-13); through `https://mail.homelab.example` this is not checked.
+Since the switch to Pocket ID (admin/nixlab#1945), OAuth sign-ins go to `https://auth.homelab.example`; Stalwart's own OAuth no longer takes the account's main password. The webmail signs in there and lands in `mail@family.example`, which sees the other mailboxes as shared folders. A native app needs a client in Pocket ID (`terraform/pocket-id/`) and support for an external provider; whether Plume can do that is not tested. App passwords (`just mail-app-password`) stay for IMAP and SMTP. They also work for JMAP with Basic auth: `mail-resort` uses them that way on loopback (`http://127.0.0.1:8080`, checked 2026-12-13); through `https://mail.homelab.example` this is not checked.
 
 ## OAuth client per app
 

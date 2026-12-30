@@ -67,6 +67,11 @@ let
   pqWatchArgs = lib.optionalString (
     pqWatchPeers != [ ]
   ) " --argjson watch ${lib.escapeShellArg (builtins.toJSON pqWatchPeers)}";
+
+  # Per-peer traffic from `netbird status --json` (job netbird-status below).
+  statusJq = import ../lib/netbird-status-metrics.nix {
+    prefix = config.services.textfileMetrics.metricPrefix;
+  };
 in
 {
   imports = [
@@ -243,6 +248,26 @@ in
           "# TYPE ${pqMetric}_peers_quantum_resistant gauge",
           "${pqMetric}_peers_quantum_resistant \([$up[] | select(.quantumResistance)] | length)"${pqWatchJq}
       '${pqWatchArgs}
+    '';
+  };
+
+  # Per-peer traffic, path and last handshake (admin/nixlab#1604): what
+  # the client's :9191 endpoint lacks, program and series in
+  # lib/netbird-status-metrics.nix; zorlock runs the same program from
+  # launchd (hosts/zorlock/netbird.nix). A job of its own rather than more
+  # lines in netbird-pq, so StateMetricsStale names what stopped. Root and
+  # ordering for the same reasons as netbird-pq above.
+  systemd.services.state-metrics-netbird-status = lib.mkIf (!config.boot.isContainer) {
+    after = [ "${client.service.name}.service" ];
+  };
+  services.stateMetrics.jobs.netbird-status = lib.mkIf (!config.boot.isContainer) {
+    description = "NetBird per-peer traffic";
+    intervalSeconds = 60;
+    user = "root";
+    capabilities = [ "CAP_DAC_READ_SEARCH" ];
+    path = [ pkgs.jq ];
+    script = ''
+      '${lib.getExe client.wrapper}' status --json | jq -r ${lib.escapeShellArg statusJq}
     '';
   };
 

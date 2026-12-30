@@ -14,7 +14,7 @@ Miniflux is the lab's feed reader on ursalia at `https://miniflux.homelab.exampl
 | Break-glass admin password (sops, `just miniflux-secrets`) | `hosts/ursalia/miniflux.yaml` |
 | Reverse proxy service, per-path access | `terraform/netbird/reverse-proxy.tf` (`local.path_services.miniflux`) |
 | SSO groups `miniflux_users`, `miniflux_admins` | `terraform/netbird/people.tf` |
-| Dashboard | `hosts/grammi/dashboards/miniflux.json` |
+| Dashboard | `hosts/grammi/dashboards/apps/miniflux.json` |
 
 Miniflux listens on `127.0.0.1:8150` only. nginx on ursalia answers `miniflux.homelab.example` inside the mesh; from the internet the NetBird proxy reaches an nginx listener on port 8101. The database is PostgreSQL on ursalia, in the nightly dump that the restic job to aldrin carries.
 
@@ -97,7 +97,7 @@ Settings > Appearance > Custom CSS takes pasted CSS. A theme such as [modernflux
 
 ## Operations
 
-- **Metrics:** `miniflux_*` and Go runtime metrics on loopback, scraped by victoria on grammi (job `ursalia-miniflux`), dashboard Homelab / Miniflux.
+- **Metrics:** `miniflux_*` and Go runtime metrics on loopback, scraped by victoria on grammi (job `ursalia-miniflux`), dashboard Apps / Miniflux.
 - **Updates:** nixpkgs ships the package. `PinnedPackageNewerRelease` fires when upstream has a release for a week and nixpkgs lags. Miniflux migrates its database on start, only forward. ReactFlux is built from a version tag. No alert reports a newer one, because upstream publishes no GitHub releases; only its security advisories are watched. The steps are in `pkgs/reactflux.nix`.
 - **Restore:** the dump in `/var/backup/postgresql` (restic job to aldrin); see `hosts/ursalia/backup.nix` for the restore notes.
 - **Removing it:** the steps are at the end of the header of `hosts/ursalia/miniflux.nix`.

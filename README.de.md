@@ -208,7 +208,9 @@ Ein Flake, `nixosConfigurations` für sieben Hosts plus `darwinConfigurations` f
 
 | Pfad | Inhalt |
 | --- | --- |
-| `flake.nix` / `flake.lock` | Inputs, Host-Definitionen, Pakete, `lib.topology`, `lib.inventory`, `checks` |
+| `flake.nix` / `flake.lock` | Inputs, Host-Definitionen, Pakete |
+| `lib/outputs/` | Die `lib.*`-Outputs des Flakes (`lib.inventory`, `lib.topology`, `lib.hostRoles`, …), je eine Datei |
+| `checks/` | Die `checks` des Flakes nach Kosten: `eval.nix` (reine Auswertung), `builds.nix` (kleine Builds), `vm.nix` (NixOS-VM-Tests) |
 | `lib/hosts.nix` | `mkHost` und `mkDarwin`: Profile + eigene Module + `hosts/<host>/configuration.nix`, Modul-Argumente `inputs` und `inventory` |
 | `profiles/` | Modullisten, die mehrere Hosts teilen: `common`, `pulled`, `public-vm`, `services`, `home-nuc`, `docs-site`, `darwin` |
 | `modules/` | Die von den Hosts geteilten Module, je eine Datei; was jedes tut und welche Optionen es hat: [Module](#module) |
@@ -240,7 +242,8 @@ Welche Datei für welche Änderung zuständig ist, wie oft das vorkommt und was 
 | --- | --- | --- | --- |
 | Dienst, Paket oder Option auf einem Host | `hosts/<host>/*.nix` | häufig | `just ship <host> "…"` |
 | Etwas für alle Hosts | `modules/*.nix` | gelegentlich | `just ship-all "…"`; neues Modul: öffentlich oder in `docs/modules-private.txt`? |
-| Name hinter dem Reverse Proxy (grammi) | `hosts/grammi/proxy-services.json`; auf einem anderen Host `terraform/netbird/proxy-names.json` und eine Ressource in `reverse-proxy.tf` | selten | `just dns-gen`, `just dns-push`, grammi deployen, `just netbird-apply` |
+| Name hinter dem Reverse Proxy (grammi) | `hosts/grammi/proxy-services.json`; auf einem anderen Host `terraform/netbird/proxy-names.json`, eine Ressource in `reverse-proxy.tf` und `lab.proxyBackends.<dienst>.port` neben dem Listener (`modules/proxy-backends.nix`) | selten | `just proxy-backends`, `just dns-gen`, `just dns-push`, grammi deployen, `just netbird-apply` |
+| Port eines Proxy-Listeners außerhalb von grammi | das Modul des Hosts (`listenPort` o. Ä., das `lab.proxyBackends` setzt) | sehr selten | `just proxy-backends` (bis dahin scheitert der Flake-Check `proxy-backends`), Host deployen, `just netbird-apply` |
 | Name nur im Mesh | die Konfiguration des Hosts: `lab.vhosts.<name>.meshOnly`, sonst `lab.meshNames` (`modules/mesh-names.nix`) | selten | `just host-roles`, `just netbird-apply`, Host deployen |
 | Wer die private Doku lesen darf | Gruppe `admin-workstations` (`terraform/netbird/hackspace.tf`, Peer-Namen) | selten | `just netbird-apply`, `admin-peers.json` committen, aldrin und ursalia deployen |
 | NetBird-Policies, Gruppen, Personen, Routen | `terraform/netbird/*.tf` | selten | `just netbird-plan`, `just netbird-apply` |
@@ -255,7 +258,7 @@ Welche Datei für welche Änderung zuständig ist, wie oft das vorkommt und was 
 | Version eines separat gepinnten Inputs | `flake.lock` (`nix flake update <input>`) | von Hand | Hosts deployen, die ihn nutzen |
 | Eine Paketversion, die nixpkgs noch nicht hat (Sicherheitsfix) | `modules/hotfixes/` oder `hotfix` im Host-Modul | bei Bedarf | deployen; entfernen, sobald der Build warnt – [Paket per Hotfix fixen](#paket-per-hotfix-fixen) |
 | Ein Thema vor dem Merge auf einem Host testen | Worktree des Themas | bei Bedarf | `just try <host>`, nach dem Merge `just deploy <host>` – [Branch vor dem Merge testen](#branch-vor-dem-merge-auf-einem-host-testen) |
-| Grafana-Dashboard | `hosts/grammi/dashboards/*.json` | gelegentlich | grammi deployen |
+| Grafana-Dashboard | `hosts/grammi/dashboards/<Ordner>/*.json` | gelegentlich | grammi deployen |
 | Metrik anlegen, umbenennen oder streichen | der Writer, dazu `tests/metrics/fixtures/<slug>.prom` und `tests/metrics/exceptions.nix` ([Metriknamen](#metriknamen-und-der-lint-check)) | gelegentlich | Gate `fmt` und `check` (`metrics-lint`, `metrics-names`) |
 | Topologie (neuer Host, Exporter, vHost) | `topology.nix` erzeugt sie | bei Bedarf | `just topology`, committen |
 | Maschinendaten: Art, Hardware, Site, Uplink, Strom, Entsperren, Netze, Interfaces, Host-Keys | `inventory.json` | mit jedem neuen Gerät | `just inventory-collect`, `just inventory-test` ([Inventar](#inventar)) |
@@ -515,7 +518,7 @@ Welche Namen einen Wartungsschalter haben:
 
 Nebenwirkungen: `s3.aldrin` in Wartung heißt, dass die nächtlichen restic-Backups aller Hosts scheitern; `auth` in Wartung heißt, dass sich niemand neu per Pocket ID anmelden kann. `garage-ui` hat nur die Fehlerseiten: Sein 443 ist öffentlich offen, und die Wartungsprüfung liefe vor dessen Mesh-Sperre (`allow`/`deny`).
 
-Das Panel „Public availability“ im Dashboard Homelab / Hosts Overview zeigt einen geschlossenen Web-Namen als „maintenance“, etwa ein bis zwei Minuten nach dem Umschalten. Unter Homelab / Public endpoints steht „maintenance“ bei jeder Prüfung, die wegen einer Wartung fehlschlägt, ob Web-Name oder Gerät; die übrigen, etwa die Weiterleitung auf Port 80 oder die DNS-Einträge, bleiben „up“.
+Das Panel „Public availability“ im Dashboard Hosts / Hosts Overview zeigt einen geschlossenen Web-Namen als „maintenance“, etwa ein bis zwei Minuten nach dem Umschalten. Unter Network / Public endpoints steht „maintenance“ bei jeder Prüfung, die wegen einer Wartung fehlschlägt, ob Web-Name oder Gerät; die übrigen, etwa die Weiterleitung auf Port 80 oder die DNS-Einträge, bleiben „up“.
 
 Der Alarm PublicServiceDown schweigt bei einem geschlossenen Web-Namen. Ausgenommen sind seine DNS-Einträge, sein Port 80 und der Fall, dass der Host dahinter ausfällt.
 
@@ -533,7 +536,7 @@ just maintenance sw-dachboden off
 
 Das vierte Argument gibt die Dauer an: `12h`, `7d` oder den letzten Tag (`2027-01-31`, endet 00:00 UTC am Folgetag); ohne Angabe 24 Stunden. Ein Grund ist Pflicht. `just maintenance list` zeigt stummgeschaltete Geräte und Web-Namen in Wartung zusammen.
 
-Das Panel „Public availability“ im Dashboard Homelab / Hosts Overview zeigt ein solches Gerät als „maintenance“ statt „down“, etwa ein bis zwei Minuten nach dem Umschalten (`hosts/grammi/device-maintenance.nix`); antwortet es, bleibt es bei „up“.
+Das Panel „Public availability“ im Dashboard Hosts / Hosts Overview zeigt ein solches Gerät als „maintenance“ statt „down“, etwa ein bis zwei Minuten nach dem Umschalten (`hosts/grammi/device-maintenance.nix`); antwortet es, bleibt es bei „up“.
 
 Dieselben Silences sieht, erstellt und beendet man unter [alertmanager.homelab.example](https://alertmanager.homelab.example) (Silences) und in Grafana unter Alerting, Silences, Alertmanager „Alertmanager“.
 
@@ -983,7 +986,7 @@ Die Regel ist überall dieselbe: Ein Halt blockiert, solange das, was deployt we
 
 - `just holds` – alle NixOS-Hosts auf einmal
 - Login-Shell auf dem Host – eine Warnzeile, ab 48 h mit Hinweis auf `just release`
-- Grafana „Homelab / Hosts Overview“, Panel **Deploy holds (just try)** – Metrik `nixlab_deploy_hold_since_timestamp_seconds{branch,commit}`, orange solange ein Halt besteht, rot ab 48 h. Echte Alarmierung gibt es im Lab nicht; das Panel ist der Hinweis.
+- Grafana „Hosts / Hosts Overview“, Panel **Deploy holds (just try)** – Metrik `nixlab_deploy_hold_since_timestamp_seconds{branch,commit}`, orange solange ein Halt besteht, rot ab 48 h. Echte Alarmierung gibt es im Lab nicht; das Panel ist der Hinweis.
 
 ### Grenzen
 
@@ -1064,7 +1067,7 @@ Ein bestandenes `just restore-test <host>` schreibt `nixlab_restore_test_last_pa
 | Backup | Test | Stand |
 | --- | --- | --- |
 | grammi, zummi, sunni | `just restore-test <host>` | abgedeckt (2026-11-02, 2026-12-05) |
-| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, OpenInvento, Bambuddy) | VM-Restore, je Dienst: Datenbank öffnet, Zeilenzahlen gegen den Live-Host | offen, #1746 |
+| ursalia (Paperless, Immich, Karakeep, Readeck, Atuin, HealthLog, Mail-Archiver, OpenInvento, Bambuddy) | VM-Restore, je Dienst: Datenbank öffnet, Zeilenzahlen gegen den Live-Host | offen, #1746 |
 | tummi `/data` | Stichproben-Restore | offen, #1746 |
 | aldrin (shortener, OpenCloud über btrbk) | Stichproben-Restore | offen, #1746 |
 | zorlock, BorgBase-Kopie | noch nicht geplant | offen, #1746 |
@@ -1237,6 +1240,8 @@ Weiter mit: [Monitoring](#monitoring).
 
 Alles landet auf grammi: **vmagent** auf jedem Host schickt Metriken, **Vector** journald- und nginx-Logs, beides über das Mesh an **vmauth** auf grammi (`:8437`, TLS 1.3), das sie an VictoriaMetrics und VictoriaLogs auf Loopback weitergibt. Jeder Absender meldet sich als er selbst an (ein Benutzer und Passwort pro Host, `just telemetry-credentials`), darf nur schreiben, und vmauth setzt seinen `host` auf alles, was er schreibt – ein übernommener Host kann weder die Daten der anderen lesen noch in ihrem Namen schreiben. ursalia ist beim `host` die Ausnahme, weil es für gruffi und die OpenWrt-Geräte schreibt; es und der Version-Check auf zorlock dürfen außerdem Sofortabfragen stellen (`hosts/grammi/telemetry-ingest.json`). Zeitreihen löschen geht nur mit einem Admin-Schlüssel aus sops. Grafana (`metrics`) und logchef (`logs`) liegen hinter dem Reverse Proxy mit SSO. Die Exporter je Host kommen aus `modules/metrics.nix`; was keinen eigenen Endpunkt hat, geht über den textfile-Collector von node_exporter (`/var/lib/prometheus-node-exporter-text-files`), geschrieben von kleinen Timern oder Diensten. Jeder davon läuft in einer Sandbox als eigener Nutzer und kann nur sein eigenes Unterverzeichnis `writers/<name>/` schreiben ([`nixos-textfile-metrics: modules/textfile-metrics.nix`](https://github.com/tioan/nixos-textfile-metrics/blob/v0.1.0/modules/textfile-metrics.nix), #320); nur die Root-Jobs nixos-upgrade und die restic-Backups schreiben ins Hauptverzeichnis. Jeder Writer mit periodischem Timer steht außerdem mit seinem Intervall in `textfile-writers.prom` (`nixlab_textfile_writer_interval_seconds{dir}`, aus `OnUnitActiveSec` oder der Option `interval`); `TextfileWriterStale` vergleicht es mit den Dateizeiten, `interval = null` nimmt einen Writer heraus (#499). Die Hosts-Übersicht zeigt das Alter gegen das Alarm-Limit in der Tabelle „Textfile writer freshness“. Die Writer:
 
+Auf dem NanoKVM Go+ läuft kein Vector, und anders als die OpenWrt-Geräte bleibt es nicht im Heimnetz, wo ursalia seine Logs abholen könnte. Es schickt Syslog: RFC 5424 über TLS 1.3 an `grammi.peer.homelab.example:6514`, Name und Zertifikat des Ingests, direkt in VictoriaLogs (`modules/syslog-ingest.nix`). Syslog kennt keine Anmeldung, deshalb setzt der Eingang `host=nanokvm-go` auf jede Zeile und behält den Namen aus der Meldung in `hostname`; der Port ist nur über das Mesh erreichbar, für das KVM (NetBird-Regel `nanokvm-to-syslog`) und die Admin-Rechner. Das KVM betreibt NetBird ohne DNS, den Namen braucht es also aus einem Hosts-Eintrag oder durch eingeschaltetes NetBird-DNS.
+
 | Textfile-Metrik | Host | Quelle |
 | --- | --- | --- |
 | `fwupd_updates_*` | ursalia | `fwupdmgr get-updates` nach jedem Metadaten-Refresh |
@@ -1246,40 +1251,53 @@ Alles landet auf grammi: **vmagent** auf jedem Host schickt Metriken, **Vector**
 | `apple_content_cache_*` | zorlock | `AssetCacheManagerUtil --json status` alle 5 min: aktiv, belegter Platz, Limit, an Geräte ausgelieferte und von Apple geladene Bytes |
 | `unit_cgroup_*` | alle Linux-Hosts | CPU-Zeit und Speicher je systemd-Dienst aus seiner cgroup, alle 15 s (`unit-metrics` in `modules/metrics.nix`); zählt alle Prozesse der Unit, Container mit `--cgroups=split` eingeschlossen |
 | `esphome_builder_data_bytes` | ursalia | Größe von `/var/lib/esphome-builder` (Toolchain-Cache), stündlich |
-| `gruffi_power_watchdog_*` | ursalia | Ob gruffi antwortet, das WLAN der Leiste über BLE, die Entscheidung und ihre Bremsen, alle 30 s ([gruffi](#power-watchdog)); Dashboard „Homelab / gruffi power watchdog“ |
+| `gruffi_power_watchdog_*` | ursalia | Ob gruffi antwortet, das WLAN der Leiste über BLE, die Entscheidung und ihre Bremsen, alle 30 s ([gruffi](#power-watchdog)); Dashboard „Network / gruffi power watchdog“ |
 | `shelly_cert_push_*` | ursalia | Pro Gerät: Ablauf des ausgelieferten Zertifikats, letzte erfolgreiche Erneuerung, Ergebnis des letzten Laufs; vom Tool selbst bei jedem täglichen Lauf in `writers/shelly-cert-push/` geschrieben (gruppenbeschreibbar für den Dynamic User) |
+| `nixlab_scan_inbox_*` | ursalia | Eigene Zähler von scan-inbox (Stapel, Dokumente, leere und gedrehte Seiten, unlesbare Stapel, je Ablagefach weitergereichte Dateien), wartende Dateien in seinen Ordnern und Zeitpunkt des letzten Durchlaufs, mindestens einmal pro Minute (`modules/scan-inbox.nix`, #2200); Dashboard „Paperless“ |
+| `nixlab_paperless_tasks*` | ursalia | Task-Einträge von Paperless je Status und Typ und wie viele davon in den letzten 7 Tagen endeten; alle 5 min aus der Datenbank, als Rolle, die drei Spalten der Task-Tabelle liest und nichts, was ein Dokument benennt (`hosts/ursalia/paperless-metrics.nix`, #2475). Der Task-Collector des Exporters ist aus: Er schrieb fünf Serien je Task, mit dem Dateinamen als Label |
 | `grafana_public_dashboard_info` | grammi | öffentliche Dashboards aus der Grafana-API mit den genutzten Template-Variablen, alle 10 s; ohne ihre Links, die den Zugangs-Token tragen (#408) |
 | `netbird_expected_peers` | grammi | `terraform/netbird/expected-peers.json`, beim Bauen ins System übernommen; Label `netbird_host` (der Host, um den es geht), denn `host` ist seit 2026-11-02 auf jeder Serie der sendende Host |
 | `nixlab_desec_token_expiry_seconds` | grammi | `terraform/desec-tokens/acme-expiry.json` und `token-expiry.json`, beim Bauen ins System übernommen; Label `acme_host` (der Host, dem der ACME-Token gehört) oder `token` und `account` für den DNSControl-Token jedes deSEC-Kontos und gruffis dyndns-Token (#1613) |
 | `shortener_*`, `healthlog_healthkit_*`, `nixlab_state_metrics_*` | aldrin, ursalia | App-Zustand aus nur lesenden Abfragen ([`nixos-textfile-metrics: modules/state-metrics.nix`](https://github.com/tioan/nixos-textfile-metrics/blob/v0.1.0/modules/state-metrics.nix), #268), alle 5 min: Links von short.homelab.example nach Zustand und Chhotos Hit-Summe (SQLite), von HealthLog nur die Zeitstempel des HealthKit-Syncs (Postgres-Rolle mit spaltenweisen GRANTs, keine Werte); jeder Job meldet außerdem seinen letzten Erfolg und sein Intervall |
+| `mail_archiver_*`, `nixlab_mail_mailbox_*` | ursalia, sunni | Das Mailarchiv: Zeiten der Abgleiche und Mailzahlen je Postfach aus seiner Datenbank (State-Metrics-Job, spaltenweise GRANTs, `hosts/ursalia/mail-archiver.nix`), alle 5 min; dieselben Zahlen der Postfächer selbst über JMAP (`hosts/sunni/mail-mailbox-count.nix`), stündlich (nixlab#879) |
 | `nixlab_remote_uplink_*` | gw-remote | Status-Datei von OpenVPN je Uplink: verbunden, seit wann, Bytes der laufenden Sitzung, alle 30 s ([Standort-Gateway](#überwachung)) |
 | `nixlab_netbird_group_sync_*` | grammi | Gruppensync Pocket ID → NetBird (`hosts/grammi/netbird-group-sync.nix`, Modul aus dem Input netbird-extras): letzter fehlerfreier Lauf, Ablauf von Token und Key, Pocket-ID-Nutzer außerhalb von `people.tf` |
 | `nixlab_netbird_geolite_*` | grammi | GeoLite-Dateien von netbird-server (`hosts/grammi/netbird-geolite.nix`, Modul aus dem Input netbird-server): Dateien auf der Disk, ihr Datum, das Datum bei upstream, ob upstream geantwortet hat |
-| `stalwart_*`, `nixlab_stalwart_queue_*` | sunni | Stalwarts eigener Prometheus-Endpunkt (`/metrics/prometheus` am Management-Listener auf Loopback, Basic Auth mit einem auf dem Host erzeugten Passwort; Zähler erscheinen erst nach ihrem ersten Ereignis und haben keine Labels) und die Mail-Queue, jede Minute über die Management-API gezählt, weil die Community-Edition keine Queue-Gauge hat (`hosts/sunni/stalwart-metrics.nix`); Dashboard „Homelab / Stalwart“ (nixlab#853) |
+| `stalwart_*`, `nixlab_stalwart_queue_*`, `nixlab_jmap_http_*` | sunni | Stalwarts eigener Prometheus-Endpunkt (`/metrics/prometheus` am Management-Listener auf Loopback, Basic Auth mit einem auf dem Host erzeugten Passwort; Zähler erscheinen erst nach ihrem ersten Ereignis und haben keine Labels) und die Mail-Queue, jede Minute über die Management-API gezählt, weil die Community-Edition keine Queue-Gauge hat (`hosts/sunni/stalwart-metrics.nix`); Dashboard „Mail / Stalwart“ (nixlab#853); JMAP-Anfragen nach Endpunkt und Status kommen aus nginx' Zugriffslog (`nixlab_jmap_http_response_count_total`, Namespace des nginxlog-Exporters, nixlab#948): nur HTTP-Fehler, ein Fehler einer JMAP-Methode steckt in einer 200-Antwort |
 | `nixlab_nixos_upgrade_last_success_timestamp_seconds` | Hosts mit nächtlichem Upgrade | Zeitpunkt des letzten erfolgreichen `nixos-upgrade` (Input `git-deploy`), für den Alarm NixosUpgradeStale |
-| `nixlab_reboot_pending`, `nixlab_planned_reboot_info` | alle NixOS-Hosts (die Info-Reihe auch auf zorlock) | ob Kernel, initrd oder Module des Systemprofils von den gebooteten abweichen, und der geplante Neustart-Tag (`modules/planned-reboot.nix`), alle 15 min; Dashboard „Homelab / Reboots“ |
+| `nixlab_reboot_pending`, `nixlab_planned_reboot_info` | alle NixOS-Hosts (die Info-Reihe auch auf zorlock) | ob Kernel, initrd oder Module des Systemprofils von den gebooteten abweichen, und der geplante Neustart-Tag (`modules/planned-reboot.nix`), alle 15 min; Dashboard „Hosts / Reboots“ |
 | `nixlab_drain_active`, `nixlab_drain_since_timestamp_seconds` | Hosts mit `services.drain` (ursalia) | 1, solange der Host drainet, und der Beginn des Drains, jede Minute (`modules/drain.nix`, #1904); noch kein Alarm |
 | `nixlab_optional_mount_mounted` | Hosts mit `services.optionalMounts` (aldrin) | 1 oder 0 je Dateisystem, ohne das der Host bootet, aus `mountpoint`, jede Minute (`modules/optional-mounts.nix`, #1327) |
-| `kiro_credits_total`, `kiro_turns_total`, `kiro_turn_seconds_total`, `kiro_usage_exporter_*`, `kiro_credits_plan_limit`, `kiro_credits_period`, `kiro_period_start_timestamp_seconds`, `kiro_usage_sleeping_since_timestamp_seconds` | Arbeits-Mac (gepusht) | Kiro-Credits je Turn aus den Session-Dateien `~/.kiro/sessions/*/*/messages.jsonl`, als Zähler nach Herkunft (Dispatcher oder Chat), Client (App, CLI, headless), Agent, Modell, Projekt und Turn-Status; alle 5 Minuten über vmauth mit den eigenen Zugangsdaten des Senders, nur Zahlen, nie Nachrichteninhalt (`scripts/kiro-usage`, #1370); Dashboard „Homelab / Kiro usage“ |
-| `claude_tokens_total`, `claude_cost_usd_total`, `claude_messages_total`, `claude_turns_total`, `claude_sessions_total`, `claude_tool_calls_total`, `claude_usage_parse_skipped_total`, `claude_usage_exporter_*`, `claude_usage_sleeping_since_timestamp_seconds`, `claude_rate_limit_*` | gusto und Arbeits-Mac (gepusht) | Claude-Code-Verbrauch aus den Transcripts in `~/.claude/projects` (Haupt- und Subagent-Transcripts), als Zähler nach Modell, Projekt, Herkunft (Haupt oder Subagent) und Entrypoint (Desktop-App, CLI); alle 5 Minuten über vmauth mit den eigenen Zugangsdaten des Senders. Nur Zahlen, nie Prompts, Antworten, Tool-Eingaben oder Dateiinhalte: nur Tool-Namen (MCP-Connector-IDs werden zu `connector` zusammengefasst), Projektnamen nur aus der Allowlist `CLAUDE_PROJECTS`. `claude_cost_usd_total` ist eine Schätzung zu API-Listenpreisen: Der Plan ist ein Abo ohne Überschreitung, also gibt es keinen Kosten-Alarm. Das Wochenlimit (`claude_rate_limit_used_ratio`, `…_resets_at_timestamp_seconds`, `…_observed_timestamp_seconds`) kommt vom Statuszeilen-Befehl der CLI oder von `/claude-usage` (der Code-Tab der Desktop-App führt keinen Statuszeilen-Befehl aus); es gilt für das ganze Konto, aber jeder der beiden Macs kann es senden, und die Beobachtungszeit altert, weil jeder Lauf die letzte Messung unverändert erneut pusht. `~/.claude` ist eine dokumentierte XDG-Ausnahme: Es ist der eigene Ort von Claude Code, und der Exporter liest es nur; sein eigener Zustand und sein Log liegen unter `$XDG_STATE_HOME/claude-usage` (`scripts/claude-usage`, #1565); Dashboard „Homelab / Agent usage“ |
-| `claude_code_lines_of_code_total`, `claude_code_edit_decisions_total`, `claude_code_active_seconds_total`, `otelcol_process_uptime` | gusto (OTLP, gepusht) | was die Transcripts nicht verraten, aus den eigenen OpenTelemetry-Metriken von Claude Code (#1376): hinzugefügte und entfernte Zeilen (`type`), Annahme- und Ablehnungsentscheidungen der Edit-Tools (`tool_name`, `decision`, `source`, `language`) und aktive Zeit (`type` user oder cli), nach `model` und `session_id`. Claude Code sendet jede Minute kumulatives OTLP an einen lokalen OpenTelemetry Collector (`hosts/gusto/claude-otel.nix`, launchd-Agent `org.nix-community.home.otelcol-claude`), der nur diese drei Metriken und eine Allowlist von Attributen behält (nie `user.email` oder die Konto- und Organisations-IDs), sie in Prometheus-Namen umbenennt und mit einer persistenten Warteschlange in `$XDG_STATE_HOME/otelcol-claude/queue` an `/opentelemetry/v1/metrics` von vmauth pusht (Sender `gusto`, `otlp = true`), sodass Daten aus Offline-Zeiten später ankommen. Nur Metriken: Die Logs- und Traces-Exporter von Claude Code bleiben aus. `otelcol_process_uptime` ist das Lebenszeichen des Collectors (ClaudeOtelCollectorStale); Dashboard „Homelab / Agent usage“ |
+| `nixlab_agent_prs_opened_total`, `nixlab_agent_prs_merged_total`, `nixlab_agent_commits_total`, `nixlab_agent_work_*` | grammi (Textfile) | was jeder Agent erledigt hat (#1566): geöffnete und gemergte PRs in den Board-Repos aus `agents/repos.json` nach `agent` (aus dem Head-Branch: `kiro-*`/`task-*` kiro, `claudew-*` claude-worker, `claude/*` claude, sonst user) und `repo`, dazu die Commits gemergter PRs (claude, wenn ein Commit einen Trailer `Co-Authored-By: Claude` hat, sonst der Agent des PR). Alle 15 Minuten über die REST-API von GitHub mit einem Nur-Lese-Token (`hosts/grammi/agent-work.nix`, `scripts/agent-work`); liest nur, nie GraphQL; Dashboard „Agents / Agent usage“, Zeile „Work“ |
+| `lab_deploys_total`, `lab_deploys_last_timestamp_seconds` | gusto (gepusht) | Läufe von `just deploy`, `deploy-push`, `try`, `try-confirm` und `mac-switch` nach `recipe`, `target` (der Host, auf den deployt wurde; `host` ist der Sender) und `outcome` (success, failure, interrupted), gehalten in `$XDG_STATE_HOME/lab-deploys/deploys.prom` (`scripts/lab-deploys`, #1566) und von claude-usage gepusht; Dashboard „Agents / Agent usage“, Zeile „Work“ |
+| `kiro_credits_total`, `kiro_turns_total`, `kiro_turn_seconds_total`, `kiro_usage_exporter_*`, `kiro_credits_plan_limit`, `kiro_credits_period`, `kiro_period_start_timestamp_seconds`, `kiro_usage_sleeping_since_timestamp_seconds` | Arbeits-Mac (gepusht) | Kiro-Credits je Turn aus den Session-Dateien `~/.kiro/sessions/*/*/messages.jsonl`, als Zähler nach Herkunft (Dispatcher oder Chat), Client (App, CLI, headless), Agent, Modell, Projekt und Turn-Status; alle 5 Minuten über vmauth mit den eigenen Zugangsdaten des Senders, nur Zahlen, nie Nachrichteninhalt (`scripts/kiro-usage`, #1370); Dashboard „Agents / Kiro usage“ |
+| `claude_tokens_total`, `claude_cost_usd_total`, `claude_messages_total`, `claude_turns_total`, `claude_sessions_total`, `claude_tool_calls_total`, `claude_usage_parse_skipped_total`, `claude_usage_exporter_*`, `claude_usage_sleeping_since_timestamp_seconds`, `claude_rate_limit_*` | gusto und Arbeits-Mac (gepusht) | Claude-Code-Verbrauch aus den Transcripts in `~/.claude/projects` (Haupt- und Subagent-Transcripts), als Zähler nach Modell, Projekt, Herkunft (Haupt oder Subagent) und Entrypoint (Desktop-App, CLI); alle 5 Minuten über vmauth mit den eigenen Zugangsdaten des Senders. Nur Zahlen, nie Prompts, Antworten, Tool-Eingaben oder Dateiinhalte: nur Tool-Namen (MCP-Connector-IDs werden zu `connector` zusammengefasst), Projektnamen nur aus der Allowlist `CLAUDE_PROJECTS`. `claude_cost_usd_total` ist eine Schätzung zu API-Listenpreisen: Der Plan ist ein Abo ohne Überschreitung, also gibt es keinen Kosten-Alarm. Das Wochenlimit (`claude_rate_limit_used_ratio`, `…_resets_at_timestamp_seconds`, `…_observed_timestamp_seconds`) kommt vom Statuszeilen-Befehl der CLI oder von `/claude-usage` (der Code-Tab der Desktop-App führt keinen Statuszeilen-Befehl aus); es gilt für das ganze Konto, aber jeder der beiden Macs kann es senden, und die Beobachtungszeit altert, weil jeder Lauf die letzte Messung unverändert erneut pusht. `~/.claude` ist eine dokumentierte XDG-Ausnahme: Es ist der eigene Ort von Claude Code, und der Exporter liest es nur; sein eigener Zustand und sein Log liegen unter `$XDG_STATE_HOME/claude-usage` (`scripts/claude-usage`, #1565); Dashboard „Agents / Agent usage“ |
+| `claude_code_lines_of_code_total`, `claude_code_edit_decisions_total`, `claude_code_active_seconds_total`, `otelcol_process_uptime` | gusto (OTLP, gepusht) | was die Transcripts nicht verraten, aus den eigenen OpenTelemetry-Metriken von Claude Code (#1376): hinzugefügte und entfernte Zeilen (`type`), Annahme- und Ablehnungsentscheidungen der Edit-Tools (`tool_name`, `decision`, `source`, `language`) und aktive Zeit (`type` user oder cli), nach `model` und `session_id`. Claude Code sendet jede Minute kumulatives OTLP an einen lokalen OpenTelemetry Collector (`hosts/gusto/claude-otel.nix`, launchd-Agent `org.nix-community.home.otelcol-claude`), der nur diese drei Metriken und eine Allowlist von Attributen behält (nie `user.email` oder die Konto- und Organisations-IDs), sie in Prometheus-Namen umbenennt und mit einer persistenten Warteschlange in `$XDG_STATE_HOME/otelcol-claude/queue` an `/opentelemetry/v1/metrics` von vmauth pusht (Sender `gusto`, `otlp = true`), sodass Daten aus Offline-Zeiten später ankommen. Nur Metriken: Die Logs- und Traces-Exporter von Claude Code bleiben aus. `otelcol_process_uptime` ist das Lebenszeichen des Collectors (ClaudeOtelCollectorStale); Dashboard „Agents / Agent usage“ |
 | `kiro_dispatch_*` | Arbeits-Mac (gepusht) | Die eigenen Metriken von kiro-dispatch nach jedem Lauf (alle 15 Minuten): letzter Lauf (Zeit, Dauer, Ergebnis), Läufe je Ergebnis, Kiros Items in Arbeit (ohne Status `Waiting`, und wie viele deshalb nicht zählen), offene Kiro-PRs und das WIP-Limit, auf den Dispatcher wartende Items (Rework, neu) und ob das Limit Platz hat, Worker-Token und Login, Exit-Code und Timeout des letzten Worker-Laufs. Auch in `$XDG_STATE_HOME/kiro-dispatch/metrics.prom`; gepusht mit Code und Zugangsdaten des Usage-Exporters (`scripts/kiro-dispatch`, #1375) |
 
-| `security_alerts_*` | Arbeits-Mac (gepusht) | Die eigenen Metriken des Security-Alerts-Scans nach jedem Lauf (Login und alle 6 Stunden, [#1512](https://github.com/admin/nixlab/issues/1512)): Zeit und Exit-Code des letzten Scans, gescannte Repos, Repos mit offenen Alerts, Repos mit unbekanntem Zustand; nur Zahlen, keine Repo-Namen. Gepusht über `scripts/kiro-usage/vmpush.py` mit den Einstellungen der Kiro-Exporter; Dashboard „Homelab / security-alerts“ |
+| `security_alerts_*` | Arbeits-Mac (gepusht) | Die eigenen Metriken des Security-Alerts-Scans nach jedem Lauf (Login und alle 6 Stunden, [#1512](https://github.com/admin/nixlab/issues/1512)): Zeit und Exit-Code des letzten Scans, gescannte Repos, Repos mit offenen Alerts, Repos mit unbekanntem Zustand; nur Zahlen, keine Repo-Namen. Gepusht über `scripts/kiro-usage/vmpush.py` mit den Einstellungen der Kiro-Exporter; Dashboard „Security / security-alerts“ |
 
-Die Dashboards liegen als JSON in `hosts/grammi/dashboards/` und werden aus dem Repo provisioniert (Änderungen nur per Commit + Deploy von grammi). `topology.json` erzeugt `just topology`. „Export als Bild“ rendert der Grafana Image Renderer auf grammi (Headless-Chromium, nur Loopback `127.0.0.1:8082`); Teilen nach außen siehe [Zugriff](#grafana-öffentliche-dashboards-über-dash).
+Die Dashboards liegen als JSON in `hosts/grammi/dashboards/` und werden aus dem Repo provisioniert (Änderungen nur per Commit + Deploy von grammi). `hosts/topology.json` erzeugt `just topology`.
+
+**Ordner und Navigation (#2474):** Jedes Verzeichnis unter `dashboards/` ist ein Ordner in Grafana; `dashboards/folders.nix` ordnet dem Verzeichnis den Ordnertitel zu (`network` Network, `hosts` Hosts, `mail` Mail, `apps` Apps, `energy` Energy and home, `agents` Agents, `security` Security). Der Verzeichnisname ist zugleich der Themen-Tag, den jedes Dashboard darin neben `homelab` trägt. Oben auf jedem Dashboard stehen zwei Links: „Overview“ und ein Dropdown mit dem Namen des Ordners, das jedes Dashboard mit dessen Tag auflistet; ein neues Dashboard erscheint so im Dropdown seiner Nachbarn, ohne dass jemand einen Link pflegt. `overview.json` liegt über den Ordnern: Es ist das Start-Dashboard (`/` öffnet es, `users.home_page` in `hosts/grammi/grafana.nix`), trägt den Tag `overview` und hat ein Dropdown je Ordner. Ein neues Dashboard braucht also: eine Datei im Verzeichnis seines Ordners, eine eigene `uid`, einen Titel ohne Präfix, eine `description` aus einem Satz (was es beantwortet, woher die Daten kommen), die Tags `homelab` und den des Verzeichnisses sowie die zwei Links. Ein Stat-Panel, das seinen Wert färbt, setzt eigene Schwellen (eine reine Zahl eine Stufe, `text`); ohne sie zeigt Grafana alles ab 80 rot. Der Flake-Check `dashboards-structure` (`tests/metrics/`) hält jede Datei daran fest und baut den Baum, den Grafana bekommt. Eine `uid` ändert sich nie: Links und die öffentlichen Freigaben hängen daran.
+
+**Annotationen:** Hosts Overview und Reboots markieren Reboots (der Wert von `node_boot_time_seconds`) und Deploys (die Zeile „finished switching to system configuration“ aus dem Journal jedes NixOS-Hosts in VictoriaLogs; eine Metrik für die Systemgeneration gibt es nicht); die Dashboards von zorlock und gruffi markieren Reboots. Beides lässt sich oben im Dashboard abschalten. Auf Reboots sind die Deploys zunächst aus: In dessen 30 Tagen liegen mehr als die 1000 Zeilen, die Grafana lädt, und sie würden die Reboots verdecken.
+
+**Rendern und Teilen:** „Export als Bild“ rendert der Grafana Image Renderer auf grammi (Headless-Chromium, nur Loopback `127.0.0.1:8082`); Teilen nach außen siehe [Zugriff](#grafana-öffentliche-dashboards-über-dash).
 
 | Dashboard | Zeigt |
 | --- | --- |
 | Overview | Netz und Lab auf einer Seite: WAN-Verkehr von gruffi, Protokolle, Top-Geräte, Remote-AS, Dienste und Länder aus den Flows, Auslastung des Home-Uplinks gegen `uplinks.*.bandwidth` in `inventory.json`, Exit-Nodes, Remote-Uplinks, aktive Alarme und ihr Verlauf. Flow-Panels enden 2 Minuten vor jetzt, weil Flows erst an ihrem Ende eintreffen. Der Aufbau folgt der Oberfläche von [Heimnull](https://heimnull.com/), übernommen ist nur das Layout; die Bewertung des Produkts steht in nixlab#259. Nicht zum Teilen |
-| Hosts Overview | Scrape-Ziele, CPU/RAM/Platte/Netz je Host, fehlgeschlagene Units, Zertifikate und ihre CAA-Prüfung, Backups (btrbk, restic, Laufdauer je Phase), ausstehende Firmware, WLAN-Band/-Signal |
+| Hosts Overview | Sechs Zeilen; die ersten beiden sind offen, die anderen öffnet ein Klick. Hosts: Scrape-Ziele (ohne die Proben, die stehen auf Public endpoints), CPU/RAM/Platte/Netz. Services and systemd units: fehlgeschlagene Units, Deploy-Holds, Alter der bestätigten Backups, Erreichbarkeit von außen, OS und Kernel. Danach Zertifikate und ihre CAA-Prüfung; Updates, Pins und Sicherheitsmeldungen; nächtliche Builds; Links, WLAN-Band/-Signal und Metrik-Schreiber |
+| Backups | Alle Backups an einer Stelle: Jobs ohne bestätigten Lauf seit 26 Stunden, fehlgeschlagene Läufe und Repository-Prüfungen, der letzte bestandene Restore-Test; je Job Alter, Größe, Dateien und Dauer, dazu eine Zeitleiste über 30 Tage; die restic-Repositories, die Garage-Buckets dahinter, die Snapshots von btrbk |
 | Reboots | Tage seit dem letzten Boot, ausstehende Neustarts und geplanter Neustart-Tag je Host mit geplantem Neustart |
 | Kiro usage | Kiro-Credits des Arbeits-Macs: dieser Abrechnungszeitraum (`kiro_credits_period`, ab dem 1. des Monats) gegen das Plan-Limit und die geschätzten Zusatzkosten, je Tag nach Modell, Herkunft (Dispatcher oder Chat), Client, Projekt und Turn-Status, Turns je Tag nach Agent, Alter des letzten Push |
-| Agent usage | Kiro und Claude Code nebeneinander (#1565): Kiro-Credits je Tag und dieser Zeitraum als Anteil am Plan, Claude-Tokens je Tag (nach Typ, Modell, Projekt, Entrypoint) und das verbrauchte Wochenlimit mit Reset-Zeit und Alter der Messung; geschätzte USD je Tag für beide (Listenpreis-Äquivalente: Kiros Credits zum Überschreitungspreis, Claudes API-Listenpreis-Schätzung), Anteil der Subagent-Tokens, Anteil der Cache-Reads, häufigste Tool-Aufrufe, Alter des letzten Push jedes Exporters; aus den OpenTelemetry-Metriken von Claude Code auf gusto (#1376) Codezeilen je Tag, Edit-Entscheidungen und aktive Zeit je Tag |
+| Agent usage | Kiro und Claude Code nebeneinander (#1565): Kiro-Credits je Tag und dieser Zeitraum als Anteil am Plan, Claude-Tokens je Tag (nach Typ, Modell, Projekt, Entrypoint) und das verbrauchte Wochenlimit mit Reset-Zeit und Alter der Messung; geschätzte USD je Tag für beide (Listenpreis-Äquivalente: Kiros Credits zum Überschreitungspreis, Claudes API-Listenpreis-Schätzung), Anteil der Subagent-Tokens, Anteil der Cache-Reads, häufigste Tool-Aufrufe, Alter des letzten Push jedes Exporters; aus den OpenTelemetry-Metriken von Claude Code auf gusto (#1376) Codezeilen je Tag, Edit-Entscheidungen und aktive Zeit je Tag; Zeile „Work“ (#1566): gemergte PRs und Commits gemergter PRs je Tag nach Agent, Deploys je Tag nach Rezept und Ergebnis, Alter des Agent-Work-Exporters |
 | kiro-dispatch | Der Dispatcher auf dem Arbeits-Mac: Alter und Ergebnis des letzten Laufs, Läufe je Stunde nach Ergebnis, WIP gegen das Limit, wartende Items (Rework, neu), Token und Login, Exit-Code des Workers, Laufzeiten |
 | security-alerts | Der Security-Alerts-Scan auf dem Arbeits-Mac: Alter und Exit-Code des letzten Scans, Repos mit offenen Alerts, Repos mit unbekanntem Zustand, Verlauf |
 | Topology | Hosts, Exporter und Datenflüsse als Graphviz-Diagramm |
 | NetBird | Erreichbarkeit der Control Plane je Host; Peers je Host als Soll (Tofu) / known (Network Map) / connected P2P / connected Relay, dazu Abweichungen; Verlauf der Verbindungen, P2P-Latenz, Sync- und Aufbauzeiten; netbird-server (Signal, Relay, gRPC, API); Durchsatz und Volumen der Exit-Nodes aldrin/zummi je IP-Familie ([Exit-Nodes](#monitoring-1)) |
+| AdGuard Home | Der DNS-Filter auf ursalia: Schutz an, Anfragen und blockierter Anteil, Anfragen nach Ergebnis und Record-Typ, Anteil der Antworten innerhalb von 1 ms und 46 ms, Anfragen je Upstream, Antwortzeit des Internet-Upstreams und Anteil langsamer Antworten je Upstream. Keine Clients und keine Domains, die bleiben in AdGuard Home |
 | Wi-Fi | Band von ursalia und zorlock (2,4 / 5 / 6 GHz) über die Zeit, Kanal, Signal, PHY-Modus, Linkrate, Verkehr, MCS, Retries, Verbindungsdauer |
 | Disk Health | SMART der Laufwerke in `services.diskHealth.devices` (ursalia, tummi): Status, kritische Warnungen, Verschleiß, Reserve, Temperatur, geschriebene Daten, ATA-Fehlerzähler, Ergebnis und Alter der letzten Selbsttests |
 | Fiber modem | Modem auf gruffis `lan2`: optische Rx-/Tx-Leistung mit den Grenzen der Klasse B+, BiP/CRC-Fehler, Hardware-Status, Verkehr an der Link-Buchse; dazu gruffis Last, Speicher, Conntrack und `lan2` |
@@ -1294,13 +1312,16 @@ Die Dashboards liegen als JSON in `hosts/grammi/dashboards/` und werden aus dem 
 | Zigbee | Zigbee2MQTT-Geräte, die HA nicht erreicht (`sensor.zigbee_gerate_nicht_erreichbar`), gegen alle Geräte (`sensor.zigbee_gerate_gesamt`) und die Schwelle von `ZigbeeDevicesUnavailable` (30 % aller, mindestens 3), Zustand des HA-Scrapes |
 | Power meter | Der Netzzähler über den Tibber Pulse (nixlab#1460): Wirkleistung, kWh und Kosten je Tag und je 30 Tage, Strom, Leistung, Spannung und Frequenz je Phase mit ihren Bändern, Zustand des Pulse (Erreichbarkeit, Alter der Daten, Batterie, Temperatur, Laufzeit, WLAN und Funkstrecke, ungültige Messwerte), Preis sowie Kosten heute, diesen Monat und Prognose |
 | Home network flows | Wer in den Heimnetzen mit wem redet: Verkehr je Gerät, Top-Geräte und -Ziele nach AS, Zustand von goflow2. Jeder Gerätename öffnet „Flow device“ mit Zielen, Ports und den letzten Datensätzen; dort listet ein Dropdown alle Geräte aus dem gewählten Zeitraum. Nicht zum Teilen |
-| Paperless | Zustand (Celery, Redis, DB, Index, Classifier), Dokumente, Inbox, fehlgeschlagene Tasks, Speicher, Log-Warnungen |
+| Paperless | Zustand (Celery, Redis, DB, Index, Classifier), Dokumente, Inbox, fehlgeschlagene Tasks, Speicher, Log-Warnungen, Scan-Eingang |
 | paperless-gpt | OCR- und Vorschlags-Rückstau, OCR-Zeit je Seite, LLM-Anfragen, -Dauern, -Tokens, -Fehler; GPU und Speicher von zorlock |
+| Mail archive | Das Mailarchiv auf ursalia je Postfach: Alter des letzten und des letzten vollen Abgleichs, Mails ohne Original, Archiv gegen Postfach (alle und neue), Wachstum, Größe der Originale, CPU und Speicher (nixlab#879) |
 | ESPHome builds | Build-Server auf ursalia: Zustand, ESPHome-Version, Builds und Erfolgsquote, Dauer je Build und Gerät, CPU und Speicher neben Paperless, Größe des Toolchain-Caches, Warnungen. Builds und Dauern kommen per LogsQL aus den Log-Zeilen „Starting job …“ / „Job … completed/failed“, device-builder hat keinen Metrik-Endpunkt |
 | Shared dashboards | Alle öffentlichen Dashboards mit dem Link für Gäste (live aus der Grafana-API), ob sie pausiert sind und welche Variablen sie nutzen (deren Panels bleiben für Gäste leer); jedes Dashboard verlinkt oben rechts hierher |
-| Web & Security | Anfragen an nginx und Traefik, Statuscodes, Dauern; CrowdSec-Bans, -Alerts, Parser-Treffer; Zeile „Threat feeds (Q-Feeds)“: Einträge, Alter und Lizenz der Q-Feeds-Listen (#1455) |
+| Web & Security | Anfragen an nginx und Statuscodes; lokale CrowdSec-Bans, Alerts je Stunde, Listeneinträge, Parser-Treffer; Zeile „Threat feeds (Q-Feeds)“: Einträge, Alter und Lizenz der Q-Feeds-Listen (#1455), was malware_domains in AdGuard über dessen Filter hinaus sperren würde, und die Überdeckung mit HaGeZi TIF (#1457) |
 | short.homelab.example | Kurzlinks nach Zustand, Code- und Namensaufrufe nach Status (Weiterleitung oder unbekannt), OpenInvento-Scans über `/I/`, Anfragen nach Route, Antwortzeit, die externe Prüfung von zummi aus; Verkehr aus dem eigenen Log des vhosts `shortener.no-crowdsec.log` (nginxlog-Namespace `shortener`) |
-| Public endpoints | Jeder öffentliche Endpunkt aus `inventory.json`, über IPv4 und IPv6 getrennt, von einem anderen Anbieter aus geprüft (zummi für aldrin, grammi für zummi): jetzt und Verlauf, Antwortzeit, letzter HTTP-Status, Restlaufzeit des ausgelieferten Zertifikats ([`modules/public-probes.nix`](modules/public-probes.nix), #169). Die Mail-Listener auf sunni (SMTP 25 mit STARTTLS, Submissions 465, IMAPS 993) werden genauso geprüft, nur Banner und Zertifikat: keine Mail, kein Login (#882); SMTP 25 kommt von grammi, weil IONOS ausgehenden Port 25 standardmäßig sperrt, die beiden anderen von zummi; ihre Zeile steht auf *Homelab / Stalwart* |
+| Public entry | Der Weg aus dem Internet ins Lab über grammi (#2476). Traefik: Anfragen, Anteil 4xx und 5xx und p95 je Router, Statuscodes, Backend-Fehler je Service, offene Verbindungen, gRPC der NetBird-Control-Plane für sich. NetBird-Reverse-Proxy: Anfragen, p95 der ganzen Anfrage gegen den Anteil der App, TCP-Verbindungen nach Ergebnis; nur Summen, seine Metriken nennen keine App |
+| Public endpoints | Jeder öffentliche Endpunkt aus `inventory.json`, über IPv4 und IPv6 getrennt, von einem anderen Anbieter aus geprüft (zummi für aldrin, grammi für zummi): jetzt und Verlauf, Antwortzeit, letzter HTTP-Status, Restlaufzeit des ausgelieferten Zertifikats ([`modules/public-probes.nix`](modules/public-probes.nix), #169). Die Mail-Listener auf sunni (SMTP 25 mit STARTTLS, Submissions 465, IMAPS 993) werden genauso geprüft, nur Banner und Zertifikat: keine Mail, kein Login (#882); SMTP 25 kommt von grammi, weil IONOS ausgehenden Port 25 standardmäßig sperrt, die beiden anderen von zummi; ihre Zeile steht auf *Mail / Stalwart* |
+| OpenCloud | Der Dateidienst auf aldrin aus eigenen Metriken: Serverfehler, fertige Uploads, Anfragen und fehlgeschlagene Anfragen je Dienst, Dauer am Proxy und p95 je Dienst, Uploads je Stunde, Rückstand der Warteschlangen für Suche und Nachbearbeitung |
 | Garage (S3 storage) | Garage auf aldrin: Cluster-Zustand, Platte, S3-Anfragen/-Fehler/-Dauer, Resync- und GC-Warteschlangen |
 | VictoriaMetrics & VictoriaLogs | Ingest-Rate, Plattenbelegung, Abfragedauer, aktive Serien |
 | zorlock (Mac mini) | mactop: Thermal State, CPU/GPU, Leistung, DRAM-Bandbreite, Temperaturen, Speicher, Lüfter (keine GPU-Frequenz: mactop meldet auf dem M6 0); Ollama-Anfragen, -Geschwindigkeit, Ladezeiten der Modelle |
@@ -1321,7 +1342,7 @@ Zwei Flake-Checks halten die Metriknamen ehrlich, ohne einen einzigen Writer zu 
 `tests/metrics/fixtures/<slug>.prom` ist ein Muster dessen, was ein Writer ausgibt, so wie er deployt ist, mit Präfix. Die erste Zeile nennt den Writer, `# source: <Repo-Pfad>[, <Repo-Pfad>]`; der Check schlägt fehl, wenn der Pfad nicht existiert, damit ein verschobener Writer keine verwaiste Fixture zurücklässt.
 
 - `metrics-lint` lässt `promtool check metrics` über jede Fixture laufen. Eine Beanstandung ohne Eintrag in `lintExceptions` schlägt fehl, ebenso ein Eintrag, den promtool nicht mehr meldet.
-- `metrics-names` sammelt jeden Namen mit eigenem Präfix aus `hosts/grammi/alerting/*.nix` (Kommentarzeilen abgezogen) und `hosts/grammi/dashboards/*.json`. Ein Name, der auf `_` endet, ist ein Präfix-Bruchstück und wird übersprungen. `_bucket`, `_sum` und `_count` gelten, wenn der Basisname erzeugt wird. Jeder andere Name muss von einer Fixture, einem `record =`- oder `metric =`-Literal in den Alerting-Dateien, von `inputMetrics` oder `externalNames` erzeugt werden. Der Fehler nennt Datei und Metrik.
+- `metrics-names` sammelt jeden Namen mit eigenem Präfix aus `hosts/grammi/alerting/*.nix` (Kommentarzeilen abgezogen) und jeder JSON-Datei unter `hosts/grammi/dashboards/`. Ein Name, der auf `_` endet, ist ein Präfix-Bruchstück und wird übersprungen. `_bucket`, `_sum` und `_count` gelten, wenn der Basisname erzeugt wird. Jeder andere Name muss von einer Fixture, einem `record =`- oder `metric =`-Literal in den Alerting-Dateien, von `inputMetrics` oder `externalNames` erzeugt werden. Der Fehler nennt Datei und Metrik.
 
 Beide Checks zeigen nur, was die Fixtures behaupten. Eine Fixture, die nicht mehr zu ihrem Writer passt, fällt nicht auf: beides im selben Commit ändern.
 
@@ -1378,8 +1399,9 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | StateMetricsStale, HealthLogSyncStale | `nixlab_state_metrics_last_success_timestamp_seconds`, `healthlog_healthkit_last_sync_timestamp_seconds` | ein State-Metrics-Job seit drei Intervallen ohne Erfolg (Schemaänderung, verlorener GRANT); seit 48 h kein HealthKit-Sync |
 | ResticBackupStale, ResticCheckFailed | `restic_backup_timestamp`, `restic_check_success` | neuester Snapshot älter als 26 h, Check fehlgeschlagen |
 | BtrbkSnapshotStale | `btrbk_last_snapshot_timestamp_seconds` | älter als 26 h |
-| TextfileWriterStale | `node_textfile_mtime_seconds`, `nixlab_textfile_writer_interval_seconds` | seit drei Intervallen (mindestens 5 min, 10 min lang) keine Datei eines Textfile-Writers geschrieben: sein Timer ist gestoppt oder seine Läufe schlagen fehl; ein gestoppter Timer lässt die Unit inaktiv statt fehlgeschlagen und die Datei auf dem letzten Wert, `UnitFailed` schweigt dann. Geprüft werden nur Writer mit periodischem Timer (das Intervall kommt aus dem Modul, siehe unten), nicht ereignisgesteuerte (`netbird-expected-peers`, `fwupd`), die `v64`-Writer und die Root-Jobs |
+| TextfileWriterStale | `node_textfile_mtime_seconds`, `nixlab_textfile_writer_interval_seconds` | seit drei Intervallen (mindestens 5 min, 10 min lang) keine Datei eines Textfile-Writers geschrieben: sein Timer ist gestoppt oder seine Läufe schlagen fehl; ein gestoppter Timer lässt die Unit inaktiv statt fehlgeschlagen und die Datei auf dem letzten Wert, `UnitFailed` schweigt dann. Geprüft werden nur Writer mit periodischem Timer (das Intervall kommt aus dem Modul, siehe unten), nicht ereignisgesteuerte (`netbird-expected-peers`, `fwupd`), die `blocklist-measure`-Writer und die Root-Jobs |
 | ShellyCertPushRunFailed, ShellyCertPushStale, ShellyCertExpiring | `shelly_cert_push_*`, `node_textfile_mtime_seconds` | shelly-cert-push auf ursalia (#386, #1158): der letzte Lauf ist fehlgeschlagen (bleibt bis zu einem erfolgreichen Lauf, anders als der failed-Zustand der Unit); die Metrikdatei ist älter als 3 Tage oder fehlt (stiller Timer; `last_success` bewegt sich nur bei einer Erneuerung, also dient das Dateialter als Herzschlag); das Zertifikat des Streifens läuft in weniger als 14 Tagen ab |
+| ScanInboxFailed, ScanInboxStale | `nixlab_scan_inbox_*` | scan-inbox auf ursalia (#2200): ein gescannter Stapel ließ sich nicht lesen und liegt in `/var/lib/scan-inbox/failed`; seit 10 min kein Durchlauf (gestoppt oder in einer Neustart-Schleife) |
 | CertExpiring | `ssl_certificate_expiry_seconds`, nur `/var/lib/acme/<domain>/cert.pem`, `node_systemd_unit_state` | weniger als 21 Tage, nur für Zertifikate, zu denen der Host noch eine `acme-<domain>.service` hat (ein Name, der aus der Konfiguration verschwindet, lässt sein Verzeichnis zurück); ein Host ohne Systemd-Unit-Metriken wird wie bisher geprüft |
 | DiskFull | `node_filesystem_*` | über 85 % seit 15 min |
 | DiskFullWithin7Days | `node_filesystem_avail_bytes`, `node_filesystem_size_bytes` | der lineare Trend der letzten 3 Tage erreicht binnen 7 Tagen 0 freie Bytes, bei weniger als 30 % frei, seit 1 h; eine Warnung vor `DiskFull`, der nächste Schritt ist `du -x` für das, was wächst, oder eine Vergrößerung (#1748) |
@@ -1388,6 +1410,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | MemoryPressureHigh | `node_pressure_memory_waiting_seconds_total` | Tasks warten mehr als 20 % der Zeit auf Speicher (PSI some, Rate über 5 min) seit 15 min: der Host thrasht, wie zummi am 2026-09-25 34 h lang (#1748) |
 | OomKillDetected | `node_vmstat_oom_kill` | der OOM-Kill-Zähler des Kernels ist in der letzten Stunde gestiegen (Kills innerhalb eines cgroup-Limits zählen mit, etwa die von nixos-upgrade); das Kernel-Log nennt das Opfer (#1748) |
 | NetbirdManagementDown | `up{job="grammi-netbird",instance="netbird-server"}` | grammis Abfrage des Metrik-Ports von netbird-server (Management, Signal und Relay sind ein Prozess) scheiterte 5 min lang: bestehende Tunnel laufen weiter, neue Peers und Logins scheitern; `TargetDown` lässt dieses Ziel aus (#1748) |
+| ScrapeJobSeriesHigh | `scrape_samples_post_metric_relabeling` | ein Scrape-Job schreibt seit 6 h mehr als 20.000 Serien pro Abfrage (der größte schrieb am 2026-12-28 7.750): ein Exporter legt je Eintrag eine Serie an, wie der Task-Collector des Paperless-Exporters mit 74.625; „Largest metric names“ auf dem VictoriaMetrics-Dashboard nennt die Metrik. Gepushte Serien zählen nicht mit (#2475) |
 | BtrfsDeviceErrors | `node_btrfs_device_errors_total` | ein btrfs-Gerätezähler (corruption, read, write, flush, generation) seit 5 min über 0; der Zähler steckt im Dateisystem, der Alarm bleibt also, bis er nach der Ursachenprüfung mit `btrfs device stats -z <Mountpunkt>` zurückgesetzt wird (#276) |
 | OptionalMountMissing | `nixlab_optional_mount_mounted` | ein Dateisystem, ohne das der Host bootet, ist 15 min nicht eingehängt (länger, als der Mount nach einem Boot dauern darf); ein Gerät, das nie erscheint, lässt die Mount-Unit inaktiv statt fehlgeschlagen, `UnitFailed` schweigt also |
 | KiroUsageExporterStale | `kiro_usage_exporter_last_run_timestamp_seconds`, `kiro_usage_sleeping_since_timestamp_seconds` | seit 30 min kein Push des Usage-Exporters vom Arbeits-Mac (er läuft alle 5 min). Auch ein schlafender Laptop pusht nicht: vor dem Schlafen pusht er `kiro_usage_sleeping_since_timestamp_seconds` (sleepwatcher, `scripts/kiro-usage/sleep_notify.py`), und der Alarm schweigt, solange dieser Wert neuer ist als der letzte Lauf des Exporters; der erste Lauf nach dem Aufwachen schärft ihn wieder. Ohne Schlafmeldung (kein Netz, leerer Akku) feuert er; bei bekanntem Grund per `mute` in `inventory.json` stummschalten. Er feuert nur an Werktagen (Montag bis Freitag) von 06:00 bis 18:00 UTC |
@@ -1413,7 +1436,8 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | SyncCredentialExpiring | `nixlab_netbird_group_sync_credential_expiry_timestamp_seconds` | Token oder Key des Gruppensyncs laufen in weniger als 30 Tagen ab |
 | DesecTokenExpiring | `nixlab_desec_token_expiry_seconds` | der ACME-Token von ursalia oder zorlock (nicht an eine Adresse gebunden, 365 Tage), der DNSControl-Token eines deSEC-Kontos oder gruffis dyndns-Token (je 365 Tage, #1613) läuft in weniger als 30 Tagen ab; die Meldung nennt das Rezept zum Erneuern |
 | PocketIdApiKeyExpiring | `nixlab_pocketid_api_key_expiry_timestamp_seconds` | der Pocket-ID-API-Key, den OpenTofu nutzt (`terraform/secrets.yaml`, Datum in `terraform/pocket-id/api-key-expiry.json`), läuft in weniger als 30 Tagen ab: neuen Key in der Pocket-ID-Admin-Oberfläche anlegen, `just pocketid-api-key`, beide Dateien committen, grammi deployen |
-| IntruviaDown | `nixlab_intruvia_ready` | Intruvia auf grammi beantwortet `/health/ready` seit 10 min nicht (Container gestoppt, Image fehlt oder kein PostgreSQL); Panel in Homelab / Intruvia |
+| MdmCertificateExpiring | `nanohub_certificate_expiry_timestamp_seconds` | ein Zertifikat des Apple-MDM-Servers, Apples Push-Zertifikat oder das eines registrierten Geräts läuft in weniger als 30 Tagen ab ([was zu tun ist](#wenn-ein-zertifikat-abläuft)) |
+| IntruviaDown | `nixlab_intruvia_ready` | Intruvia auf grammi beantwortet `/health/ready` seit 10 min nicht (Container gestoppt, Image fehlt oder kein PostgreSQL); Panel in Security / Intruvia |
 | IntruviaTokenExpiring | `nixlab_intruvia_token_expiry_seconds` | der Ingest-Token eines Hosts für Intruvia (365 Tage, Daten in `hosts/grammi/intruvia-tokens.json`) läuft in weniger als 30 Tagen ab: danach erreichen seine CrowdSec-Sperren Intruvia nicht mehr; `just intruvia-crowdsec-token <host>` mit neuem Token |
 | PersonNotManaged | `nixlab_netbird_group_sync_unmanaged_person` | Pocket-ID-Nutzer in `homelab`/`homelab_admins`, der nicht in `people.tf` steht, seit 1 h |
 | NetbirdGeoliteMissing | `nixlab_netbird_geolite_files` | seit 15 min keine GeoLite-Datei einer Art auf der Disk: der nächste Start von netbird-server braucht `pkgs.netbird.io` |
@@ -1424,7 +1448,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | RemoteUplinkDown, RemoteSiteUnreachable | `nixlab_remote_uplink_connected` | ein Uplink des Remote-Standorts seit 30 min getrennt; keiner seit 10 min |
 | RemoteUplinkFlapping | `nixlab_remote_uplink_connected_since_timestamp_seconds` | ein Uplink hat in 30 min mindestens 4 neue Sitzungen begonnen; bleibt danach 15 min stehen |
 | DectTunnelDown, DectRadioDown | `nixlab_dect_tunnel_up`, `nixlab_dect_radio_up` | die mobile DECT-Box hat seit 30 min keinen WireGuard-Handshake (feuert auch, wenn sie absichtlich ausgesteckt ist); ihr DECT-Funk ist seit 15 min aus (nixlab#1762) |
-| CellularDown, CellularSignalWeak, CellularSignalNoisy, CellularReadStale | `nixlab_cellular_*` | cubbis Modem: Interface seit 15 min aus; Stundenmittel der besten Funktechnik 1 h lang unter -115 dBm RSRP oder unter 0 dB SNR; Modem seit 15 min nicht gelesen (nixlab#2178) |
+| CellularDown, CellularNotRegistered, CellularSignalWeak, CellularSignalNoisy, CellularReadStale | `nixlab_cellular_*` | cubbis Modem: Interface in der Uplink-Rolle seit 15 min aus; seit 15 min in keinem Netz registriert; Stundenmittel der besten Funktechnik 1 h lang unter -115 dBm RSRP oder unter 0 dB SNR; Modem seit 15 min nicht gelesen (nixlab#2178, nixlab#2179). chummi liefert dieselben Metriken über ModemManager, ohne Alarme |
 | ModemRxPowerOutOfSpec, ModemTxPowerOutOfSpec | `modem_pon_rx_power_dbm`, `modem_pon_tx_power_dbm` | Rx außerhalb von -27 bis -8 dBm, Tx außerhalb von +0,5 bis +5 dBm, je 5 min (ITU-T G.984.2, Tabelle A.1, Klasse B+; ob die Telekom-Leitung B+ hat, ist nicht bestätigt) |
 | ModemRxPowerDropped, ModemBipErrors, ModemUnreachable | `modem_pon_rx_power_dbm`, `modem_pon_rx_bip_crc_total`, `modem_scrape_success` | Rx 3 dB unter dem 7-Tage-Schnitt für 1 h; BiP/CRC steigt 15 min; Modem antwortet 10 min nicht (alle drei Schwellen selbst gewählt) |
 | ModemHardwareFault | `modem_hardware_ok` | das Modem meldet 5 min lang einen Hardware-Fehler |
@@ -1450,20 +1474,22 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 | CrowdsecCacheFull | Journal: die „crowdsec cache) is full“-Zeilen des Lua-Bouncers (Input `crowdsec-waf`) | eine neue Entscheidung hat eine gültige aus `lua_shared_dict crowdsec_cache` verdrängt, Sperren können also fehlen; bleibt 6 h stehen |
 | MailOutboundTlsFailed, MailOutboundBounced | Journal: die Ereignisse „STARTTLS error“, „Implicit TLS error“, „DANE authentication failure“ und „DSN permanent failure notification“ von Stalwart auf sunni, ohne die der eigenen ausgehenden DMARC- und TLS-Berichte (deren `QUEUEID` steht in einer Zeile „Queued report for delivery“ der letzten 14 Tage; Berichtsadressen Dritter bouncen und haben ständig ungültige Zertifikate, nixlab#1505) | Stalwart auf sunni hatte in der letzten Stunde einen TLS-Fehler beim Versand (ausgehendes TLS ist strikt, kein zweiter Versuch, der jedes Zertifikat annimmt: die Nachricht bleibt bis zum Ablauf zurückgestellt; `hosts/sunni/stalwart-outbound.nix`); hat in der letzten Stunde einen Bounce verschickt, beides für andere Post als Berichte. Die Queue-Größe ist eine Enterprise-Metrik, daher stehen diese beiden dafür (nixlab#853) |
 | MailQueueStuck, MailQueueBacklog | `nixlab_stalwart_queue_oldest_message_timestamp_seconds`, `nixlab_stalwart_queue_messages` (`hosts/sunni/stalwart-metrics.nix`, jede Minute) | die älteste Nachricht in Stalwarts Queue auf sunni wartet seit über 4 h; mehr als 50 Nachrichten warten seit 30 min (nixlab#853) |
+| MailArchiveSyncStale, MailArchiveFullSyncStale, MailArchiveMissesRecentMail, MailArchiveSmallerThanMailbox, MailArchiveMailboxMissing, MailArchiveOriginalsMissing | `mail_archiver_*`, `nixlab_mail_mailbox_*` | das Mailarchiv auf ursalia hat ein Postfach nicht abgeglichen, enthält weniger Mails als das Postfach, oder ihm fehlt ein Postfach oder ein Original; so wird gezählt: [Mailarchiv](#so-funktioniert-der-zählvergleich) (nixlab#879) |
+| MailVirusScannerDown, MailVirusSignaturesOld | `nixlab_mail_virus_scanner_up`, `nixlab_mail_virus_milter_up`, `nixlab_mail_virus_signatures_timestamp_seconds` (`hosts/sunni/clamav.nix`, alle 5 Minuten) | die Virenprüfung der Mail auf sunni arbeitet seit 15 min nicht, Mail läuft ungeprüft durch; ihre Signaturen sind über 3 Tage alt (nixlab#967) |
 | BackupMxQueued, BackupMxMailExpired, BackupMxDown | `postfix_showq_queue_depth`, `postfix_qmgr_messages_expired_total`, `postfix_up` (Postfix-Exporter) | Der Backup-MX auf aldrin (`modules/backup-mx.nix`) hält seit über 2 h zurückgestellte Mail für sunni (sunni ist weg oder lehnt das Relay ab: `postqueue -p`); hat eine Nachricht verworfen, die die 14-Tage-Warteschlange überdauert hat; sein Exporter erreicht Postfix nicht. Dashboard „Backup MX“ (nixlab#853) |
 | Watchdog | `vector(1)` | immer, als Heartbeat |
 
-**GitHub-Rate-Limit:** Die Writer hinter PinnedPackageNewerRelease, PinnedPackageBranchNewer, PinnedPackageAdvisory, FlakeInputNewerTag und FlakeInputBehind fragen die GitHub-API, die ohne Token 60 Anfragen pro Stunde und Adresse erlaubt – geteilt mit allem anderen an dieser Adresse (`modules/github-api.nix`). Sie laufen zu eigenen Kalenderzeiten (pinned-releases 00/06/12/18 Uhr, flake-input-tags 03/09/15/21 Uhr, pinned-advisories 07:30 auf jedem Host mit Paketen, eine Anfrage je Paket und Lauf, flake-input-lag 10:30, jeweils bis zu 30 min später) und nie bei einem Switch: Bis 2026-11-29 hat jedes `switch-to-configuration` alle drei gleichzeitig gestartet, sie liefen ins Limit, und die fehlgeschlagenen Units ließen den Switch mit 4 enden. Ein Lauf ins Rate-Limit zählt jetzt als Erfolg und lässt die bisherige Metrikdatei stehen; ihr Alter zeigt *Textfile writer freshness*, und TextfileWriterStale feuert, wenn das Limit drei Intervalle überdauert; `journalctl -u <writer>` nennt die Reset-Zeit. `nixlab_github_api_ratelimit_remaining{writer}` (Panel *GitHub API: requests left after the last run*) zeigt, wie knapp das Budget ist. Mit `services.githubApi.tokenFile` liegt das Limit bei 5000 pro Stunde. ursalia hat einen (nixlab#697): `github_metrics_token` in `hosts/ursalia/github-metrics.yaml`, ein Fine-grained-Token für öffentliche Repositories, nur lesend, ohne Berechtigungen, höchstens 365 Tage gültig. GitHub nennt den Ablauf in jeder Antwort, die Writer exportieren ihn als `nixlab_github_api_token_expiry_seconds{writer}`, und GitHubMetricsTokenExpiring feuert 30 Tage vorher: neuen Token anlegen, kopieren, die Datei (ohne privaten Schlüssel) mit `pbpaste | jq -R '{github_metrics_token: .}' | sops encrypt --filename-override hosts/ursalia/github-metrics.yaml --input-type json --output-type yaml --output hosts/ursalia/github-metrics.yaml /dev/stdin` ersetzen, committen, ursalia deployen und `pinned-releases` starten.
+**GitHub-Rate-Limit:** Die Writer hinter PinnedPackageNewerRelease, PinnedPackageBranchNewer, PinnedPackageAdvisory, FlakeInputNewerTag und FlakeInputBehind fragen die GitHub-API, die ohne Token 60 Anfragen pro Stunde und Adresse erlaubt – geteilt mit allem anderen an dieser Adresse (`modules/github-api.nix`). Sie laufen zu eigenen Kalenderzeiten (pinned-releases 00/06/12/18 Uhr, flake-input-tags 03/09/15/21 Uhr, pinned-advisories 07:30 auf jedem Host mit Paketen, eine Anfrage je Paket und Lauf, flake-input-lag 10:30, jeweils bis zu 30 min später) und nie bei einem Switch: Bis 2026-11-29 hat jedes `switch-to-configuration` alle drei gleichzeitig gestartet, sie liefen ins Limit, und die fehlgeschlagenen Units ließen den Switch mit 4 enden. Ein Lauf ins Rate-Limit zählt jetzt als Erfolg und lässt die bisherige Metrikdatei stehen; ihr Alter zeigt *Textfile writer freshness*, und TextfileWriterStale feuert, wenn das Limit drei Intervalle überdauert; `journalctl -u <writer>` nennt die Reset-Zeit. `nixlab_github_api_ratelimit_remaining{writer}` (Panel *GitHub API: requests left after the last run*) zeigt, wie knapp das Budget ist. Mit `services.githubApi.tokenFile` liegt das Limit bei 5000 pro Stunde. ursalia hat einen (nixlab#697): `github_metrics_token` in `hosts/ursalia/github-metrics.yaml`, ein Fine-grained-Token für öffentliche Repositories, nur lesend, ohne Berechtigungen, höchstens 365 Tage gültig. GitHub nennt den Ablauf in jeder Antwort, die Writer exportieren ihn als `nixlab_github_api_token_expiry_seconds{writer}`, und GitHubMetricsTokenExpiring feuert 30 Tage vorher: neuen Token anlegen, kopieren, die Datei (ohne privaten Schlüssel) mit `pbpaste | jq -R '{github_metrics_token: .}' | sops encrypt --filename-override hosts/ursalia/github-metrics.yaml --input-type json --output-type yaml --output hosts/ursalia/github-metrics.yaml /dev/stdin` ersetzen, committen, ursalia deployen und `pinned-releases` starten. Der Agent-Work-Exporter auf grammi (nixlab#1566, `hosts/grammi/agent-work.nix`) nutzt denselben gemeinsamen Teil mit eigenem Token, `agent_work_github_token` in `hosts/grammi/agent-work.yaml`, und exportiert dieselben drei Metriken mit `writer="agent-work"`; AgentWorkTokenExpiring feuert dafür 30 Tage vorher (GitHubMetricsTokenExpiring lässt ihn und grammi aus): neuen Fine-grained-Token anlegen, `just agent-work-token`, committen, grammi deployen. Ein Rate-Limit behandelt der Exporter wie die anderen Writer (Exit 75, die bisherige Datei bleibt).
 
 **Thread/Matter:** Am 2026-11-14 hat gruffi tagelang jede Bewegungs- und Türmeldung der Thread-Sensoren verworfen, weil HA von einer DHCPv6-Adresse sendete, die die Matter-Regeln nicht kannten (nixlab#46); HA sah die Geräte die ganze Zeit als erreichbar. Deshalb zählen zwei Reject-Regeln am Ende der Forward-Regeln von `iot` und `private`, was keine Matter-Regel durchlässt: `nft-counters` (root) schreibt die Zähler der Regeln mit `(counted)` im Namen alle 30 s nach `/tmp/fw4-rules`, der Collector `fw4_rules` im Jail des Exporters liest sie. Den Ausfall eines Geräts (Mesh, Border Router) sieht nur HA: grammi holt `/api/prometheus` über das Mesh (`hosts/grammi/ha-metrics.nix`), HAs `prometheus:`-Filter (`packages/nixlab_metrics.yaml`) gibt dafür den Template-Sensor `sensor.matter_gerate_nicht_erreichbar` heraus, dazu die Heizungs- und Raumklimawerte unten. Ausnehmen lässt sich ein Gerät in HA mit dem Label „Kein Matter-Alarm“ (`kein_matter_alarm`), ohne Deploy; seit 2026-11-14 tragen es die beiden WLAN-Shellys (Flood, Presence) und die Esstisch-Lampe. Das Label allein rechnet den Sensor nicht neu: danach `homeassistant.update_entity` auf `sensor.matter_gerate_nicht_erreichbar` ausführen, sonst wartet er auf die nächste Zustandsänderung irgendeiner Matter-Entität. Das Token dafür legt `just ha-metrics-token` aus der Zwischenablage in `hosts/grammi/ha-metrics.yaml`.
 
-**Heizung und Raumklima:** Derselbe Scrape trägt die Heizung (nixlab#253): die sechs HmIP-Heizgruppen `climate.*_heizungssteuerung` (Ist, Soll, `hvac_action`, Preset), die Ventilöffnung `sensor.*_heizkorperthermostat_level`, die `mold_indicator`-Helper `sensor.*_schimmelrisiko`, die Fenstergriffe `binary_sensor.*_fensterzustand`, Außentemperatur und -feuchte sowie die Modus-Helper. Raumklima kommt nur aus HA-Sensorgruppen, eine je Bereich und Messgröße, benannt `sensor.<raum>_<temperatur|luftfeuchtigkeit|co2|tvoc|pm25>`; seit 2026-11-23 hat jeder Bereich außer `Office` alle fünf, leere warten auf Mitglieder. Der Filter nimmt sie per Glob, `exclude_entities` wirft Einzelsensoren heraus, deren ID zufällig genauso endet (Awair, Luftreiniger, Drucker): HA prüft erst `include_entities`, dann `exclude_entities`, dann die Globs, ein Ausschluss-Glob käme also gegen einen Einschluss-Glob nicht an. Eine neue Gruppe landet ohne Änderung im Export; ein neues Gerät mit so einer ID auch, bis es in `exclude_entities` steht. Gewollt gilt das für die DWD-Station 10430 Bad Lippspringe (`dwd_weather`, `sensor.bad_lippspringe_temperatur`, `..._relative_luftfeuchtigkeit`, aktiviert 2026-11-23): die Außenwerte neben dem Carport-Fühler, der zwischen 2026-11-12 und 2026-11-23 zu 45 % nicht verfügbar war; das Dashboard hält die Station aus den Raumpanels heraus. Die Gruppen `sensor.aussentemperatur` und `sensor.aussenluftfeuchtigkeit` sind `first_available` mit `ignore_non_numeric` (Carport zuerst, Station dahinter), damit die `mold_indicator`-Helper weiterrechnen, solange der Carport-Fühler fehlt; `ignore_non_numeric` ist nötig, ohne die Option macht ein nicht verfügbares Mitglied die Gruppe `unknown`. Den Zustand von `input_select` lässt der Exporter aus, deshalb tragen Template-Sensoren `sensor.*_index` den Optionsindex von `input_select.heizung_abwesenheitsstufe` (0 zuhause … 3 verreist) und `input_select.arbeitsort_heute_*` (0 Homeoffice, 1 Büro); eine andere Reihenfolge der Optionen verschiebt den Index und die Wertzuordnung im Dashboard. Eine Filteränderung braucht einen HA-Neustart (`prometheus` hat kein Reload), und nach dem Neustart bleiben die Gruppen einige Minuten nicht verfügbar, bis die HmIP- und Awair-Integrationen laufen. Dashboard: „Heating & room climate“ (`dashboards/heating.json`); „Heating share“ ist der Zeitanteil mit `hvac_action=heating`, eine Ventilanforderung, keine Energie – einen Gas- oder Wärmezähler gibt es nicht.
+**Heizung und Raumklima:** Derselbe Scrape trägt die Heizung (nixlab#253): die sechs HmIP-Heizgruppen `climate.*_heizungssteuerung` (Ist, Soll, `hvac_action`, Preset), die Ventilöffnung `sensor.*_heizkorperthermostat_level`, die `mold_indicator`-Helper `sensor.*_schimmelrisiko`, die Fenstergriffe `binary_sensor.*_fensterzustand`, Außentemperatur und -feuchte sowie die Modus-Helper. Raumklima kommt nur aus HA-Sensorgruppen, eine je Bereich und Messgröße, benannt `sensor.<raum>_<temperatur|luftfeuchtigkeit|co2|tvoc|pm25>`; seit 2026-11-23 hat jeder Bereich außer `Office` alle fünf, leere warten auf Mitglieder. Der Filter nimmt sie per Glob, `exclude_entities` wirft Einzelsensoren heraus, deren ID zufällig genauso endet (Awair, Luftreiniger, Drucker): HA prüft erst `include_entities`, dann `exclude_entities`, dann die Globs, ein Ausschluss-Glob käme also gegen einen Einschluss-Glob nicht an. Eine neue Gruppe landet ohne Änderung im Export; ein neues Gerät mit so einer ID auch, bis es in `exclude_entities` steht. Gewollt gilt das für die DWD-Station 10430 Bad Lippspringe (`dwd_weather`, `sensor.bad_lippspringe_temperatur`, `..._relative_luftfeuchtigkeit`, aktiviert 2026-11-23): die Außenwerte neben dem Carport-Fühler, der zwischen 2026-11-12 und 2026-11-23 zu 45 % nicht verfügbar war; das Dashboard hält die Station aus den Raumpanels heraus. Die Gruppen `sensor.aussentemperatur` und `sensor.aussenluftfeuchtigkeit` sind `first_available` mit `ignore_non_numeric` (Carport zuerst, Station dahinter), damit die `mold_indicator`-Helper weiterrechnen, solange der Carport-Fühler fehlt; `ignore_non_numeric` ist nötig, ohne die Option macht ein nicht verfügbares Mitglied die Gruppe `unknown`. Den Zustand von `input_select` lässt der Exporter aus, deshalb tragen Template-Sensoren `sensor.*_index` den Optionsindex von `input_select.heizung_abwesenheitsstufe` (0 zuhause … 3 verreist) und `input_select.arbeitsort_heute_*` (0 Homeoffice, 1 Büro); eine andere Reihenfolge der Optionen verschiebt den Index und die Wertzuordnung im Dashboard. Eine Filteränderung braucht einen HA-Neustart (`prometheus` hat kein Reload), und nach dem Neustart bleiben die Gruppen einige Minuten nicht verfügbar, bis die HmIP- und Awair-Integrationen laufen. Dashboard: „Heating & room climate“ (`dashboards/energy/heating.json`); „Heating share“ ist der Zeitanteil mit `hvac_action=heating`, eine Ventilanforderung, keine Energie – einen Gas- oder Wärmezähler gibt es nicht. Seine Tabelle „Went unavailable in the last 30 days“ zeigt jede exportierte Entität, die jetzt nicht verfügbar ist und es in diesem Zeitraum einmal war; Raumgruppen ohne Mitglied fehlen dort also (#2476).
 
-**Netzzähler (Tibber Pulse):** Derselbe Scrape trägt den Netzzähler (nixlab#1460): Pulse+Bridge (HA-Integration `tibber_local`) mit einer ausdrücklichen Entitätsliste im `prometheus:`-Filter, ohne Glob. Messwerte sind Wirkleistung, der Zählerstand des Bezugs, Spannung, Strom und Phasenwinkel je Phase sowie die Netzfrequenz; zum Zustand gehören `binary_sensor.ltibber_available` (Node) und `ltibber_updating` (empfängt Daten vom Zähler), das Alter der letzten Daten, Batterie, Node-Temperatur, Laufzeit, WLAN-RSSI und LQI und die beiden Zähler ungültiger Messwerte; die Funkstrecke zur Bridge sind `sensor.ltibber_pdr` und `sensor.ltibber_average_rssi`. Die Metriknamen richten sich nach der Einheit (`homeassistant_sensor_power_w`, `..._energy_kwh`, `..._voltage_v` und so weiter, je ein Label `entity`); die Batteriespannung teilt sich `homeassistant_sensor_voltage_v` mit den Phasen, Abfragen filtern also nach Entität. Dashboard: „Power meter“ (`dashboards/power-meter.json`). Die Integration fällt ab und zu für ein paar Sekunden auf unavailable, deshalb braucht TibberPulseStale (kritisch) 15 Minuten ohne Unterbrechung; die Zustandszeitleiste im Dashboard zeigt die Aussetzer, wenn ein Scrape einen trifft. Die Tagesbalken sind 24-h-Fenster, die um 00:00 UTC enden, und weichen deshalb etwas vom HA-Energie-Dashboard ab; die Balken „je 30 Tage“ sind feste Fenster, keine Kalendermonate.
+**Netzzähler (Tibber Pulse):** Derselbe Scrape trägt den Netzzähler (nixlab#1460): Pulse+Bridge (HA-Integration `tibber_local`) mit einer ausdrücklichen Entitätsliste im `prometheus:`-Filter, ohne Glob. Messwerte sind Wirkleistung, der Zählerstand des Bezugs, Spannung, Strom und Phasenwinkel je Phase sowie die Netzfrequenz; zum Zustand gehören `binary_sensor.ltibber_available` (Node) und `ltibber_updating` (empfängt Daten vom Zähler), das Alter der letzten Daten, Batterie, Node-Temperatur, Laufzeit, WLAN-RSSI und LQI und die beiden Zähler ungültiger Messwerte; die Funkstrecke zur Bridge sind `sensor.ltibber_pdr` und `sensor.ltibber_average_rssi`. Die Metriknamen richten sich nach der Einheit (`homeassistant_sensor_power_w`, `..._energy_kwh`, `..._voltage_v` und so weiter, je ein Label `entity`); die Batteriespannung teilt sich `homeassistant_sensor_voltage_v` mit den Phasen, Abfragen filtern also nach Entität. Dashboard: „Power meter“ (`dashboards/energy/power-meter.json`). Die Integration fällt ab und zu für ein paar Sekunden auf unavailable, deshalb braucht TibberPulseStale (kritisch) 15 Minuten ohne Unterbrechung; die Zustandszeitleiste im Dashboard zeigt die Aussetzer, wenn ein Scrape einen trifft. Die Tagesbalken sind 24-h-Fenster, die um 00:00 UTC enden, und weichen deshalb etwas vom HA-Energie-Dashboard ab; die Balken „je 30 Tage“ sind feste Fenster, keine Kalendermonate.
 
 **Strompreise:** `input_number.arbeitspreis_strom` (EUR je kWh) und `input_number.grundpreis_strom_monat` (EUR je Monat) sind die einzige Quelle der Strompreise im Lab. Sie werden nur in Home Assistant gepflegt; jedes Grafana-Dashboard, das einen Preis braucht, liest sie aus VictoriaMetrics (`homeassistant_input_number_state_eur_per_kwh`, `homeassistant_input_number_state_u0x20ac_per_monat`). In Dashboards, Regeln und Nix stehen keine Preiswerte, und eine spätere Kostenrechnung je Gerät (etwa für die Shelly-Steckdosen) macht es genauso. Die Kostenpanels summieren je 5-Minuten-Schritt die kWh mal den Preis dieses Moments, eine Preisänderung schreibt die Vergangenheit also nicht um; die Monatswerte addieren den Grundpreis, der bis zur Eingabe als 0 zählt.
 
-**Strom je Gerät:** Derselbe Scrape trägt die Energie- (kWh) und Leistungssensoren (W) aller Messsteckdosen (nixlab#1461): Shelly-Stecker und -Steckerleisten (`*_energie`, `*_leistung`), Zigbee2MQTT-Stecker (`*_energy`, `*_power`) und die Z-Wave-Mehrfachsteckdose, als `homeassistant_sensor_energy_kwh` und `homeassistant_sensor_power_w`. Der `prometheus:`-Filter führt sie als Globs und nimmt aus, was keine Steckdose oder ein Duplikat ist (iPhone-kcal-Sensoren, die Kopie des Saugroboters von seinem Stecker, ha_washdata-Leistung). Das Dashboard „Device energy“ (`dashboards/device-energy.json`) wählt nach Metrikname und gruppiert nach `friendly_name`; eine neue Steckdose, die auf einen Glob passt, erscheint von selbst. Euro ist nur der Arbeitspreis: je Stunde `increase(kWh[1h])` mal Preis dieser Stunde aus dem HA-Helper `input_number.arbeitspreis_strom`, fest über die Entität gewählt, damit ein zweiter EUR/kWh-Helper (etwa eine Einspeisevergütung) nichts ändert; eine spätere Preisänderung schreibt vergangene Tage nicht um. Der Grundpreis wird nicht auf Geräte verteilt; er bleibt im Stromzähler-Dashboard (#1460). „Not metered“ ist der Tibber-Pulse-Bezug minus die Summe aller Steckdosen. Die Tabellen „Today“, „This month“ und „Last 30 days“ fragen die Rohreihen ab. `increase()` zählt eine Reihe, die innerhalb des Fensters beginnt, ab 0; deshalb ist jedes stündliche `increase()` (Rules und Tabellen) auf Reihen begrenzt, die schon eine Stunde früher existierten (`and <Reihe> offset 1h`). Sonst würde eine neue Steckdose, oder eine nach langer Lücke zurückgekehrte, ihren ganzen Lebenszähler in eine Stunde buchen. Die erste Stunde einer neuen Steckdose fehlt dadurch. Die Tages- und Monatsbalken lesen die vmalert-Recording-Rules der Gruppe `nixlab-device-energy` (`hosts/grammi/alerting/device-energy-records.nix`), die zu jeder vollen Stunde die gerade beendete Stunde schreiben: `nixlab:device_energy_kwh:1h` und `nixlab:device_energy_cost_eur:1h` je `friendly_name`, dazu `nixlab:unmetered_energy_kwh:1h` und `nixlab:unmetered_energy_cost_eur:1h` für „Not metered“. Grafana liest sie mit 1h-Schritt und gruppiert sie mit den Transformationen „Format time“ (`YYYY-MM-DD` bzw. `YYYY-MM`, Zeitzone des Dashboards) und „Group by“ (Summe), Balken sind also lokale Tage und Kalendermonate. Ihre Historie beginnt mit dem Deploy. Ältere Stunden lassen sich auf grammi aus den Rohreihen der Steckdosen (exportiert seit 2026-12-14) nachtragen, mit dem vmalert-Binary von `vmalert-metrics` (Pfad zeigt `systemctl cat vmalert-metrics`): `vmalert -rule=/etc/vmalert/device-energy-rules.json -datasource.url=http://127.0.0.1:8428 -remoteWrite.url=http://127.0.0.1:8428 -replay.timeFrom=2026-12-14T00:00:00Z -replay.timeTo=<Deploy-Zeit, RFC 3339>`. Die Datei enthält nur diese Gruppe, ein Replay schreibt also keine Alert-Reihen; einmal ausführen, ein zweiter Lauf schreibt dieselben Stunden erneut.
+**Strom je Gerät:** Derselbe Scrape trägt die Energie- (kWh) und Leistungssensoren (W) aller Messsteckdosen (nixlab#1461): Shelly-Stecker und -Steckerleisten (`*_energie`, `*_leistung`), Zigbee2MQTT-Stecker (`*_energy`, `*_power`) und die Z-Wave-Mehrfachsteckdose, als `homeassistant_sensor_energy_kwh` und `homeassistant_sensor_power_w`. Der `prometheus:`-Filter führt sie als Globs und nimmt aus, was keine Steckdose oder ein Duplikat ist (iPhone-kcal-Sensoren, die Kopie des Saugroboters von seinem Stecker, ha_washdata-Leistung). Das Dashboard „Device energy“ (`dashboards/energy/device-energy.json`) wählt nach Metrikname und gruppiert nach `friendly_name`; eine neue Steckdose, die auf einen Glob passt, erscheint von selbst. Euro ist nur der Arbeitspreis: je Stunde `increase(kWh[1h])` mal Preis dieser Stunde aus dem HA-Helper `input_number.arbeitspreis_strom`, fest über die Entität gewählt, damit ein zweiter EUR/kWh-Helper (etwa eine Einspeisevergütung) nichts ändert; eine spätere Preisänderung schreibt vergangene Tage nicht um. Der Grundpreis wird nicht auf Geräte verteilt; er bleibt im Stromzähler-Dashboard (#1460). „Not metered“ ist der Tibber-Pulse-Bezug minus die Summe aller Steckdosen. Die Tabellen „Today“, „This month“ und „Last 30 days“ fragen die Rohreihen ab. `increase()` zählt eine Reihe, die innerhalb des Fensters beginnt, ab 0; deshalb ist jedes stündliche `increase()` (Rules und Tabellen) auf Reihen begrenzt, die schon eine Stunde früher existierten (`and <Reihe> offset 1h`). Sonst würde eine neue Steckdose, oder eine nach langer Lücke zurückgekehrte, ihren ganzen Lebenszähler in eine Stunde buchen. Die erste Stunde einer neuen Steckdose fehlt dadurch. Die Tages- und Monatsbalken lesen die vmalert-Recording-Rules der Gruppe `nixlab-device-energy` (`hosts/grammi/alerting/device-energy-records.nix`), die zu jeder vollen Stunde die gerade beendete Stunde schreiben: `nixlab:device_energy_kwh:1h` und `nixlab:device_energy_cost_eur:1h` je `friendly_name`, dazu `nixlab:unmetered_energy_kwh:1h` und `nixlab:unmetered_energy_cost_eur:1h` für „Not metered“. Grafana liest sie mit 1h-Schritt und gruppiert sie mit den Transformationen „Format time“ (`YYYY-MM-DD` bzw. `YYYY-MM`, Zeitzone des Dashboards) und „Group by“ (Summe), Balken sind also lokale Tage und Kalendermonate. Ihre Historie beginnt mit dem Deploy. Ältere Stunden lassen sich auf grammi aus den Rohreihen der Steckdosen (exportiert seit 2026-12-14) nachtragen, mit dem vmalert-Binary von `vmalert-metrics` (Pfad zeigt `systemctl cat vmalert-metrics`): `vmalert -rule=/etc/vmalert/device-energy-rules.json -datasource.url=http://127.0.0.1:8428 -remoteWrite.url=http://127.0.0.1:8428 -replay.timeFrom=2026-12-14T00:00:00Z -replay.timeTo=<Deploy-Zeit, RFC 3339>`. Die Datei enthält nur diese Gruppe, ein Replay schreibt also keine Alert-Reihen; einmal ausführen, ein zweiter Lauf schreibt dieselben Stunden erneut.
 
 **Linkgeschwindigkeit:** LinkSpeedDropped vergleicht einen Link mit seiner eigenen Vergangenheit, nicht mit `speed` in `inventory.json`: Das ist, was ein Ende kann, ein Link bekommt das langsamere beider Enden (tummis 2.5G-Port hinter dem 1G der Beryl). Nach einem bewussten Umstecken auf einen langsameren Port: stummschalten, es löst sich, sobald die schnellere Woche vorbei ist. WLAN und ausgesteckte Ports melden keine Geschwindigkeit. Es zählen nur Ports mit `speed` im Inventory: veths, taps und Bridges melden erfundene Geschwindigkeiten, und eine Bridge folgt ihren Ports. Ausgehandelt und Inventory-Fähigkeit nebeneinander: Tabelle „Links: negotiated vs. capability“ im Hosts Overview, gespeist aus `nixlab_inventory_link_speed_bytes` (vmalert-Gruppe `nixlab-inventory`, eine konstante Reihe je Interface mit `speed`). LinkSlowerThanExpected vergleicht stattdessen mit dem Kabel: `peer` in `inventory.json` nennt das Interface am anderen Ende, und das Inventory leitet `expectedSpeed` ab, den kleineren `speed` beider Enden; `nixlab_inventory_link_expected_bytes` trägt ihn, die Tabelle zeigt ihn als „Expected“. So fällt ein Link auf, der vom ersten Tag an zu langsam war, was LinkSpeedDropped nicht sehen kann. Ein Interface ohne bekanntes Kabel oder mit einem Ende ohne `speed` hat keinen Sollwert und bleibt still.
 
@@ -1481,7 +1507,7 @@ Die Input-Repos haben eigene Checks. Hier führt `inputMetrics.<input>` ihre Nam
 
 **Totmann außerhalb des Labs (#169):** Weil HA selbst zu Hause steht, gehen drei Heartbeats zusätzlich an healthchecks.io, das auf eigenen Kanälen meldet (E-Mail und Push, nicht über HA), sobald einer ausbleibt: der Watchdog über eine zweite Alertmanager-Route; ein Ping von grammi alle 5 min, solange alle Prüfungen von Pocket ID bestehen (fragt den Blackbox-Exporter direkt, nicht VictoriaMetrics); und HAs eigene Automation. Die Ping-URLs setzt `just healthchecks-ping-url watchdog|probe` (sops, `hosts/grammi/healthchecks-*.yaml`); ohne diese Dateien bleiben die Heartbeats aus. Die Karenzzeit der Checks deckt das Reboot-Fenster 04:00–06:00 ab, ein Ausfall dort meldet sich also frühestens danach.
 
-**Issues (nixlab#920):** Der Empfänger `alertmanager-github-issues` auf grammi (`modules/alertmanager-github-issues.nix`, nur `127.0.0.1:9098`) führt ein Issue je Gruppe, Titel `[alert] <Alarm> on <Host>`, Labels `alert` und `host:<Host>`, sofern es das Label gibt. Feuert die Gruppe, öffnet er das Issue. Ändern sich ihre Alarme, kommentiert er. Ist sie behoben, kommentiert er und schließt das Issue. Feuert sie erneut, öffnet er dasselbe Issue wieder. Die 12-Stunden-Wiederholung schreibt nichts. Eine Entwarnung, die in ein stummgeschaltetes Zeitfenster fällt (das Upgrade-Fenster 04:00–06:00), sendet Alertmanager nie nach. Deshalb gleicht der Empfänger alle 10 min mit Alertmanagers aktiven Alarmen ab (stummgeschaltete zählen als aktiv) und schließt das Issue einer Gruppe, die zweimal hintereinander fehlt, mit dem Kommentar „Resolved (no longer active in Alertmanager …)“. Zweimal, weil Alertmanager nach einem Neustart kurz leer ist. `POST http://127.0.0.1:9098/reconcile` auf grammi löst einen Abgleich sofort aus. Auf dem Board „nixlab alerts“ stehen die Issues mit `label:alert`, im Backlog blendet `-label:alert` sie aus. Eine Regel ohne `severity` gilt als `warning` und wird nur ein Issue. `critical` und damit auch ein Push sind: `HostGone`, `PublicServiceDown`, `DiskFull`, die SMART-Gesundheit und kritische NVMe-Warnungen, `BtrfsDeviceErrors`, `ResticCheckFailed`, `BackupMxDown`, `MailQueueStuck`, `RemoteSiteUnreachable`, `ModemUnreachable`, gruffis Temperatur, Lüfter und Strom-Watchdog, `WafAppsecDown`, `VersionCheckCriticalUpdate` und `AlertIssuesFailing`. Den Watchdog und den Testalarm `Test` bekommt nur HA. Scheitert die letzte Meldung an GitHub 15 min lang (Token abgelaufen, GitHub weg) oder antwortet der Empfänger nicht, meldet `AlertIssuesFailing` das an HA; Alertmanager versucht es weiter. Der Token ist ein Fine-grained-Token nur für `admin/nixlab` mit „Issues: Read and write“: kopieren, `just alert-issues-token`, Datei committen, grammi deployen. Ohne `hosts/grammi/alert-issues.yaml` geht alles wie früher an HA. Alertmanagers eigenes `/metrics` (`127.0.0.1:9093`, Job `grammi-alertmanager`, nixlab#1210) wird ebenfalls gescrapt: `alertmanager_notifications_total` und `alertmanager_notifications_failed_total` je `integration` (ein Empfänger-Label gibt es nicht, die Webhooks zu HA, healthchecks.io und zum Issue-Empfänger zählen alle als `webhook`). `AlertmanagerNotificationsFailing` (warning, damit auch bei ausgefallenem HA ein Issue entsteht) feuert, wenn über 15 min mehr als 2 Versuche in 30 min scheiterten; allein der Watchdog macht 6 Versuche je 30 min und Ziel. Dashboard: „Homelab / Alert issues“, Panel „Alertmanager notifications per hour“.
+**Issues (nixlab#920):** Der Empfänger `alertmanager-github-issues` auf grammi (`modules/alertmanager-github-issues.nix`, nur `127.0.0.1:9098`) führt ein Issue je Gruppe, Titel `[alert] <Alarm> on <Host>`, Labels `alert` und `host:<Host>`, sofern es das Label gibt. Feuert die Gruppe, öffnet er das Issue. Ändern sich ihre Alarme, kommentiert er. Ist sie behoben, kommentiert er und schließt das Issue. Feuert sie erneut, öffnet er dasselbe Issue wieder. Die 12-Stunden-Wiederholung schreibt nichts. Eine Entwarnung, die in ein stummgeschaltetes Zeitfenster fällt (das Upgrade-Fenster 04:00–06:00), sendet Alertmanager nie nach. Deshalb gleicht der Empfänger alle 10 min mit Alertmanagers aktiven Alarmen ab (stummgeschaltete zählen als aktiv) und schließt das Issue einer Gruppe, die zweimal hintereinander fehlt, mit dem Kommentar „Resolved (no longer active in Alertmanager …)“. Zweimal, weil Alertmanager nach einem Neustart kurz leer ist. `POST http://127.0.0.1:9098/reconcile` auf grammi löst einen Abgleich sofort aus. Auf dem Board „nixlab alerts“ stehen die Issues mit `label:alert`, im Backlog blendet `-label:alert` sie aus. Eine Regel ohne `severity` gilt als `warning` und wird nur ein Issue. `critical` und damit auch ein Push sind: `HostGone`, `PublicServiceDown`, `DiskFull`, die SMART-Gesundheit und kritische NVMe-Warnungen, `BtrfsDeviceErrors`, `ResticCheckFailed`, `BackupMxDown`, `MailQueueStuck`, `RemoteSiteUnreachable`, `ModemUnreachable`, gruffis Temperatur, Lüfter und Strom-Watchdog, `WafAppsecDown`, `VersionCheckCriticalUpdate` und `AlertIssuesFailing`. Den Watchdog und den Testalarm `Test` bekommt nur HA. Scheitert die letzte Meldung an GitHub 15 min lang (Token abgelaufen, GitHub weg) oder antwortet der Empfänger nicht, meldet `AlertIssuesFailing` das an HA; Alertmanager versucht es weiter. Der Token ist ein Fine-grained-Token nur für `admin/nixlab` mit „Issues: Read and write“: kopieren, `just alert-issues-token`, Datei committen, grammi deployen. Ohne `hosts/grammi/alert-issues.yaml` geht alles wie früher an HA. Alertmanagers eigenes `/metrics` (`127.0.0.1:9093`, Job `grammi-alertmanager`, nixlab#1210) wird ebenfalls gescrapt: `alertmanager_notifications_total` und `alertmanager_notifications_failed_total` je `integration` (ein Empfänger-Label gibt es nicht, die Webhooks zu HA, healthchecks.io und zum Issue-Empfänger zählen alle als `webhook`). `AlertmanagerNotificationsFailing` (warning, damit auch bei ausgefallenem HA ein Issue entsteht) feuert, wenn über 15 min mehr als 2 Versuche in 30 min scheiterten; allein der Watchdog macht 6 Versuche je 30 min und Ziel. Dashboard: „Hosts / Alert issues“, Panel „Alertmanager notifications per hour“.
 
 **In HA:** Automation „nixlab Alertmanager“ (Webhook, ein Ablauf je Gruppe; Tag `nixlab-<Alarm>-<Host>`, damit die Entwarnung Push und Weboberflächen-Benachrichtigung wieder entfernt), „nixlab Alerting stumm“ und der Timer. Die Push-Meldung geht über den alten Dienst `notify.mobile_app_…`, weil `notify.send_message` kein `data.tag` annimmt. Die Webhook-ID ist das einzige Geheimnis: `just alerting-webhook-key` legt eine neue in die Zwischenablage (für den Trigger der Automation) und die URL in `hosts/grammi/alerting.yaml`. Danach grammi deployen. „gruffi: Shelly-Leiste nicht erreichbar“ schickt einen Push, wenn der Schalter der Leiste 5 min `unavailable` ist, und eine Entwarnung; das braucht grammi nicht, aber den Internetweg über gruffi (nixlab#191).
 
@@ -1504,7 +1530,7 @@ Die Metriken von remote-collector bleiben auf der Box, grammis vmalert sieht ihr
 
 ### Verbrauch der IoT-SIMs
 
-`hosts/grammi/iot-sim.nix` liest stündlich Daten- und SMS-Verbrauch, Status, Sitzung, letzte Nutzung und Vertragsende der IoT-SIMs (iot-sim.tech) aus der GraphQL-API des Anbieters und schreibt sie als `nixlab_iot_sim_*`. Das Dashboard heißt „Homelab / IoT SIMs“, die Alarme `IotSimDataMostlyUsed` (über 80 %), `IotSimNotActive` und `IotSimLowUsage` (unter 8 MB in 30 Tagen; nach sechs Monaten darf der Anbieter eine solche SIM sperren) stehen in `hosts/grammi/alerting/iot-sim.nix`.
+`hosts/grammi/iot-sim.nix` liest stündlich Daten- und SMS-Verbrauch, Status, Sitzung, letzte Nutzung und Vertragsende der IoT-SIMs (iot-sim.tech) aus der GraphQL-API des Anbieters und schreibt sie als `nixlab_iot_sim_*`. Das Dashboard heißt „Network / IoT SIMs“, die Alarme `IotSimDataMostlyUsed` (über 80 %), `IotSimNotActive` und `IotSimLowUsage` (unter 8 MB in 30 Tagen; nach sechs Monaten darf der Anbieter eine solche SIM sperren) stehen in `hosts/grammi/alerting/iot-sim.nix`.
 
 Die API hat keine Schlüssel und keine Nur-Lese-Rolle. Der Collector meldet sich deshalb als eigener Portal-Benutzer an (Rolle Company User) und schickt nur eine Abfrage. Einrichten: den Benutzer im Portal unter Users anlegen, sein Passwort über die Einladung setzen, in 1Password als Login „iot-sim collector“ im Tresor Private speichern, `just iot-sim-credentials` ausführen, `hosts/grammi/iot-sim.yaml` committen und grammi deployen. Solange die Datei fehlt, läuft nichts.
 
@@ -1516,11 +1542,11 @@ Nicht, wenn die Unit `success` meldet: Der nächtliche Switch setzt gescheiterte
 - **Nachher:** Der Snapshot wird aus dem Repository zurückgelesen: vorhanden, aus diesem Lauf, Größe plausibel, Pflichtpfade drin, `restic check` besteht (sonntags mit 5 % der Daten, bei den `data`-Jobs 1 %). Scheitert davon etwas, bekommt der Snapshot dieses Laufs nachträglich das Tag `unverified`, bei Jobs, die aufräumen (nicht bei BorgBase: append-only). Bis das Tag bestätigt ist, wird nicht aufgeräumt.
 - **Nur dann** bewegt sich `nixlab_backup_verified_timestamp_seconds`, und `forget --prune` läuft. Sonst bleibt `nixlab_backup_last_run_failed` auf 1, auch über Switches, bis ein Lauf bestätigt ist.
 - **Aufräumen:** Die Aufbewahrungsregel des Jobs gilt pro Host, auch über Änderungen der Pfadliste hinweg, und nur für Snapshots ohne Tag. `unverified`-Snapshots belegen so keinen Tages- oder Wochenplatz eines bestätigten Snapshots. Stattdessen entfernt sie der erste bestätigte Lauf, nachdem sie älter als `keepUnverifiedDays` (Vorgabe 14 Tage) sind. Solange Läufe scheitern, wird nichts entfernt.
-- **Dauer:** Jeder Lauf, auch ein gescheiterter, schreibt `nixlab_backup_last_run_duration_seconds{backup,phase}` für die Phasen, die er erreicht hat: `backup`, `verify` (Zurücklesen und `restic check`), `forget` (Aufräumen und Prune); ein mitten in einer Phase gestoppter Lauf zählt diese Phase bis zum Stopp, Prepare-Schritte sind nicht enthalten (v0.2.0, #536). Die Hosts-Übersicht zeigt 30 Tage davon, `BackupRunSlow` die Ausreißer der Backup-Phase.
+- **Dauer:** Jeder Lauf, auch ein gescheiterter, schreibt `nixlab_backup_last_run_duration_seconds{backup,phase}` für die Phasen, die er erreicht hat: `backup`, `verify` (Zurücklesen und `restic check`), `forget` (Aufräumen und Prune); ein mitten in einer Phase gestoppter Lauf zählt diese Phase bis zum Stopp, Prepare-Schritte sind nicht enthalten (v0.2.0, #536). Das Dashboard Backups zeigt 30 Tage davon, `BackupRunSlow` die Ausreißer der Backup-Phase.
 
 Die restic-Module liegen im öffentlichen Flake [nixos-restic-verified](https://github.com/tioan/nixos-restic-verified), in `flake.nix` per Tag gepinnt und mit `just bump restic-verified <tag>` angehoben; ein neuerer Tag erscheint in den Flake-Inputs des Version-Checks und nach einer Woche als `FlakeInputNewerTag` ([`modules/flake-input-tags.nix`](modules/flake-input-tags.nix) auf ursalia). Die Jobs nach Garage entstehen mit [`modules/restic-s3.nix`](https://github.com/tioan/nixos-restic-verified/blob/main/modules/restic-s3.nix) (`services.resticS3.jobs.<name>`: Bucket, Pfade, Snapshots, Uhrzeit, Aufbewahrung; der restic-Exporter für einen Job pro Host), die Werte des Labs - Garage-Endpoint, Region, Secret-Namen pro Host, Textfile-Verzeichnis - kommen aus [`modules/restic-lab.nix`](modules/restic-lab.nix); BorgBase auf ursalia ist ein gewöhnlicher restic-Job. Auf dem Mac (zorlock) lässt [`modules/darwin/restic-s3.nix`](https://github.com/tioan/nixos-restic-verified/blob/main/modules/darwin/restic-s3.nix) dasselbe `restic-verified.sh` aus einem launchd-Job laufen, mit denselben Metriken und denselben Standardwerten (`modules/restic-policy.nix`); einen erneuten Start und einen Exporter gibt es dort nicht, eine gescheiterte Nacht meldet sich als `BackupRunFailed`/`BackupNotVerified`, und die nächste Nacht läuft wieder (`checks.<system>.restic-verified-darwin`). Nicht bestätigte Jobs starten um 05:15 und 07:15 erneut. Beim Restore die ID aus `nixlab_backup_verified_snapshot_info` statt `latest` nehmen, denn der neueste Snapshot kann `unverified` sein. `just test-vm restic-verified` prüft das Verhalten mit erzwungenen Fehlern. Der Exporter liest das Repository mit einem eigenen Schlüssel, der den Bucket nur lesen darf (`exporter.ownKey`, Schlüssel in `terraform/garage/restic-exporter.tf` für jeden Host mit `exporter.ownKey`, gelesen aus `lib/host-roles.json` (`resticExporterBucket`, `just host-roles`), nach sops mit `just restic-exporter-secrets`): Seine restic-Aufrufe laufen alle mit `--no-lock`, `restic check` eingeschlossen, ein übernommener Exporter kann die Backups also lesen, aber nicht löschen. `just test-vm restic-exporter-readonly` zeigt beides gegen ein echtes Garage.
 
-Die `data`-Jobs auf tummi und ursalia ([`modules/restic-data.nix`](modules/restic-data.nix)) sichern die ganze `/data`-Platte und haben keinen restic-Exporter, im Hosts Overview stehen sie deshalb nur im Panel der bestätigten Backup-Alter. Ihre Größenprüfung ist minimal: Auf einer Kiste zum Sortieren sind große Löschungen normal. Ein erster Lauf dauert über die Heimleitung Tage; bis er endet, feuern `BackupNotVerified` und `BackupBucketNoNewObject` für diesen Job.
+Die `data`-Jobs auf tummi und ursalia ([`modules/restic-data.nix`](modules/restic-data.nix)) sichern die ganze `/data`-Platte und haben keinen restic-Exporter, im Dashboard Backups stehen sie deshalb bei den Jobs, aber nicht bei den restic-Repositories. Ihre Größenprüfung ist minimal: Auf einer Kiste zum Sortieren sind große Löschungen normal. Ein erster Lauf dauert über die Heimleitung Tage; bis er endet, feuern `BackupNotVerified` und `BackupBucketNoNewObject` für diesen Job.
 
 Weiter mit: [Ausfallverhalten](#ausfallverhalten).
 
@@ -1556,7 +1582,7 @@ remote-collector gehört nicht zu dieser Kette: Die Box hat ein eigenes vmalert 
 | **sunni aus** | HostGone nach 10 min | HA-Push | Mail für homelab.example, personal.example und family.example: Stalwart empfängt und liefert nichts mehr. Der Backup-MX (Postfix auf aldrin) hält eingehende Mails für Absender zurück, die es erneut versuchen. Alles andere bleibt unberührt | Provider-Konsole; Restore aus restic auf eine neue Maschine (siehe [Wiederherstellungsreihenfolge](#wiederherstellungsreihenfolge)) | nicht getestet |
 | **GitHub oder das Issue-Token fällt aus** | AlertIssuesFailing nach 15 min (wenn der Empfänger keine Issues anlegen kann) | HA-Push (kritisch); healthchecks.io nur, wenn auch grammi aus ist | Neue Alarme werden keine Issues mehr, jede Warnung bleibt also unsichtbar; kritische Alarme erreichen HA weiter. Ist auch HA aus, kommt nichts an | `journalctl -u alertmanager-github-issues` auf grammi; ein neues Token mit `just alert-issues-token` | nicht getestet |
 | **healthchecks.io selbst fällt aus** | niemand; die eigenen Wege des Labs laufen weiter | – | Die Sicht von außen fehlt: Ausfälle von HA und Internetanschluss werden nicht mehr von außen gemeldet | Konto bei healthchecks.io prüfen; Watchdog und HA-Timer decken grammi weiter ab | nicht getestet |
-| **ursalia aus** | HostGone nach 10 min (auch für gruffis Metriken, die ursalia abholt) | HA-Push | paperless, Immich, HealthLog, Doku, AdGuard (das LAN löst ohne Filter über gruffi auf, Mesh-Clients fallen auf ihr eigenes DNS zurück), der nächtliche Prebuild und das flake.lock-Update, der gruffi-Power-Watchdog | Hardware-Watchdog (60 s) bei hängendem Kernel; sonst vor Ort | AdGuard-Rückfall 2026-11-01; Watchdog-Resets 2026-11-02/03 (Vorfall, kein Test) |
+| **ursalia aus** | HostGone nach 10 min (auch für gruffis Metriken, die ursalia abholt) | HA-Push | paperless, Immich, HealthLog, das Mailarchiv (holt danach aus den Postfächern auf), Doku, AdGuard (das LAN löst ohne Filter über gruffi auf, Mesh-Clients fallen auf ihr eigenes DNS zurück), der nächtliche Prebuild und das flake.lock-Update, der gruffi-Power-Watchdog | Hardware-Watchdog (60 s) bei hängendem Kernel; sonst vor Ort | AdGuard-Rückfall 2026-11-01; Watchdog-Resets 2026-11-02/03 (Vorfall, kein Test) |
 | **tummi aus** | HostGone nach 10 min | HA-Push | Samba-Freigabe „Daten“ und ihr restic-Job | Vor Ort | nicht getestet |
 | **Ein Remote-Uplink aus** | RemoteUplinkDown nach 30 min | Issue | Der Verkehr wechselt nach ~20 s auf den anderen Uplink (`keepalive 2 10`); kein Failover mehr übrig | Meist von selbst. Bekanntes Muster (#145): bis 2026-11-26 fiel uplink1 jede Nacht 22:55–03:05 aus; seitdem zweimal am Tag für ein paar Minuten, etwa 22:53–23:05 und 05:02–05:05, beide Uplinks zusammen etwa 2 Minuten, unter dem `for` der Alarme | Failover 2026-11-02 |
 | **Beide Remote-Uplinks aus** | RemoteSiteUnreachable nach 10 min | HA-Push | Der Remote-Standort ist unerreichbar | Am Standort (ER7206) | Isolationstest 2026-11-02; Totalausfall nicht getestet |
@@ -1675,6 +1701,7 @@ Weiter mit: [just-Rezepte](#just-rezepte).
 | `just desec-key <host>` / `desec-verify` | deSEC-Token tauschen (Konto nach den Namen des Hosts) bzw. Scopes von jedem Host aus prüfen |
 | `just desec-expiry` | Ablaufdaten der Tokens mit Laufzeit schreiben: ACME-Tokens (ursalia, zorlock) nach `terraform/desec-tokens/acme-expiry.json`, DNSControl-Tokens und dyndns-Token nach `token-expiry.json`; läuft nach `desec-apply`, `desec-key`, `desec-dnscontrol-key` und `desec-ddns-key` (committen, grammi deployen; Alarm DesecTokenExpiring 30 Tage vorher) |
 | `just pocketid-api-key` / `pocketid-api-key-expiry` | Tofus Pocket-ID-API-Key in `terraform/secrets.yaml` ablegen und sein Ablaufdatum nach `terraform/pocket-id/api-key-expiry.json` schreiben (das zweite Rezept allein aktualisiert nur das Datum, von einem Admin-Gerät; `pocketid-plan` und `pocketid-apply` rufen es zuerst auf). Beide Dateien committen, grammi deployen; Alarm PocketIdApiKeyExpiring 30 Tage vorher |
+| `just mdm-ca` | Root-CA, Geräte-CA, Webhook-Zertifikat und API-Schlüssel des Apple-MDM-Servers, einmalig (`secrets/mdm-*`, `hosts/grammi/nanohub.yaml`); läuft kein zweites Mal, eine neue CA sperrt alle registrierten Geräte aus |
 | `just desec-plan [konto]` / `desec-apply [konto]` | Tofu für die Tokens eines deSEC-Kontos aus `terraform/desec-accounts.json` (Standard `homelab`, sonst `remote`) |
 | `just desec-remote-adopt` | Einmal: die Tokens im deSEC-Konto des Remote anlegen (nur bei leerem State) |
 | `just desec-dnscontrol-key [konto]` | DNSControl-Token eines deSEC-Kontos (nur dessen Zonen, `terraform/modules/desec-zone-token`) nach `dns/creds.sops.json`, unter dem Schlüssel `dnscontrolCreds` aus `terraform/desec-accounts.json` (`desec` für `homelab`, `desec_remote` für `remote`) |
@@ -1683,6 +1710,7 @@ Weiter mit: [just-Rezepte](#just-rezepte).
 | `just dns-gen` | `dns/generated.js` aus den Host-Konfigurationen (`services.dnscontrol`) neu schreiben; danach `dns-preview`, `dns-push` |
 | `just dns-check`, `just dns-preview`, `just dns-push` | DNSControl auf `dns/`: Offline-Prüfung, Vorschau, Push nach Rückfrage (Zugangsdaten per sops) |
 | `just host-roles` | `lib/host-roles.json` aus den Host-Konfigurationen neu schreiben (Deploy-Art für `hosts`/`push_hosts` im `justfile`, NetBird-Setup-Key-Gruppe, Exit-Nodes und Namen nur im Mesh für `terraform/netbird`, Deploy-Key für `terraform/github`, Wartungsmodus für `maintenance_hosts`: `maintenance`, `maintenance-token`); bei einem neuen Host danach `netbird-plan` und `github-key <host>` |
+| `just proxy-backends` | `terraform/netbird/proxy-backends.json` aus den Host-Konfigurationen neu schreiben (`lab.proxyBackends`: Host und Port jedes Listeners, den der NetBird-Proxy außerhalb von grammi anwählt, gelesen von `reverse-proxy.tf`); danach `netbird-plan` |
 | `just public-addresses` | `lib/public-addresses.json` aus `lab.publicAddress` der Hosts neu schreiben (CrowdSec-Allowlist, Pinning der deSEC-Tokens); danach öffentliche VMs deployen und `desec-apply` |
 | `just desec-names` | `terraform/desec-tokens/acme-names.json` aus der Flake neu schreiben (Namen, die jeder Token schreiben darf); danach `desec-apply` |
 | `just nanokvm-mcp-key` | MCP-API-Key des NanoKVM Go+ verschlüsselt für ursalia ablegen (danach committen, ursalia deployen) |
@@ -1713,10 +1741,40 @@ Weiter mit: [Troubleshooting](#troubleshooting).
 - Mesh weg (grammi ausgefallen, gusto nicht im Mesh): root auf aldrin, grammi, sunni und zummi nur über die Provider-Konsole mit `just root-password-show <host>`. Die Konsole von IONOS (zummi) nimmt kein Einfügen an: erst in das schwarze Bild klicken, dann tippt `just root-password-type zummi` das Passwort – siehe [Notzugang](#netzwerk).
 - Netz eines NixOS-Hosts (systemd-networkd seit #664): `networkctl` listet die Links – verwaltete `routable (configured)`, `nb-mesh`, `ve-*`, `podman*` absichtlich `unmanaged`; `networkctl status <if>` zeigt Adressen, Routen und die `.network`-Datei, `journalctl -u systemd-networkd` den Verlauf. Routen und Policy-Regeln von NetBird sind fremder Zustand, den networkd in Ruhe lässt (`ManageForeign* = false`). Das Netz nur mit `just try-confirm <host> 10 rollback=reboot` ändern ([Branch vor dem Merge testen](#branch-vor-dem-merge-auf-einem-host-testen)); kommt ein Host nicht zurück, im Boot-Menü die vorige Generation, dann Provider-Konsole (VMs) oder lokale Konsole (NUCs).
 - Tofu-Rezepte verweigern den Lauf gegen leeren State, damit keine zweite `servers`-Gruppe oder Token-Garnitur entsteht.
-- WLAN auf tummi: `iw dev wlo1 link` zeigt Band, Signal und PHY-Modus. Das 5-GHz-Netz des Routers liegt auf Kanal 36–48 ohne DFS mit 100 TU Beacon-Intervall; Band, Signal, Raten und PHY-Modus gehen auch an VictoriaMetrics (node_exporter-Collector `wifi` plus `wifi_link_*`), Grafana-Dashboard „Homelab / Wi-Fi“.
+- WLAN auf tummi: `iw dev wlo1 link` zeigt Band, Signal und PHY-Modus. Das 5-GHz-Netz des Routers liegt auf Kanal 36–48 ohne DFS mit 100 TU Beacon-Intervall; Band, Signal, Raten und PHY-Modus gehen auch an VictoriaMetrics (node_exporter-Collector `wifi` plus `wifi_link_*`), Grafana-Dashboard „Network / Wi-Fi“.
 - Nach einem Netzwechsel kann NetBird minutenlang an einem toten P2P-Weg festhalten und trotzdem `Connected` zeigen (gesehen auf ursalia, 2026-10-19). Abhilfe: `systemctl restart netbird-mesh` auf dem Host; bei totem Mesh auf aldrin, grammi, sunni und zummi über die Provider-Konsole, auf den Heim-Hosts (ursalia, tummi) nur aus dem Heim-LAN oder vor Ort.
 - Ein Proxy-Dienst hängt im NetBird-Dashboard bei „Issuing certificate…“ oder liefert von außen einen TLS-Fehler („internal error“): `just netbird-proxy-certs` – fragt die Namen ohne Zertifikat von außen ab und startet `netbird-proxy` auf grammi neu (NetBird-Diskussion #7118). Läuft auch am Ende von `just netbird-apply`.
 - Ein Host ist ohne Shutdown im Journal neu gestartet: im vorigen Boot nach dem Hardware-Watchdog suchen, `journalctl -b -1 -k | grep -i watchdog` („watchdog did not stop!“ heißt, ein Prozess hat ihn scharf geschaltet und ohne Magic Close losgelassen). Wo `services.hardwareWatchdog` an ist, hält systemd das Gerät, jeder andere Prozess bekommt EBUSY; `fuser -v /dev/watchdog0` zeigt den Halter, `wdctl` den Timeout. Test: `kill -SEGV 1` muss den Host innerhalb eines Timeouts zurücksetzen (#117).
+
+### Ein Client verliert einen Host: Sperre oder Ausfall
+
+Eine CrowdSec-Sperre sieht von der gesperrten Adresse aus wie ein Ausfall, und nur von dort. Zuerst von einem anderen Host aus fragen:
+
+```bash
+ssh aldrin 'ping -c 2 grammi.homelab.example; curl -sm 8 -o /dev/null -w "%{http_code}\n" https://mesh.homelab.example/'
+```
+
+Antwortet grammi dort (`200`), läuft es, und der Client ist gesperrt. Auf grammi behält ein gesperrter Client das Mesh ([was offen bleibt](#crowdsec-sperren-was-eine-gesperrte-adresse-noch-erreicht)), darüber lässt sich die Sperre finden und aufheben. `decisions list` zeigt die eigenen Sperren des Hosts mit Adresse, Szenario und Restzeit:
+
+```bash
+ssh grammi cscli decisions list
+```
+
+```bash
+ssh grammi cscli decisions delete --ip <address>
+```
+
+Ganz ohne Mesh kommt `admin` über die öffentlichen Adressen hinein, von der gesperrten Adresse aber nicht direkt auf grammi: über aldrin, mit Agent-Forwarding, denn sshd erlaubt auf der öffentlichen Adresse kein TCP-Forwarding (`-J` geht nur, solange die Mesh-Verbindung zu aldrin steht). sudo fragt nach dem Passwort:
+
+```bash
+ssh -A -t -o User=admin -o HostName=aldrin.homelab.example -o HostKeyAlias=aldrin.peer.homelab.example aldrin ssh -t -o HostKeyAlias=grammi admin@grammi.homelab.example sudo cscli decisions list
+```
+
+```bash
+ssh -A -t -o User=admin -o HostName=aldrin.homelab.example -o HostKeyAlias=aldrin.peer.homelab.example aldrin ssh -t -o HostKeyAlias=grammi admin@grammi.homelab.example sudo cscli decisions delete --ip <address>
+```
+
+Eine Sperre durch ein Szenario endet nach 4 Stunden von selbst.
 
 Weiter mit: [Netzwerk & Zugriff](#netzwerk--zugriff).
 
@@ -2012,7 +2070,7 @@ Abgelehnt, solange ein anderer `ssh-sk-helper` oder `ssh-keygen` den YubiKey bel
 
 Jede Ausstellung hängt eine JSON-Zeile an `$XDG_STATE_HOME/lab-cert/issuances.jsonl`: `v`, `serial`, `keyid`, `kind`, `principals`, `hosts`, `session`, `issue`, `reason`, `issued_at`, `valid_until`.
 
-Danach schreibt es die Zähler in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` aus diesem Log neu: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` und `lab_cert_last_issued_timestamp_seconds{kind}`. Der Usage-Exporter ([claude-usage](https://github.com/admin/nixlab/tree/main/scripts/claude-usage)) schiebt die `lab_cert_*`-Zeilen dieser Datei mit seinen eigenen Metriken mit, es gibt also keinen neuen Shipper. Das Dashboard „Homelab / Agent SSH certificates“ zeigt sie an.
+Danach schreibt es die Zähler in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` aus diesem Log neu: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` und `lab_cert_last_issued_timestamp_seconds{kind}`. Der Usage-Exporter ([claude-usage](https://github.com/admin/nixlab/tree/main/scripts/claude-usage)) schiebt die `lab_cert_*`-Zeilen dieser Datei mit seinen eigenen Metriken mit, es gibt also keinen neuen Shipper. Das Dashboard „Agents / Agent SSH certificates“ zeigt sie an.
 
 ### Status
 
@@ -2087,7 +2145,7 @@ aldrin und zummi sind Exit-Nodes: Ein Client kann seinen gesamten Verkehr, IPv4 
 <a data-target="exit-nodes-hosts" tabindex="0" role="link" class="nx-coral"><rect x="528" y="210" width="136" height="60" rx="8" stroke-width="1"/><text class="nx-t" x="596" y="228" text-anchor="middle">IONOS</text><text class="nx-s" x="596" y="245" text-anchor="middle">203.0.113.10</text><text class="nx-s" x="596" y="262" text-anchor="middle">2001:db8:10::1</text></a>
 <a data-target="exit-nodes-who" tabindex="0" role="link" class="nx-gray"><rect x="16" y="300" width="204" height="60" rx="8" stroke-width="1"/><text class="nx-t" x="118" y="318" text-anchor="middle">Wer darf</text><text class="nx-s" x="118" y="335" text-anchor="middle">Pocket-ID-Gruppe exit-nodes</text><text class="nx-s" x="118" y="352" text-anchor="middle">Policy → exit-node-access</text></a>
 <a data-target="exit-nodes-use" tabindex="0" role="link" class="nx-gray"><rect x="238" y="300" width="204" height="60" rx="8" stroke-width="1"/><text class="nx-t" x="340" y="318" text-anchor="middle">Auswahl im Client</text><text class="nx-s" x="340" y="335" text-anchor="middle">skip_auto_apply: aus, bis gewählt</text><text class="nx-s" x="340" y="352" text-anchor="middle">ein Schalter für v4 und v6</text></a>
-<a data-target="exit-nodes-monitoring" tabindex="0" role="link" class="nx-gray"><rect x="460" y="300" width="204" height="60" rx="8" stroke-width="1"/><text class="nx-t" x="562" y="318" text-anchor="middle">Zähler → Grafana</text><text class="nx-s" x="562" y="335" text-anchor="middle">nftables, postrouting</text><text class="nx-s" x="562" y="352" text-anchor="middle">Homelab / NetBird</text></a>
+<a data-target="exit-nodes-monitoring" tabindex="0" role="link" class="nx-gray"><rect x="460" y="300" width="204" height="60" rx="8" stroke-width="1"/><text class="nx-t" x="562" y="318" text-anchor="middle">Zähler → Grafana</text><text class="nx-s" x="562" y="335" text-anchor="middle">nftables, postrouting</text><text class="nx-s" x="562" y="352" text-anchor="middle">Network / NetBird</text></a>
 <text class="nx-s" x="16" y="390">Ohne Auswahl ändert sich nichts: der Client geht wie bisher über seinen eigenen Anschluss ins Internet.</text>
 <text class="nx-s" x="16" y="406">Das Overlay ist ULA; die öffentlichen Adressen kommen erst per Masquerade auf dem Exit-Node dazu.</text>
 </svg>
@@ -2129,7 +2187,7 @@ Wechseln die Gruppen in `ipv6_enabled_groups`, vergibt NetBird neue v6-Adressen.
 
 #### Monitoring
 
-Jeder Exit-Node zählt den weitergeleiteten Verkehr je Familie und Richtung in einer eigenen nftables-Tabelle und gibt ihn als `netbird_exit_node_bytes_total` / `netbird_exit_node_packets_total` an den node_exporter. Im Dashboard „Homelab / NetBird“ zeigt der Abschnitt „Exit nodes“ Durchsatz und Volumen. Die Zähler hängen an `postrouting`, nicht an `forward`: Der NetBird-Client setzt `iifname nb-mesh accept` an den Anfang jeder fremden Forward-Chain, Zähler dahinter würden nie erreicht.
+Jeder Exit-Node zählt den weitergeleiteten Verkehr je Familie und Richtung in einer eigenen nftables-Tabelle und gibt ihn als `netbird_exit_node_bytes_total` / `netbird_exit_node_packets_total` an den node_exporter. Im Dashboard „Network / NetBird“ zeigt der Abschnitt „Exit nodes“ Durchsatz und Volumen. Die Zähler hängen an `postrouting`, nicht an `forward`: Der NetBird-Client setzt `iifname nb-mesh accept` an den Anfang jeder fremden Forward-Chain, Zähler dahinter würden nie erreicht.
 
 #### Provider aus PR #215
 
@@ -2293,14 +2351,14 @@ Mit gesetzter CA bekommt sshd `TrustedUserCAKeys`, `ExposeAuthInfo` und `Authori
 
 | Principal | Login als | Forced Command |
 | --- | --- | --- |
-| `agent-read` | `agent` (unprivilegiert) | `lab-agent-read`: `version`, `failed`, `active <Unit>`, `journal <Unit>` (Units aus `lab.ssh.userCA.readJournalUnits`, eine Allowlist); nur einfache Wörter |
+| `agent-read` | `agent` (unprivilegiert) | `lab-agent-read`: `version`, `failed`, `active <Unit>`, `journal <Unit>` (Units aus `lab.ssh.userCA.readJournalUnits`, eine Allowlist), `metrics <Name>` (Serien dieses Namens aus dem eigenen node_exporter des Hosts auf Loopback, Namen aus `lab.ssh.userCA.readMetrics`, eine Allowlist, Standard `node_*`; `metricsPort` setzt den Port); nur einfache Wörter |
 | `agent-root@<Host>` | `root`, nur auf der Mesh-Adresse | `lab-agent-root`: protokolliert, führt den Befehl dann wie `$SHELL -c` aus, damit `nix copy`, `nixos-rebuild --target-host` und `just try` laufen |
 
 Beide Wrapper schreiben je Anfrage eine JSON-Zeile ins Journal (`journalctl -t lab-agent-read` / `-t lab-agent-root`): `{"v":1,"keyid":…,"serial":…,"command":…,"verdict":…}`; lässt sich die Zeile nicht schreiben, läuft nichts. Auch sshds eigene Login-Zeile trägt Key-ID und Serial. Die Schlüssel der einzelnen Hosts bleiben unverändert. Ein Principal nennt genau einen Host, ein Root-Zertifikat für einen anderen Host wird abgelehnt. Test: `just test-vm ssh-user-ca` (Software-CA; abgelaufene Zertifikate, fremde Principals und Zertifikate für andere Hosts werden abgelehnt).
 
 **Gültigkeitsgrenze:** sshd begrenzt die Gültigkeit eines Zertifikats nicht, daher lesen beide Wrapper sie aus dem Zertifikat und verweigern (mit Log `refused-lifetime`) alles, was länger als `lab.ssh.userCA.maxValiditySeconds` (Standard 3600) gilt oder kein Ende hat. Eine Sperrliste gibt es nicht; ein Zertifikat endet durch Ablauf.
 
-**Dashboard:** `hosts/grammi/dashboards/agent-certificates.json` (Homelab / Agent SSH certificates, [admin/nixlab#1965](https://github.com/admin/nixlab/issues/1965)) liest die JSON-Zeilen der Wrapper (Journal-Tags `lab-agent-read` und `lab-agent-root`) und sshds Login-Zeilen aus VictoriaLogs: Zertifikat-Logins, Root-Zertifikat-Logins, Befehle und Ablehnungen je Host und Key-ID. Kein neuer Shipper: Die Zeilen kommen mit dem Journal jedes Hosts. `tests/agent-certificates-dashboard.nix` führt die Abfragen der Panels gegen Beispielzeilen aus.
+**Dashboard:** `hosts/grammi/dashboards/agents/agent-certificates.json` (Agents / Agent SSH certificates, [admin/nixlab#1965](https://github.com/admin/nixlab/issues/1965)) liest die JSON-Zeilen der Wrapper (Journal-Tags `lab-agent-read` und `lab-agent-root`) und sshds Login-Zeilen aus VictoriaLogs: Zertifikat-Logins, Root-Zertifikat-Logins, Befehle und Ablehnungen je Host und Key-ID. Kein neuer Shipper: Die Zeilen kommen mit dem Journal jedes Hosts. `tests/agent-certificates-dashboard.nix` führt die Abfragen der Panels gegen Beispielzeilen aus.
 
 **Hinweis bei Root-Logins:** Jeder Root-Zertifikat-Login löst eine Push-Nachricht aus (Alarm `AgentRootCertLogin`, nur Handy, nie ein Issue, auch nachts und im Upgrade-Fenster nicht zurückgehalten). Ein Root-Login von einer anderen Adresse als gustos Mesh-Adresse (`terraform/netbird/admin-peers.json`) öffnet zusätzlich ein Alarm-Issue (`AgentRootCertLoginUnexpectedSource`). Regeln: `hosts/grammi/alerting/agent-certificates.nix`, getestet gegen Beispielzeilen in `tests/agent-certificates-dashboard.nix`. Ausgestellte Zertifikate zählt `lab-cert` auf gusto ([SSH-Zertifikate für 30 Minuten](#30-minuten-ssh-zertifikate-für-den-agenten)); das Dashboard zeigt sie.
 
@@ -2319,7 +2377,7 @@ Let's Encrypt sucht CAA am Namen, folgt einem CNAME und steigt, wenn dort nichts
 | `aldrin.homelab.example` | aldrin, `cloud`, `s3.aldrin` | aldrin `3616075631` dns-01 |
 | `zummi.homelab.example` | zummi, `auth` | zummi `3599937201` dns-01 |
 | Apex `short.homelab.example` | die ganze Zone | aldrin `3616075631` dns-01 |
-| am Namen selbst | Namen ohne öffentliche Adresse: `garage-ui` (aldrin), `debug-upload` (lego auf grammi), `intruvia` (lego auf grammi), `acme` (dns01proxy `3887855907`, dazu sein Staging-Konto `356071063`), `homeassistant` (das Add-on `3887858217`), `dns`, `healthlog` (ursalia), `ollama` (Caddy auf zorlock `3964019482`, dazu sein Staging-Konto `366412493`), `gruffi`, `gruffi.peer` (acme.sh auf gruffi `4077663431`, dazu sein Staging-Konto `383635894`) | der eine Client des Namens, dns-01 |
+| am Namen selbst | Namen ohne öffentliche Adresse: `garage-ui` (aldrin), `debug-upload` (lego auf grammi), `intruvia` (lego auf grammi), `acme` (dns01proxy `3887855907`, dazu sein Staging-Konto `356071063`), `homeassistant` (das Add-on `3887858217`), `dns`, `healthlog`, `mail-archiver` (ursalia), `ollama` (Caddy auf zorlock `3964019482`, dazu sein Staging-Konto `366412493`), `gruffi`, `gruffi.peer` (acme.sh auf gruffi `4077663431`, dazu sein Staging-Konto `383635894`) | der eine Client des Namens, dns-01 |
 
 Die Records an `proxy` sind eine Vereinigung: Ein Name dort kann an jedes der vier Konten gehen. Das bleibt eng, weil jedes dns-01-Konto nur für die Namen antworten kann, die sein deSEC-Token schreiben darf (lego je Host, das Add-on über `allow_domains` von dns01proxy), und das Konto des Proxys nur per tls-alpn-01 auf grammis Adresse.
 
@@ -2331,7 +2389,7 @@ Offen bleibt: der Apex von `homelab.example` (`issue "letsencrypt.org"`) für Na
 - **Ein neues Konto bricht die Erneuerung:** Jeder Client hält sein Konto in einem State-Verzeichnis – lego unter `/var/lib/acme/.lego/accounts` (das Verzeichnis hängt an E-Mail, Schlüsseltyp und Server: eine geänderte `security.acme.defaults.email` registriert ein neues Konto), Caddy in seinem Datenverzeichnis, der NetBird-Proxy als `acme_account+key` in seinem Zertifikats-Cache. Ein neues Konto (verlorener State, geänderte E-Mail) lehnt CAA ab. Erst `pinnedAccount` (oder `accountUri`) des Clients ändern, `just dns-gen` und `just dns-push`, dann den Client registrieren lassen.
 - **Ein neuer Host hat noch kein Konto:** lego registriert es mit der ersten Bestellung, vor der Installation gibt es also nichts zu pinnen. Der Client bekommt `pendingFirstOrder = true` (`modules/acme-caa-options.nix`): Seine Namen bekommen noch keinen Record, der offene `letsencrypt.org`-Record der Zone lässt die erste Bestellung durch, und jede Evaluation warnt. Nach der ersten Bestellung: die URI aus `account.json` (`registration.uri`, bei lego 5 `registration.accountURL`) in `pinnedAccount`, `just dns-gen` und `just dns-push`, das Flag entfernen. Zuerst für sunni (admin/nixlab#853).
 - **Die Konten liegen im Backup:** `services.acmeCaa.clients` (`modules/acme-caa.nix`) nennt die Kontopfade jedes Clients; jeder Host nimmt `config.services.acmeCaa.backupPaths` in seinen restic-Job auf. aldrins Backup liegt auf aldrin selbst (admin/nixlab#22): Es hilft gegen ein gelöschtes Verzeichnis, nicht gegen einen verlorenen Host.
-- **Die Prüfung:** `acme-caa-check` läuft stündlich auf jedem Host mit einem Client, löst für jeden Namen des Clients die CAA-Records auf, die gelten (CNAME, Aufsteigen), und vergleicht sie mit dem benutzten Konto – aus legos `account.json`, aus Caddys Kontodatei, beim NetBird-Proxy aus seinem Schlüssel abgeleitet (eine `newAccount`-Anfrage mit `onlyReturnExisting`; autocert speichert keine URI). Metriken `nixlab_acme_caa_allowed`, `nixlab_acme_caa_pinned`, `nixlab_acme_account_info`; Alarme `AcmeCaaRefusesAccount` (die nächste Erneuerung würde scheitern), `AcmeCaaNotPinned` (ein Name fällt auf einen offenen Record zurück – etwa ein neuer Name nur im Mesh ohne eigenen Record), `AcmeCaaCheckFailing`, `AcmeCaaCheckStale`. Grafana „Homelab / Hosts Overview“, unter dem Zertifikatsablauf: „CAA pin check“ (Zähler), „CAA per name“ (erlaubt, gepinnt, Lookup je Host, Client und Name) und „ACME accounts (CAA pin check)“ (Konto und Methode je Client, Zeit seit der letzten Prüfung; admin/nixlab#523). Das Konto von Home Assistant liegt auf keinem Lab-Host; seine URI steht in `hosts/grammi/dns01proxy.nix` und wird nur gegen das DNS geprüft.
+- **Die Prüfung:** `acme-caa-check` läuft stündlich auf jedem Host mit einem Client, löst für jeden Namen des Clients die CAA-Records auf, die gelten (CNAME, Aufsteigen), und vergleicht sie mit dem benutzten Konto – aus legos `account.json`, aus Caddys Kontodatei, beim NetBird-Proxy aus seinem Schlüssel abgeleitet (eine `newAccount`-Anfrage mit `onlyReturnExisting`; autocert speichert keine URI). Metriken `nixlab_acme_caa_allowed`, `nixlab_acme_caa_pinned`, `nixlab_acme_account_info`; Alarme `AcmeCaaRefusesAccount` (die nächste Erneuerung würde scheitern), `AcmeCaaNotPinned` (ein Name fällt auf einen offenen Record zurück – etwa ein neuer Name nur im Mesh ohne eigenen Record), `AcmeCaaCheckFailing`, `AcmeCaaCheckStale`. Grafana „Hosts / Hosts Overview“, unter dem Zertifikatsablauf: „CAA pin check“ (Zähler), „CAA per name“ (erlaubt, gepinnt, Lookup je Host, Client und Name) und „ACME accounts (CAA pin check)“ (Konto und Methode je Client, Zeit seit der letzten Prüfung; admin/nixlab#523). Das Konto von Home Assistant liegt auf keinem Lab-Host; seine URI steht in `hosts/grammi/dns01proxy.nix` und wird nur gegen das DNS geprüft.
 - **Ein neuer Name:** nichts von Hand. Ein Zertifikatsname eines Clients (lego nimmt `security.acme.certs`) bekommt seinen Pin mit `just dns-gen` – am Ende seiner CNAME-Kette, oder am Namen selbst, wenn er keinen öffentlichen Record hat; vor der ersten Bestellung pushen, bis dahin meldet ihn `AcmeCaaNotPinned`.
 - **Clients ohne E-Mail sind Absicht:** dns01proxy (Caddy) und der NetBird-Proxy auf grammi haben ihre Konten ohne E-Mail registriert. Let's Encrypt verschickt keine Ablauf-Mails mehr; den Ablauf überwacht der Zertifikats-Exporter (`modules/metrics.nix`), und eine E-Mail nachzutragen würde neue Konten anlegen.
 - **Tokens, die CAA noch schreiben können:** `DNSControl` (Workstation, sops) und der Tofu-Bootstrap-Token (`OpenTofu API-Key Management`), der Tokens verwalten darf und damit faktisch Vollzugriff hat (sops, `terraform/desec-tokens/secrets.yaml`). Beide bleiben bewusst so.
@@ -2396,14 +2454,35 @@ Seit 2026-10-23 lassen sich Dashboards nach außen teilen („Share externally�
 | Jeder mit Link | Reverse Proxy → Traefik `apps` (Host `grafana`, öffentliche Pfade) → Grafana | nur das freigegebene Dashboard, lesend |
 | SSO | `grafana.homelab.example` | Dashboards; Explore und Freigaben nur `grafana_admins` |
 
-**Link weitergeben:** Grafana baut den Link aus `root_url`, er lautet also `https://grafana.homelab.example/public-dashboards/<token>`, und genau den öffnen Gäste – seit 2026-11-20 ohne Tausch des Hosts. Die Liste aller Freigaben zeigt das Dashboard „Homelab / Shared dashboards“ (`hosts/grammi/grafana-shares.nix`). Sie hat zwei Quellen, verbunden über die uid des Dashboards: Ein Timer auf grammi fragt alle 10 Sekunden die Grafana-API ab und schreibt jede Freigabe mit Titel, Status und den genutzten Template-Variablen als Metrik `grafana_public_dashboard_info`; den Link selbst holt die Datenquelle „Grafana API“ (Infinity-Plugin) live aus derselben API, sobald jemand das Dashboard öffnet. Beide lesen als Service-Konto „public-shares“ (Rolle Viewer), dessen Token `just grafana-shares-token` per SSH auf grammi erzeugt und direkt nach `hosts/grammi/grafana-shares.yaml` schreibt; keiner braucht das Admin-Passwort (#407), und die Datenquelle erreicht nur den Listen-Endpunkt. Jedes Dashboard verlinkt oben rechts auf die Liste („Share externally“). Die Spalte „Manage“ öffnet den Freigabe-Dialog des jeweiligen Dashboards zum Pausieren und Widerrufen – ein Schalter direkt in der Tabelle geht nicht, weil Grafana Panel-Actions seine eigene API nur per POST/PUT aufrufen lässt und das Pausieren PATCH braucht.
+**Link weitergeben:** Grafana baut den Link aus `root_url`, er lautet also `https://grafana.homelab.example/public-dashboards/<token>`, und genau den öffnen Gäste – seit 2026-11-20 ohne Tausch des Hosts. Die Liste aller Freigaben zeigt das Dashboard „Security / Shared dashboards“ (`hosts/grammi/grafana-shares.nix`). Sie hat zwei Quellen, verbunden über die uid des Dashboards: Ein Timer auf grammi fragt alle 10 Sekunden die Grafana-API ab und schreibt jede Freigabe mit Titel, Status und den genutzten Template-Variablen als Metrik `grafana_public_dashboard_info`; den Link selbst holt die Datenquelle „Grafana API“ (Infinity-Plugin) live aus derselben API, sobald jemand das Dashboard öffnet. Beide lesen als Service-Konto „public-shares“ (Rolle Viewer), dessen Token `just grafana-shares-token` per SSH auf grammi erzeugt und direkt nach `hosts/grammi/grafana-shares.yaml` schreibt; keiner braucht das Admin-Passwort (#407), und die Datenquelle erreicht nur den Listen-Endpunkt. Jedes Dashboard verlinkt oben rechts auf die Liste („Share externally“). Die Spalte „Manage“ öffnet den Freigabe-Dialog des jeweiligen Dashboards zum Pausieren und Widerrufen – ein Schalter direkt in der Tabelle geht nicht, weil Grafana Panel-Actions seine eigene API nur per POST/PUT aufrufen lässt und das Pausieren PATCH braucht.
 
 **Was das bewusst in Kauf nimmt:**
 
 - Der Token im Link ist das einzige Geheimnis, keine PIN davor. Ein öffentliches Dashboard ist nur lesbar, und in Grafana lässt es sich jederzeit pausieren oder löschen.
 - Alle, die Grafana öffnen können, sehen in der Liste die Links aktiver und pausierter Freigaben – sie sind zum Weitergeben da. Aus VictoriaMetrics bleiben die Tokens aber heraus: Dort stünden sie 12 Monate, auch nach dem Widerruf, und eine pausierte Freigabe gilt nach dem Fortsetzen wieder (#408). Alle Freigaben bis 2026-11-20 wurden bei der Umstellung widerrufen; die toten Tokens in der alten Serie laufen mit der Aufbewahrung aus. Soll ein Link endgültig nicht mehr funktionieren, die Freigabe **widerrufen**, nicht pausieren.
-- Dashboards mit Template-Variablen teilt Grafana zwar, aber Panels, die eine Variable nutzen (etwa `$job` in Hosts Overview), bleiben für Gäste leer; dafür braucht es eine Kopie ohne Variablen. Die Spalte „Variables“ in „Homelab / Shared dashboards“ zeigt, welche Freigabe das betrifft. Außerdem braucht jedes Panel die UID seiner Datenquelle; die UIDs sind deshalb in der Provisionierung festgelegt und in allen Dashboards eingetragen (`hosts/grammi/grafana.nix`).
+- Dashboards mit Template-Variablen teilt Grafana zwar, aber Panels, die eine Variable nutzen (etwa `$job` in Hosts Overview), bleiben für Gäste leer; dafür braucht es eine Kopie ohne Variablen. Die Spalte „Variables“ in „Security / Shared dashboards“ zeigt, welche Freigabe das betrifft. Außerdem braucht jedes Panel die UID seiner Datenquelle; die UIDs sind deshalb in der Provisionierung festgelegt und in allen Dashboards eingetragen (`hosts/grammi/grafana.nix`).
 - Wie bei allen Proxy-Namen sieht CrowdSec auf grammi nur, was Traefik im Entrypoint `apps` loggt, nicht den TLS-Teil davor.
+
+### Home Assistant: SSH als Weg zurück
+
+Sperrt Home Assistant alle aus oder startet nicht, geht auf gusto noch `ssh homeassistant`: Die App „Terminal & SSH“ (`core_ssh`) betreibt ihren sshd in einem eigenen Container neben Home Assistant (nixlab#2116). Das Web-Terminal zählt nicht als Weg zurück, es braucht den Login von Home Assistant selbst.
+
+| Weg | Befehl | Braucht |
+| --- | --- | --- |
+| Mesh, zu Hause und unterwegs | `ssh homeassistant` | NetBird auf beiden Seiten; Policy `home-assistant-ssh` (`terraform/netbird/home-assistant.tf`): `admin-workstations` → nur TCP 22 |
+| Heimnetz | `ssh homeassistant-lan` | gusto im privaten Netz; gruffi lässt es anhand seiner MAC-Adresse ins Server-Netz, „Private Wi-Fi Address“ muss für `homelab` also aus sein |
+
+- **Nur mit Schlüssel:** je ein residenter Schlüssel auf jedem YubiKey und einer in 1Password, alle drei in der App eingetragen (`authorized_keys`). Sobald ein Schlüssel eingetragen ist, schaltet die App die Anmeldung mit Passwort ab; ihr Passwortfeld bleibt leer.
+- **In Home Assistant eingestellt, nicht hier:** die Schlüssel und der Port (Einstellungen > Apps > Terminal & SSH > Konfiguration, Netzwerk: 22). Ohne Port startet die App gar keinen sshd, nur das Web-Terminal. Wird die App deinstalliert, ist ihr Hostkey weg; danach den neuen in `inventory.json` unter `hosts.homeassistant.sshHostKeys` eintragen.
+- **Wer den Port erreicht:** das Server-Netz und unterwegs die NetBird-Gruppe `home-lan`; nicht das Internet, IoT oder Gäste. Ohne Schlüssel kommt niemand hinein.
+- **Was ein Login darf:** alles. `/config`, die Konfiguration der anderen Apps, die Backups und `ha` mit der Manager-Rolle des Supervisors.
+- **Wann es nicht hilft:** wenn der Supervisor, das Betriebssystem oder der Raspberry Pi ausfällt. Dann bleiben Bildschirm und Tastatur am Pi oder die Wiederherstellung aus dem Backup.
+
+**Eine Pflicht für Client-Zertifikate zurücknehmen, die alle aussperrt** (Anleitung von Nabu Casa, nicht geprobt):
+
+1. `cp /config/.storage/http /config/http.backup`
+2. Die Zeile `ssl_peer_certificate` unter `data` > `stable` in `/config/.storage/http` entfernen; das JSON muss gültig bleiben.
+3. `ha core restart`
 
 ### MQTT von außen: TLS-Passthrough zu Home Assistant
 
@@ -2414,11 +2493,11 @@ Seit 2026-10-23 lassen sich Dashboards nach außen teilen („Share externally�
 | Zu Hause | der Heimrouter (Flint 4) beantwortet `mqtt.homelab.example` mit HAs LAN-Adresse (lokaler DNS-Eintrag) → HA:8883 direkt, auch ohne Internet |
 | Außen | öffentlicher CNAME auf den Reverse Proxy → `netbird-proxy` auf grammi, Port 8883 → durchs Mesh zu HA:8883 |
 
-**HA ist ein NetBird-Peer** (NetBird-Add-on, `terraform/netbird/home-assistant.tf`), in einer eigenen Gruppe `home-assistant` – nicht in `servers`, es erreicht also genau zwei Dinge, und außer dem Proxy erreicht nichts HA. Die DNS-Verwaltung durch NetBird ist für die Gruppe aus: HA behält den Resolver des Heimnetzes, AdGuard auf ursalia, mit dem Heimrouter (Flint 4, gruffi) dahinter für die lokalen Namen (Conditional Forwarding, `hosts/ursalia/adguardhome.nix`); so löst es auch auf, wenn das Internet weg ist.
+**HA ist ein NetBird-Peer** (NetBird-Add-on, `terraform/netbird/home-assistant.tf`), in einer eigenen Gruppe `home-assistant` – nicht in `servers`, es erreicht also genau zwei Dinge, und nur der Proxy, grammi (Alarm-Webhook) und gusto (ha-mcp, [SSH](#home-assistant-ssh-als-weg-zurück)) erreichen HA. Die DNS-Verwaltung durch NetBird ist für die Gruppe aus: HA behält den Resolver des Heimnetzes, AdGuard auf ursalia, mit dem Heimrouter (Flint 4, gruffi) dahinter für die lokalen Namen (Conditional Forwarding, `hosts/ursalia/adguardhome.nix`); so löst es auch auf, wenn das Internet weg ist.
 
 **TLS endet in Mosquitto, nicht am Proxy.** Der Service `mqtt` (`terraform/netbird/reverse-proxy.tf`) läuft im L4-Modus `tls` mit dem Peer HA als Ziel: Der Proxy liest nur die SNI und reicht die Verbindung unverändert durch. Für einen L4-Service mit eigenem Port bindet der Proxy diesen Port selbst auf allen Adressen (einen PROXY-Header muss dort nur 127.0.0.1 schicken); grammis Firewall öffnet 8883 in `hosts/grammi/netbird-proxy.nix`.
 
-**Ratenbegrenzung statt Login** (nixlab#309). L4 hat kein SSO, die Mosquitto-Nutzer sind also die Schranke – und Mosquitto sieht für jede Verbindung von außen die Mesh-Adresse des Proxys, CrowdSec sieht von der Durchleitung nichts. Die echte Quelle kennt nur grammis Kernel: Die nftables-Tabelle `mqtt-ratelimit` (gleiche Datei) lässt jede Quelle (IPv4-Adresse, IPv6-/64) 20 neue Verbindungen auf einmal und danach 4 pro Minute aufbauen und verwirft den Rest; bestehende Verbindungen bleiben unberührt. Ein Gerät, das sich nach einem Stromausfall neu verbindet (AWTRIX: etwa 5 Versuche in 70 s), bleibt weit darunter. Verworfene und angenommene Verbindungen werden gezählt (`nixlab_mqtt_ratelimit_packets_total`, Dashboard *Homelab / MQTT edge*), und der Alarm `MqttConnectionFlood` schlägt bei mehr als 50 verworfenen in 15 Minuten an. Client-Zertifikate scheiden aus: Die AWTRIX-Uhr meldet sich nur mit Benutzer und Passwort an und kann keins vorlegen (nixlab#347). Eine ACL pro Benutzer sollte die zweite Schicht sein; sie greift derzeit nicht, siehe unten.
+**Ratenbegrenzung statt Login** (nixlab#309). L4 hat kein SSO, die Mosquitto-Nutzer sind also die Schranke – und Mosquitto sieht für jede Verbindung von außen die Mesh-Adresse des Proxys, CrowdSec sieht von der Durchleitung nichts. Die echte Quelle kennt nur grammis Kernel: Die nftables-Tabelle `mqtt-ratelimit` (gleiche Datei) lässt jede Quelle (IPv4-Adresse, IPv6-/64) 20 neue Verbindungen auf einmal und danach 4 pro Minute aufbauen und verwirft den Rest; bestehende Verbindungen bleiben unberührt. Ein Gerät, das sich nach einem Stromausfall neu verbindet (AWTRIX: etwa 5 Versuche in 70 s), bleibt weit darunter. Verworfene und angenommene Verbindungen werden gezählt (`nixlab_mqtt_ratelimit_packets_total`, Dashboard *Security / MQTT edge*), und der Alarm `MqttConnectionFlood` schlägt bei mehr als 50 verworfenen in 15 Minuten an. Client-Zertifikate scheiden aus: Die AWTRIX-Uhr meldet sich nur mit Benutzer und Passwort an und kann keins vorlegen (nixlab#347). Eine ACL pro Benutzer sollte die zweite Schicht sein; sie greift derzeit nicht, siehe unten.
 
 **Stand 2026-12-11: angelegt, aber nicht durchgesetzt.** Seit Version 7 (Mosquitto 2.1) ignoriert das Add-on die ACL-Datei: Sein Anmelde-Plugin go-auth erlaubt jedem angemeldeten Benutzer alles, bevor Mosquitto die Datei fragt ([app-mosquitto#5](https://github.com/home-assistant/app-mosquitto/issues/5), Fix offen in [app-mosquitto#6](https://github.com/home-assistant/app-mosquitto/pull/6)). Nachgeprüft: Eine Uhr konnte als `Awtrix` ein Topic lesen, das ihr die Datei nicht erlaubt. Bis zum Fix hat also jedes Login vollen Zugriff, auch jeder Home-Assistant-Benutzer, auch von außen über 8883.
 
@@ -2490,6 +2569,27 @@ Das Add-on erneuert nicht von selbst: Eine HA-Automation startet es täglich und
 - Mosquitto sieht für jede Verbindung von außen die Mesh-Adresse des Proxys als Absender (das Add-on kann keinen PROXY-Header annehmen) – weder HA noch CrowdSec können also einzelne Clients per Adresse sperren. Der Proxy kann nach Land oder Adressbereich filtern (`access_restrictions`), vorerst nicht gesetzt.
 - Die Erneuerung des Zertifikats braucht grammi und das Mesh – mit 30 Tagen Puffer vor Ablauf.
 - Ein Gerät, das bei ausgefallenem Internet neu startet, braucht die Uhrzeit von woanders als aus dem Internet, um das Zertifikat zu prüfen.
+
+### CrowdSec-Sperren: was eine gesperrte Adresse noch erreicht
+
+Der Firewall-Bouncer verwirft alles von einer Adresse, die CrowdSec gesperrt hat, auf jedem Port. Für einen Client des Mesh war das früher mehr als die Dienste des Hosts: WireGuard fiel mit weg, und weil Management, Signal und Relays von NetBird auf grammi laufen, nahm eine Sperre dort dem Client das ganze Mesh – und damit den Weg, die Sperre aufzuheben. Das traf am 2026-12-27 einen angemeldeten Admin ([#2477](https://github.com/admin/nixlab/issues/2477)). Seitdem lässt eine Sperre das Mesh in Ruhe, sonst nichts:
+
+| Von einer gesperrten Adresse | grammi | aldrin, sunni, ursalia, zummi |
+| --- | --- | --- |
+| WireGuard des Hosts (UDP 51820) | offen | offen |
+| WireGuard des Reverse Proxys (UDP 51821), STUN (UDP 3478) | offen | – |
+| TCP 443: Management, Signal und Relay von NetBird | offen, über die Notleitung | – |
+| TCP 443: alles andere (NetBird-Dashboard, dessen Login und REST-API, jeder Name hinter dem Proxy, die Webdienste) | gesperrt | gesperrt |
+| Jeder andere Port: SSH, 80, Mail, MQTT, … | gesperrt | gesperrt |
+
+- **Wie:** `modules/crowdsec.nix` deklariert die beiden nftables-Tabellen des Bouncers selbst (`services.crowdsecBanPass`), mit den Ausnahmen vor dem Drop. Sie müssen in der Chain des Bouncers stehen: Ein Drop gilt endgültig, egal was eine andere Chain annimmt.
+- **Die Notleitung** (`hosts/grammi/netbird.nix`): grammi leitet neue Verbindungen einer gesperrten Adresse auf Port 443 zu einem eigenen Traefik-Entrypoint um (`mesh-lifeline`, Port 8444), der zwei Router trägt, Management mit Signal und das Relay. Port 8444 ist für jeden zu, der ihn direkt anwählt.
+- **Was der Client merkt:** Verbindungen, die beim Eintritt der Sperre offen waren, reißen ab, NetBird verbindet sich über die Notleitung neu, und was er über das Mesh erreicht, läuft weiter. Im Browser antwortet `https://mesh.homelab.example` mit 404 und jeder Name hinter dem Proxy mit einem Zertifikatsfehler. Nach der Sperre nehmen neue Verbindungen wieder den normalen Weg.
+- **Der Preis:** Die Adressen auf der Community-Blocklist erreichen Management, Signal und Relay wieder, wie jede Adresse, die nicht darauf steht. Auf 443 beurteilen weder CrowdSec noch die WAF diese beiden Router; die Peers weisen sich mit ihren Schlüsseln aus.
+- **Weniger Sperren von vornherein:** Auf grammi zählen erfolgreiche Lesezugriffe angemeldeter Benutzer auf Grafanas API nicht mehr (Parser-Whitelist `homelab/grafana-api`), weil das Öffnen eines Dashboards für `crowdsecurity/http-crawl-non_statics` wie ein Crawler aussieht. Schreibzugriffe, Fehler und die öffentlichen Dashboards zählen weiter. Der Heimanschluss hat eine eigene Ausnahme, siehe [Heimanschluss](#heimanschluss).
+- **Nach einem Reload der Firewall** startet der Bouncer neu, denn der Reload leert seine Sets, und er füllt sie nur bei seinem Start.
+
+Tests: `just test-vm crowdsec-bouncer-pass crowdsec-grafana-api`. Eine Sperre finden und aufheben: [Troubleshooting](#ein-client-verliert-einen-host-sperre-oder-ausfall).
 
 Weiter mit: [Standort-Gateway: Remote](#standort-gateway-remote).
 
@@ -2597,7 +2697,7 @@ Im Controller als VPN-Client vom Typ OpenVPN anlegen (Name `remote_uplink1`, Bin
 
 ### Überwachung
 
-gw-remote schickt Metriken und Logs an grammi wie jeder Host. Dazu kommen je Uplink `nixlab_remote_uplink_connected`, `…_connected_since_timestamp_seconds` und die Bytes der laufenden Sitzung (`hosts/gw-remote/uplink-metrics.nix`, aus der Status-Datei von OpenVPN). Alarme: **RemoteUplinkDown** (ein Uplink seit 30 min getrennt – auch wenn eine Adresse aus dem Quellfilter gefallen ist) und **RemoteSiteUnreachable** (keiner seit 10 min). Dashboard: Zeile „Site tunnels“ in Homelab / NetBird.
+gw-remote schickt Metriken und Logs an grammi wie jeder Host. Dazu kommen je Uplink `nixlab_remote_uplink_connected`, `…_connected_since_timestamp_seconds` und die Bytes der laufenden Sitzung (`hosts/gw-remote/uplink-metrics.nix`, aus der Status-Datei von OpenVPN). Alarme: **RemoteUplinkDown** (ein Uplink seit 30 min getrennt – auch wenn eine Adresse aus dem Quellfilter gefallen ist) und **RemoteSiteUnreachable** (keiner seit 10 min). Dashboard: Zeile „Site tunnels“ in Network / NetBird.
 
 ### Betrieb
 
@@ -3014,6 +3114,7 @@ sops-nix mit age-Schlüsseln: wo Secrets liegen, wie man sie einträgt und Schl�
 
     - [Secrets eintragen](#secrets-eintragen)
     - [Schlüssel rotieren](#schlüssel-rotieren)
+    - [Secrets aus Vaultwarden statt 1Password lesen](#secrets-aus-vaultwarden-statt-1password-lesen)
     - [Post-Quanten-Authentisierung: Notfallplan](#post-quanten-authentisierung-notfallplan)
 
 -   **Verstehen**: warum es so gebaut ist
@@ -3238,6 +3339,7 @@ Der Schlüsseltausch ist bei SSH schon überall post-quanten-sicher (#858, #861,
 ### Stand (06.12.2026)
 
 - **OpenSSH 10.6** hat den hybriden Signaturtyp `ssh-mldsa44-ed25519` standardmäßig eingeschaltet, für Nutzer- und Host-Schlüssel, aber mit der niedrigsten Präferenz ([Release-Notes 10.6](https://www.openssh.org/txt/release-10.6), [`myproposal.h`](https://github.com/openssh/openssh-portable/blob/V_10_6_P1/myproposal.h)). Erzeugen mit `ssh-keygen -t mldsa44-ed25519`. Zertifikate heißen `ssh-mldsa44-ed25519-cert`; eine CA dieses Typs braucht 10.6p2. ssh-agent kann ihn. Beide Seiten brauchen 10.6. Ein Hybrid-Schlüssel bleibt sicher, solange **eines** von ML-DSA-44 und Ed25519 hält.
+- **Nach 10.6** (geprüft am 27.12.2026 gegen `master` [`01365dfb9`](https://github.com/openssh/openssh-portable/commit/01365dfb9), noch in keinem Release): Ein zweiter Hybrid-Typ, `ssh-mldsa87-p384` (ML-DSA-87 mit ECDSA P-384), ist dazugekommen ([Commit fc6f265](https://github.com/openssh/openssh-portable/commit/fc6f265)) und seit dem 07.12.2026 standardmäßig eingeschaltet, hinter `ssh-mldsa44-ed25519` ([Commit acb3503](https://github.com/openssh/openssh-portable/commit/acb35033d)). Die Standard-Präferenz für Signaturen beginnt jetzt mit den beiden Hybrid-Typen, dann folgt ECDSA P-384 ([Commit 310181f](https://github.com/openssh/openssh-portable/commit/310181f85)).
 - **Kein Hardware-Token kann ihn halten.** OpenSSH hat keine `-sk`-Variante (FIDO), und sein PKCS#11-Code kann nur RSA, ECDSA und EdDSA. Yubico hat eine PQC-Beta auf neuer Hardware, „not production use“, ohne Termin, ohne Aussage zu SSH; ein YubiKey 5 lässt sich nicht nachrüsten ([Yubico](https://www.yubico.com/pqc-beta-program/)).
 - **Der Agent von 1Password** kennt nur Ed25519 und RSA ([1Password](https://www.1password.dev/ssh/manage-keys/)); ein [Feature-Request](https://www.1password.community/developers-69/feature-request-post-quantum-ssh-key-support-ml-dsa-26388) ist unbeantwortet. Secretive ebenso wenig ([#816](https://github.com/maxgoedjen/secretive/issues/816)).
 - **YubiKey-PIV mit RSA-3072/4096**: braucht Firmware 5.7+ (unserer hat 5.8) und yubico-piv-tool 2.5+ ([Yubico PIV](https://docs.yubico.com/hardware/yubikey/yk-tech-manual/yk5-apps-piv.html)); nixpkgs liefert `libykcs11.dylib` auch für darwin. RSA-3072 gilt nur als Übergang. Hier nicht getestet: `rsa-sha2-512` durchgängig über ykcs11, und der ssh-agent aus nixpkgs lehnt eine Bibliothek aus dem nix store ab, solange sie nicht mit `-P` erlaubt ist ([ssh-agent(1)](https://man.openbsd.org/ssh-agent.1)).
@@ -3337,6 +3439,59 @@ Jede Stufe fügt nur hinzu oder bevorzugt; gelöscht wird nichts, bevor Stufe 2 
 
 Weiter mit: [Secrets (sops-nix, age)](#secrets-sops-nix-age).
 
+## Secrets aus Vaultwarden statt 1Password lesen
+
+So stellst du auf gusto einen einzelnen Aufruf von 1Password auf den Vaultwarden-Pilot um ([#2047](https://github.com/admin/nixlab/issues/2047), [#2048](https://github.com/admin/nixlab/issues/2048)) und was Touch ID dabei tut. 1Password bleibt der Standard; ohne die Variable ändert sich nichts.
+
+### Der Schalter
+
+`NIXLAB_SECRET_BACKEND` wählt die Quelle für jeden lesenden Aufruf über `scripts/secret-read/secret-read.sh`:
+
+| Wert | Quelle |
+|---|---|
+| `op` (Standard) | `op read` mit unveränderter Referenz |
+| `rbw` | `rbw get <Eintrag>`, mit `--field <Feld>`, außer das Feld heißt `password` |
+
+Die Aufrufstellen behalten eine Referenz, `op://<vault>/<Eintrag>/<Feld>`. Für `rbw` entfällt der Tresor: `op://<vault>/<Eintrag>/password` wird zu `rbw get <Eintrag>`, und `op://<vault>/<Eintrag>/<Feld>` wird zu `rbw get <Eintrag> --field <Feld>`. Ein unbekannter Wert bricht mit einer Meldung ab, die nur den Wert nennt.
+
+```bash
+NIXLAB_SECRET_BACKEND=rbw just dns-preview                   # ein Rezept
+NIXLAB_SECRET_BACKEND=rbw NIXLAB_SOPS_1PASSWORD=1 sops -d <Secrets-Datei>.yaml
+```
+
+`NIXLAB_SOPS_1PASSWORD=1` überspringt den YubiKey in `sops-age-key` (`hosts/gusto/sops-yubikey.nix`); mit `NIXLAB_SECRET_BACKEND=rbw` liest der Rückfall den Schlüssel dann aus dem Tresor.
+
+Genutzt von den lesenden Rezepten in `just/` (sops-Schlüssel für `tofu`, `dns`, `inventory`; der Admin-Schlüssel in `netbird` und `tests`) und vom Rückfall in `sops-yubikey.nix`. Schreibende Rezepte bleiben bei `op`: Stalwart-Konten und App-Passwörter, LUKS-Rotation, `scripts/op-store-secret.sh`.
+
+### Einrichtung auf gusto
+
+`just mac-switch` installiert `rbw-ng` und `pinentry-mac` (Homebrew, Taps im `flake.lock` festgelegt) und setzt die Konfiguration: Server `https://vaultwarden.homelab.example`, `touch_id_unlock`, `pinentry-mac`, Sperr-Timeout 3600 s, eine Bestätigung für jede SSH-Signatur. Das Konto richtest du selbst ein:
+
+```bash
+rbw config set email <deine Adresse>
+rbw login
+rbw sync
+```
+
+### Touch ID
+
+- Das erste Entsperren nach einem Neustart, nach `rbw stop-agent` oder nach dem Sperr-Timeout fragt nach dem **Master-Passwort** (pinentry-Fenster).
+- Spätere Entsperrungen in derselben Agent-Sitzung fragen nach **Touch ID**.
+- `rbw lock` oder `rbw stop-agent` beendet die Sitzung; das nächste Entsperren fragt wieder nach dem Master-Passwort.
+- Ist der Tresor gesperrt und lässt sich keine Abfrage zeigen (ein Lauf ohne Bildschirm), scheitert `rbw get`, und der Helfer sagt es.
+
+### SSH-Agent-Test
+
+`rbwAgentHosts` in `hosts/gusto/ssh.nix` listet Lab-Hosts (zum Beispiel `"zorlock"`), deren Rückfall-`IdentityAgent` der Socket von rbw-agent statt der von 1Password ist. Standardmäßig ist die Liste leer. Die YubiKey-Blöcke bleiben zuerst: Bei eingestecktem YubiKey ändert sich nichts, ohne ihn fragt `ssh` bei jeder Signatur nach einer Bestätigung. Trag einen Host erst ein, wenn der öffentliche Schlüssel aus dem Tresor in seiner `authorized_keys` steht.
+
+### Wo rbw seine Dateien ablegt (XDG-Ausnahme)
+
+rbw nutzt die macOS-eigenen Verzeichnisse: Konfiguration unter `~/Library/Application Support/rbw`, Cache unter `~/Library/Caches/rbw`. Es liest keine `XDG_*_HOME`, und keine Variable und kein Schalter verschiebt sie. Das ist daher eine dokumentierte Ausnahme von der XDG-Regel in `AGENTS.md`. Die Sockets sind keine Ausnahme. rbw-ng ignoriert auf macOS `XDG_RUNTIME_DIR` und nutzt `$(getconf DARWIN_USER_TEMP_DIR)rbw-<uid>/`, angelegt mit Modus 0700: ein privates Verzeichnis unter dem Temp-Verzeichnis des Benutzers, wie es die Regel verlangt, wenn `XDG_RUNTIME_DIR` nicht gesetzt ist. Ein Wrapper ist nicht nötig. Weil der Pfad erst zur Laufzeit feststeht, legt `just mac-switch` unter `$XDG_STATE_HOME/rbw/ssh-agent-socket` einen Symlink auf den Socket des Agents an; `hosts/gusto/ssh.nix` nennt den Symlink.
+
+### Zurück zur Homebrew-core-Formel
+
+Der Helfer nutzt nur `rbw get`, das auch `rbw` 1.15.0 hat. Die Formel lässt sich daher gegen `rbw` aus Homebrew core tauschen, ohne ihn anzufassen. `touch_id_unlock` und `ssh_confirm` sind eigene Schlüssel von rbw-ng (nicht gegen den Quelltext von 1.15.0 geprüft); mit der core-Formel meldet ihr `config set` einen Fehler. Scheitert `touch_id_unlock`, läuft der Switch weiter. Scheitert `ssh_confirm`, gibt er eine Fehlermeldung aus und entfernt den Socket-Symlink, sodass kein Host den rbw-SSH-Agent ohne Bestätigung nutzen kann.
+
 ## Secrets (sops-nix, age)
 
 Jede Host-Datei ist für genau zwei Empfänger verschlüsselt: den post-quanten-sicheren age-Key des Hosts (`&<host>-pq`, `/var/lib/sops-nix/key.txt`) und den Recovery-Key `admin-pq` (1Password und eine Papierkopie offline). Das MacBook kann Host-Secrets also nicht lesen – `just secrets <host>` editiert sie auf dem Host und holt das Ergebnis zurück. Verschlüsseln für einen Host geht dagegen überall (nur der öffentliche Key ist nötig); genau das nutzen `netbird-key` und `desec-key`.
@@ -3376,9 +3531,12 @@ Dienste veröffentlichen und betreiben: Module, Container-Images, Mail.
     - [Mail-Client per IMAP und SMTP verbinden](#mail-client-per-imap-und-smtp-verbinden)
     - [Mail-Client per JMAP verbinden](#mail-client-per-jmap-verbinden)
     - [Mail bis zu einem Datum zurückstellen](#mail-bis-zu-einem-datum-zurückstellen)
+    - [Virenprüfung der Mail](#virenprüfung-der-mail)
     - [Webmail-Plugins (Bulwark)](#webmail-plugins-bulwark)
+    - [Mailarchiv](#mailarchiv)
     - [OpenTodo betreiben und aktualisieren](#opentodo-betreiben-und-aktualisieren)
     - [OpenTodoFamily betreiben](#opentodofamily-betreiben)
+    - [Apple-Geräte mit dem MDM-Server verwalten](#apple-geräte-mit-dem-mdm-server-verwalten)
     - [Mealie-Rezepte auf einer techo5-Show](#mealie-rezepte-auf-einer-techo5-show)
     - [RSS mit Miniflux](#rss-mit-miniflux)
     - [Texte mit dem eigenen LanguageTool-Server prüfen](#texte-mit-dem-eigenen-languagetool-server-prüfen)
@@ -3495,6 +3653,8 @@ Für Dienste auf grammi:
 
 Dienste auf anderen Hosts bekommen eine eigene Ressource in `terraform/netbird/reverse-proxy.tf` mit dem Host als Peer-Ziel (Beispiele: `paperless` auf ursalia – SSO für die App, Freigabelinks unter `/share/` ohne Anmeldung –, `doku` auf aldrin). Ihr Name kommt in `terraform/netbird/proxy-names.json` (Ressourcenname → Name), die Ressource nimmt ihn von dort (`domain = local.proxy_names.services.<ressource>`) und kommt in den `check`-Block am Ende der Datei. Auch hier: erst `just dns-gen` und `just dns-push`, `just netbird-apply` erledigt die Zertifikate.
 
+Host und Port des Ziels werden nicht in der Ressource getippt: Das Modul, das den Listener öffnet, setzt `lab.proxyBackends.<dienst>.port` aus derselben Bindung wie sein nginx-vhost (`<dienst>` ist der Schlüssel der Ressource in `reverse-proxy.tf`; das Modul prüft, dass auf dem Port ein TLS-Listener an einer Nicht-Loopback-Adresse lauscht). `just proxy-backends` schreibt `terraform/netbird/proxy-backends.json`, die Ressource nimmt Peer und Port aus `local.backend.<dienst>`, und der Flake-Check `proxy-backends` schlägt fehl, solange die Datei veraltet ist. Der Check belegt, dass die Datei aktuell ist, nicht dass sie angewendet wurde: Die Hosts deployen per Pull, also `just netbird-apply` gleich mit dem Merge einer Port-Änderung ausführen, sonst antwortet der Name nach dem nächtlichen Pull mit 502.
+
 **Ein Name, mehrere Pfade** (öffentlich und SSO nebeneinander, oder ein Pfad gesperrt): den Dienst in `local.path_services` in `reverse-proxy.tf` eintragen – Pfad, `access_action` (`inherit` = SSO, `bypass` = ohne Anmeldung, `block` = 403), Optionen – und die Targets aus `local.path_targets` nehmen. Der Helper baut ein Target je Pfad, schaltet alle gemeinsam auf die Wartungsseite und prüft beim Plan die Regeln: bypass-/block-Pfade enden auf `/`, das Catch-all `/` ist `inherit`, ein Target mit Secret-Header bleibt `inherit`. Danach die Pfade in `just netbird-proxy-smoke` ergänzen (Prüfung von außen per `curl --resolve`) und es nach dem Apply laufen lassen, auch im Wartungsmodus.
 
 ### Direkt öffentlich
@@ -3511,7 +3671,7 @@ Weiter mit: [Container-Image aktualisieren](#container-image-aktualisieren).
 
 ## Container-Image aktualisieren
 
-Die wenigen Dienste, die als Podman-Container laufen (auf ursalia: Bambuddy, HealthLog, miniflux-ai, ph-intercept, der ESPHome-Builder; auf grammi: Intruvia), ziehen ihre Images per Digest, nicht per Tag. Ein Tag wie `latest` oder `1.3.1` ist das, was die Registry heute dafür hält; ein Digest ist der Inhalt selbst, so wie der Hash eines Fetchers in Nix. Nichts aktualisiert sich von selbst: kein `podman auto-update` und kein Auto-Update-Label. [`modules/container-pins.nix`](modules/container-pins.nix) lässt einen Host mit einem davon nicht auswerten (admin/nixlab#305).
+Die wenigen Dienste, die als Podman-Container laufen (auf ursalia: Bambuddy, HealthLog, Mail-Archiver, miniflux-ai, ph-intercept, Vaultwarden, der ESPHome-Builder; auf grammi: Intruvia), ziehen ihre Images per Digest, nicht per Tag. Ein Tag wie `latest` oder `1.3.1` ist das, was die Registry heute dafür hält; ein Digest ist der Inhalt selbst, so wie der Hash eines Fetchers in Nix. Nichts aktualisiert sich von selbst: kein `podman auto-update` und kein Auto-Update-Label. [`modules/container-pins.nix`](modules/container-pins.nix) lässt einen Host mit einem davon nicht auswerten (admin/nixlab#305).
 
 ### Wo die Pins liegen
 
@@ -3559,6 +3719,7 @@ just deploy ursalia
 Je Dienst vor dem Deploy:
 
 - **HealthLog**: Migrationen gehen nur vorwärts. Der Container schreibt vor dem Migrieren einen pg_dump nach `/var/lib/healthlog/backups`; der Weg zurück ist, den Bump zurückzunehmen und diesen Dump einzuspielen.
+- **Mail-Archiver**: ebenfalls nur vorwärts, und ohne eigenen Dump. Unmittelbar vor dem Deploy ein Backup anlegen, siehe [Mailarchiv](#den-container-aktualisieren).
 - **Bambuddy**: migriert ebenfalls beim Start; der Weg zurück ist, den Bump zurückzunehmen, plus der nächtliche pg_dump.
 - **Intruvia** (grammi): Ein Bump braucht zusätzlich das neue `bundleSha256` in `hosts/grammi/intruvia.json`, aus dem Release-Asset `intruvia-deployment-<version>.tar.gz.sha256`; bis dahin schlägt der Build fehl und der wöchentliche Pull Request bleibt ein Entwurf. Konten und Einstellungen liegen in `/var/lib/intruvia/runtime`, in grammis restic-Job. Version 0.6.0 stellt die Kontenablage einmalig um, und 0.3.0 kann das Ergebnis nicht lesen: Der Weg zurück ist der restic-Snapshot von davor.
 - **ESPHome-Builder**: Das Add-on in Home Assistant aktualisiert sich selbst und ist bis zum nächsten Bump voraus. Seine Version-Match-Policy muss auf „release“ bleiben (Settings > Send builds), dann nimmt es jedes stabile Release auf Builder-Seite an.
@@ -3579,6 +3740,7 @@ Neue Mail landet zuerst im Posteingang, du siehst also alles (Entscheidung 24b, 
 
 | Mail | Ergebnis | Wann |
 | --- | --- | --- |
+| mit Virus ([Virenprüfung](#virenprüfung-der-mail)) | Tag `virus`, Junk-Ordner, keine weitere Regel | Zustellung |
 | ohne TLS empfangen | Tag `ohne-tls` | Zustellung |
 | mit TLS 1.2 empfangen | Tag `tls12` | Zustellung |
 | über IPv6 empfangen | Tag `ipv6` | Zustellung |
@@ -3596,7 +3758,7 @@ Die Tags kommen aus dem Header `X-Homelab-Transport`, den ein Systemskript für 
 
 ### Einmal je Konto, in Bulwark
 
-1. Die Tags `ohne-tls`, `tls12` und `ipv6` anlegen (wie für die Flaggenfarben, #1094).
+1. Die Tags `virus`, `ohne-tls`, `tls12` und `ipv6` anlegen (wie für die Flaggenfarben, #1094).
 2. Die Filter-Einstellungen öffnen und in den Raw-Sieve-Editor wechseln.
 3. Unter der Zeile `# --- External rules (managed outside Bulwark) ---` (fehlt sie, anlegen) eintragen:
 
@@ -3649,7 +3811,7 @@ Jede Mail-Domain veröffentlicht SRV-Records für diese beiden Dienste (`hosts/s
 
 ### App-Passwort pro Gerät
 
-Jedes Gerät bekommt ein eigenes App-Passwort. Das Hauptpasswort bleibt in 1Password und kommt in keinen Client; so trifft der Verlust eines Geräts nur ein Geheimnis, das sich widerrufen lässt. Vom Arbeitsplatz aus, wenn der 1Password-Eintrag des Postfachs mit dem Tag `stalwart` vorhanden ist (siehe `just mail-password`):
+Jedes Gerät bekommt ein eigenes App-Passwort. Hauptpasswörter gelten nicht mehr (die Anmeldung läuft über Pocket ID), und der Verlust eines Geräts trifft nur ein Geheimnis, das sich widerrufen lässt. Vom Arbeitsplatz aus:
 
 ```bash
 just mail-app-password admin@homelab.example iPhone
@@ -3692,7 +3854,7 @@ Ein Client mit SRV-Abfrage findet den Server allein aus der Mail-Adresse. Plume 
 
 ### Anmeldung
 
-Clients melden sich per OAuth mit dem **Hauptpasswort** des Kontos an. App-Passwörter lehnt Stalwart für OAuth bewusst ab; das Journal sagt „App passwords and API keys cannot be used for OAuth sign-in.“ App-Passwörter (`just mail-app-password`) bleiben für IMAP und SMTP. Auch für JMAP mit Basic-Auth funktionieren sie: `mail-resort` nutzt sie so über Loopback (`http://127.0.0.1:8080`, geprüft 2026-12-13); über `https://mail.homelab.example` ist das nicht geprüft.
+Seit der Umstellung auf Pocket ID (admin/nixlab#1945) laufen OAuth-Anmeldungen über `https://auth.homelab.example`; Stalwarts eigenes OAuth nimmt das Hauptpasswort des Kontos nicht mehr an. Das Webmail meldet sich dort an und landet in `mail@family.example`, das die anderen Postfächer als freigegebene Ordner sieht. Eine native App braucht einen Client in Pocket ID (`terraform/pocket-id/`) und muss einen externen Anbieter unterstützen; ob Plume das kann, ist nicht getestet. App-Passwörter (`just mail-app-password`) bleiben für IMAP und SMTP. Auch für JMAP mit Basic-Auth funktionieren sie: `mail-resort` nutzt sie so über Loopback (`http://127.0.0.1:8080`, geprüft 2026-12-13); über `https://mail.homelab.example` ist das nicht geprüft.
 
 ### OAuth-Client je App
 
@@ -3740,7 +3902,7 @@ Jede Minute, für jedes Konto (`hosts/sunni/mail-snooze.nix`, Dienst `mail-snooz
 
 Nachrichten in anderen Unterordnern von `Wiedervorlage` fasst er nicht an. Sonst im Postfach auch nichts: Die Zustellregeln aus `stalwart-sieve-scripts.nix` sortieren in den Posteingang und nach `Archive`, und `mail-archive-sort` liest nur `Archive`.
 
-Konten, Ordnername, Zeitzone, Stunde der Datumsordner und das Aufräumen stehen in `hosts/sunni/mail-snooze.nix`. Jedes Konto meldet sich mit seinem App-Passwort aus `hosts/sunni/mail-resort.yaml` an, nur von Loopback.
+Konten, Ordnername, Zeitzone, Stunde der Datumsordner und das Aufräumen stehen in `hosts/sunni/mail-snooze.nix`. Jedes Konto meldet sich mit seinem App-Passwort aus `hosts/sunni/mail-resort.yaml` an, nur von Loopback. `just mail-resort-passwords` legt neue an und entfernt die alten; danach die Datei gleich committen und sunni deployen, denn bis dahin können sich dieser Dienst und die Archiv-Sortierung nicht anmelden.
 
 ### Von Hand
 
@@ -3766,7 +3928,7 @@ Der Revert legt die Nachricht dorthin zurück, wo sie war, und gibt ihr Schlagw�
 
 ### Überwachung
 
-- Metriken `nixlab_mail_snooze_*` (`waiting_messages`, `unscheduled_messages`, `returned_total`, `errors_total`, `last_success_timestamp_seconds`), Dashboard Homelab / Stalwart, Zeile „Snooze“.
+- Metriken `nixlab_mail_snooze_*` (`waiting_messages`, `unscheduled_messages`, `returned_total`, `errors_total`, `last_success_timestamp_seconds`), Dashboard Mail / Stalwart, Zeile „Snooze“.
 - `MailSnoozeErrors`: Der Job scheitert 10 Minuten lang immer wieder für ein Konto, oder der Server lehnt immer wieder eine Verschiebung ab. Ein einzelner fehlgeschlagener Lauf (Stalwart startet beim Deploy neu) alarmiert nicht.
 - `MailSnoozeStalled`: Seit 10 Minuten kein Lauf, in dem jedes Konto klappte. Zurückgestellte Mail kommt in dieser Zeit zu spät.
 
@@ -3777,6 +3939,45 @@ Ein Lauf, in dem ein Konto scheiterte, endet für systemd trotzdem gut (die Metr
 Leg eine Nachricht in `Wiedervorlage/<heute>`, wenn die Stunde vorbei ist (oder gib ihr von Hand ein Schlagwort von vor einer Minute), und sieh zu, wie sie innerhalb einer Minute ungelesen im Posteingang ankommt. Code, Vertrag und Tests stehen in [admin/jmap-core](https://github.com/admin/jmap-core) (`cmd/jmap-snooze`, MIT); die Tests laufen gegen einen JMAP-Server im Speicher, nicht gegen Stalwart.
 
 Weiter mit: [Webmail-Plugins (Bulwark)](#webmail-plugins-bulwark).
+
+## Virenprüfung der Mail
+
+ClamAV auf sunni prüft jede Nachricht, die Stalwart annimmt oder verschickt (`hosts/sunni/clamav.nix`, admin/nixlab#967). Geprüft wird bei der Annahme, nicht das, was schon in einem Postfach liegt.
+
+### Was mit einem Fund passiert
+
+| Mail | Ergebnis |
+| --- | --- |
+| eingehend (aus dem Internet oder über das Backup-MX) | angenommen, Tag `virus`, im Junk-Ordner |
+| ausgehend, aus einem Mailprogramm | beim Senden abgelehnt: `550 5.7.1 Not sent, virus found: <Name>` |
+| ausgehend, aus dem Webmail | genauso abgelehnt; die Nachricht bleibt in den Entwürfen |
+
+Eingehende Mail wird nie abgelehnt oder gelöscht, ein Fehlalarm lässt sich also aus dem Junk-Ordner zurückholen. Das Ergebnis steht im Header `X-Virus-Status` (`Clean` oder `Infected (<Name>)`); einen vom Absender mitgebrachten ersetzt die Prüfung. Mail, die wir verschicken, trägt keinen Header des Scanners.
+
+Junk-Ordner und Tag kommen aus dem globalen Skript `homelab-sort`, dafür braucht es den einen Schritt aus [Mail-Sortierung für ein Konto einrichten](#mail-sortierung-für-ein-konto-einrichten). Ein Konto ohne ihn bekommt nur den Header. Eigene Regeln über dem `include` laufen zuerst.
+
+### Wenn der Scanner ausfällt
+
+Mail läuft weiter, ungeprüft und ohne den Header. Nachgeholt wird die Prüfung nicht. Während clamd seine Signaturen neu lädt (einige Sekunden, etwa einmal am Tag), wartet eine Nachricht stattdessen, höchstens zwei Minuten.
+
+### Bestandteile
+
+- `clamav-daemon` hält die Signaturen im Speicher, etwa 1 GB von sunnis 4 GB, begrenzt auf 2 GiB. Wird der Speicher knapp, trifft es ihn vor Stalwart.
+- `clamav-milter` sitzt zwischen Stalwart und dem Daemon, auf `127.0.0.1:7357`.
+- `clamav-freshclam` holt jede Nacht nach 02:20 neue Signaturen.
+- `mail-virus-scan` schreibt alle 5 Minuten die Metriken; dafür schickt er clamd die EICAR-Testdatei.
+
+### Alarme und Metriken
+
+- `MailVirusScannerDown`: Seit 15 Minuten findet clamd die Testdatei nicht oder der Milter antwortet nicht. `systemctl status clamav-daemon clamav-milter`, dann `journalctl -u clamav-daemon -u clamav-milter`.
+- `MailVirusSignaturesOld`: Die Signaturen sind über 3 Tage alt. `journalctl -u clamav-freshclam`; von Hand holen mit `systemctl start clamav-freshclam`.
+- Dashboard Mail / Stalwart, Abschnitt Virus scan: Zustand, Alter der Signaturen, Funde der letzten 24 Stunden, Speicher. Welche Mail es war: `journalctl -u clamav-milter | grep 'infected by'` (Absender, Empfänger, Betreff).
+
+### Prüfen
+
+`just test-vm stalwart-sieve` schickt die EICAR-Testdatei in jede Richtung und hält den Scanner an. Für eine echte Prüfung die EICAR-Datei aus einem fremden Postfach schicken, das sie herauslässt: Sie muss mit dem Tag `virus` im Junk-Ordner ankommen.
+
+Weiter mit: [Mail-Client per IMAP und SMTP verbinden](#mail-client-per-imap-und-smtp-verbinden).
 
 ## Webmail-Plugins (Bulwark)
 
@@ -3848,6 +4049,175 @@ Das Plugin spricht den Mesh-Namen `paperless.*` von ursalia über Bulwarks serve
 - `just test-vm bulwark-plugins`: Bundle, Signatur und Einstellungen jedes Plugins durch sunnis nginx-Locations. Vor jedem Bulwark-Update laufen lassen: 1.23 hat die Signaturen auf einen neuen Pfad gelegt, und ohne ihn in nginx lädt kein Plugin.
 - `https://webmail.homelab.example/api/admin/plugins/<id>/bundle` antwortet ohne Login mit 401, `/api/admin`, `/api/admin/plugins` und `/api/admin/config` mit 404, PUT und DELETE auf `…/config` mit 404.
 - Im Browser: die Plugins sind gelistet, die Konsole zeigt keine CSP- oder Frame-Fehler, send-checks warnt bei einer Test-IBAN an eine externe Adresse (nicht senden), reply-all-guardrail fragt ab 6 Empfängern.
+
+Weiter mit: [Mailarchiv](#mailarchiv).
+
+## Mailarchiv
+
+[Mail-Archiver](https://github.com/s1t5/mail-archiver) auf ursalia hält eine durchsuchbare Kopie der empfangenden Postfächer auf sunni bereit, unter `https://mail-archiver.homelab.example`, nur im Mesh, Login über Pocket ID (admin/nixlab#879). Diese Seite beschreibt die Ersteinrichtung, das Finden und Zurückholen von Mail, die Wiederherstellung des Archivs selbst und Updates.
+
+### Was es aufhebt
+
+- Jede Mail aus jedem Ordner außer `Junk Mail` und `Drafts`, für immer. Der Papierkorb (`Deleted Items`) wird mitarchiviert.
+- `Shared Folders` bleibt außen vor: Die anderen Postfächer sind für `mail@family.example` freigegeben (`hosts/sunni/mail-shares.nix`) und werden über ihre eigenen Konten archiviert.
+- Auf dem Server gelöschte Mail bleibt im Archiv. Das Archiv löscht nichts auf dem Server, und seine eigenen Löschknöpfe sind gesperrt.
+- Neue Mail kommt alle 5 Minuten. Einmal am Tag geht ein voller Abgleich alles durch; nur er erfasst Mail, die aus dem Junk-Ordner geholt wurde.
+- Jede Mail ist doppelt da: zerlegt in PostgreSQL (Suche, Ansicht, Anhänge) und als Originalnachricht in `/var/lib/mail-archiver/raw-messages`.
+- Ein Eintrag je Mail und Postfach: Eine verschobene Mail wechselt im Archiv den Ordner, eine Kopie in einem zweiten Ordner fügt nichts hinzu.
+
+Alles zum Dienst steht in `hosts/ursalia/mail-archiver.nix`; nur die Konten werden in der Weboberfläche eingetragen.
+
+### Ersteinrichtung
+
+Auf dem Admin-Rechner, in dieser Reihenfolge:
+
+1. `just pocketid-apply` legt den Login-Client und die Gruppe `mail_archiver_users` an.
+2. `just mail-archiver-secrets`, nur einmal. Danach liegt der Schlüssel in der Zwischenablage: in 1Password speichern. Ohne ihn sind die App-Passwörter in der Datenbank unlesbar.
+3. `just mail-archiver-oidc-secret` kopiert das Client-Secret nach sops.
+4. In der Admin-Oberfläche von Pocket ID `calla@homelab.example` in die Gruppe `mail_archiver_users` aufnehmen. Alle anderen in der Gruppe warten nach dem ersten Login auf die Freigabe des Admins und sehen nur die Postfächer, die ihnen zugeteilt sind.
+5. `just netbird-apply` veröffentlicht den Namen im Mesh, `just desec-apply` erlaubt sein Zertifikat, `just dns-push` schreibt seinen CAA-Record.
+6. Beide sops-Dateien committen und mergen, dann `just deploy ursalia`, `just deploy sunni` und `just deploy grammi` (Alarme und Dashboard).
+7. `https://mail-archiver.homelab.example` öffnen und als `calla@homelab.example` anmelden. Dieses Konto wird der Admin.
+
+#### Postfächer eintragen
+
+Vier Postfächer: `admin@homelab.example`, `ops@homelab.example`, `mail@personal.example` und `mail@family.example`. Für jedes:
+
+1. Ein App-Passwort anlegen. Es landet in 1Password als `<Adresse> – Mail-Archiver` und wird nicht angezeigt:
+
+    ```bash
+    just mail-app-password admin@homelab.example Mail-Archiver
+    ```
+
+2. Im Archiv: „E-Mail Konten“ → „Account hinzufügen“, mit diesen Werten:
+
+    | Feld | Wert |
+    | --- | --- |
+    | E-Mail Adresse, Benutzername | die eigene Adresse des Postfachs, kein Alias |
+    | Anbieter | IMAP |
+    | IMAP Server | `sunni.homelab.example` |
+    | IMAP Port | `993` |
+    | Passwort | das App-Passwort |
+    | SSL oder STARTTLS nutzen | an |
+    | Account Aktiviert | vorerst aus |
+    | Lösche nach Tagen | **leer**: Eine Zahl löscht Mail auf dem Server |
+    | Lokale Aufbewahrungstage | **leer**: Eine Zahl löscht Mail im Archiv |
+
+3. Das Konto bearbeiten und „Verfügbare Ordner laden“ wählen. Ordner, deren Name auf `Junk Mail` oder `Drafts` endet, bleiben überall außen vor. Hat das Postfach einen Junk- oder Entwurfsordner mit anderem Namen (`Spam`, `Entwürfe`), gehört er unter „ausgeschlossene Ordner“.
+4. Das Konto aktivieren und speichern. Der erste Abgleich holt alles und kann Stunden laufen.
+
+Am nächsten Tag sollte das Dashboard Mail / Mail archive für jedes Postfach einen vollen Abgleich zeigen, keine Mail ohne Original und keine fehlende.
+
+### Eine Mail finden und herunterladen
+
+„Archiv“ im Menü durchsucht alle Postfächer; `subject:`, `from:`, `to:` und Anführungszeichen grenzen ein. „Export als EML“ auf der Seite der Mail lädt das Original herunter, Byte für Byte. Für mehrere Mails den „Auswahlmodus“ und „Ausgewählte exportieren“ nehmen.
+
+Steht auf der Seite „Original fehlt“, ist der Export nur eine Rekonstruktion.
+
+### Mail in ein Postfach zurückholen
+
+- **Eine Mail:** öffnen, „in Postfach kopieren“, Konto und Ordner wählen, „E-Mail kopieren“.
+- **Mehrere:** in der Liste „Auswahlmodus“, auswählen, „Auswahl kopieren“. „Ordnerstruktur beibehalten“ legt sie in Unterordner mit den Namen der ursprünglichen, unterhalb des gewählten Ordners.
+
+Das Archiv legt das gespeicherte Original mit seinem alten Datum zurück. Markierungen und Tags sind weg, und jede Mail gilt als gelesen. Nur eine Mail ohne Original wird aus der Datenbank nachgebaut und weicht von der einst eingegangenen ab.
+
+### Das Archiv nach Datenverlust wiederherstellen
+
+Der Dump der Datenbank und die Originale müssen aus **demselben** restic-Snapshot stammen. Die Dateien heißen nach den IDs der Datenbank, und eine ältere Datenbank vergibt dieselben IDs noch einmal.
+
+Alles läuft auf ursalia, als root. Die PostgreSQL-Rollen hat NixOS schon angelegt, auch auf einem neuen Host. Währenddessen nicht deployen, das würde den Container starten.
+
+1. Das Archiv, seinen Dump und seine Metriken anhalten:
+
+    ```bash
+    systemctl stop mail-archiver-db-dump.timer state-metrics-mail-archiver.timer
+    systemctl stop podman-mail-archiver.service
+    ```
+
+2. Den Snapshot wählen. Der erste Befehl zeigt den neuesten verifizierten, der zweite alle; die mit dem Tag `unverified` auslassen:
+
+    ```bash
+    grep -rh '^nixlab_backup_verified_snapshot_info' /var/lib/prometheus-node-exporter-text-files
+    restic-aldrin snapshots
+    ```
+
+3. Dump und Originale holen, hier aus dem Snapshot `1a2b3c4d`:
+
+    ```bash
+    restic-aldrin restore 1a2b3c4d --target /root/restore \
+      --include /snapshots/restic-ursalia-root/var/backup/postgresql/mailarchiver.sql.zst \
+      --include /snapshots/restic-ursalia-root/var/lib/mail-archiver
+    ```
+
+4. Die Datenbank ersetzen. Der Dump legt sie selbst an, deshalb muss die vorhandene zuerst weg, auch wenn sie leer ist:
+
+    ```bash
+    runuser -u postgres -- dropdb --if-exists --force mailarchiver
+    zstd -dc /root/restore/snapshots/restic-ursalia-root/var/backup/postgresql/mailarchiver.sql.zst \
+      | runuser -u postgres -- psql --no-psqlrc -q -v ON_ERROR_STOP=1 -d postgres
+    ```
+
+5. Die Dateien ersetzen:
+
+    ```bash
+    cd /var/lib/mail-archiver
+    mv raw-messages raw-messages.old
+    mv data-protection data-protection.old
+    mv /root/restore/snapshots/restic-ursalia-root/var/lib/mail-archiver/raw-messages raw-messages
+    mv /root/restore/snapshots/restic-ursalia-root/var/lib/mail-archiver/data-protection data-protection
+    ```
+
+6. Vergleichen: Es müssen mindestens so viele Dateien da sein, wie die Datenbank nennt.
+
+    ```bash
+    runuser -u postgres -- psql --no-psqlrc -At -d mailarchiver -c 'SELECT count(*) FROM mail_archiver."RawMessages"'
+    find /var/lib/mail-archiver/raw-messages -type f | wc -l
+    ```
+
+7. Alles starten und die Metriken lesen:
+
+    ```bash
+    systemctl start podman-mail-archiver.service
+    systemctl start mail-archiver-db-dump.timer state-metrics-mail-archiver.timer
+    systemctl start state-metrics-mail-archiver.service
+    grep -rh '^mail_archiver_' /var/lib/prometheus-node-exporter-text-files
+    ```
+
+8. Eine alte Mail in der Weboberfläche öffnen und exportieren. Erst dann die Reste löschen:
+
+    ```bash
+    rm -r /root/restore /var/lib/mail-archiver/raw-messages.old /var/lib/mail-archiver/data-protection.old
+    ```
+
+Neu einzutragen ist nichts: Die Konten stehen in der Datenbank, der Schlüssel für ihre App-Passwörter in sops. Was seit dem Snapshot ankam, holen die nächsten Abgleiche, solange es noch im Postfach liegt.
+
+### Den Container aktualisieren
+
+Der Pin wird bewegt wie unter [Container-Image aktualisieren](#von-hand-bumpen) beschrieben (`just container-bump ursalia mail-archiver`). Migrationen laufen beim Start und gehen nur vorwärts, deshalb unmittelbar vor dem Deploy auf ursalia ein frisches Backup anlegen:
+
+```bash
+systemctl start mail-archiver-db-dump.service
+systemctl start restic-backups-aldrin.service
+```
+
+Der Weg zurück ist der alte Pin plus [die Wiederherstellung](#das-archiv-nach-datenverlust-wiederherstellen) aus diesem Snapshot. Nach dem Deploy prüfen, dass ein Abgleich läuft und die Metriken weiter kommen: Eine Migration, die eine Spalte umbenennt, zeigt sich als `StateMetricsStale`.
+
+Release 2612.1 führt in der Vorschau Skripte aus HTML- und SVG-Anhängen aus. Upstream hat das danach behoben ([`9846209`](https://github.com/s1t5/mail-archiver/commit/9846209)); bis dahin sperrt nginx die Vorschau ein. Sobald das gepinnte Release neuer als 2612.1 ist und diesen Commit enthält, sind die Location `Attachment(Calendar)?Preview` und die Map `$mail_archiver_preview_csp` in `hosts/ursalia/mail-archiver.nix` nicht mehr nötig. Als zweite Barriere dürfen sie bleiben.
+
+### So funktioniert der Zählvergleich
+
+Das Archiv kann nicht selbst sagen, was ihm fehlt. Deshalb zählt sunni die Postfächer unabhängig davon, einmal pro Stunde über JMAP (`hosts/sunni/mail-mailbox-count.nix`): alle Nachrichten, und die verschiedenen mit einem Datum in den letzten sieben vollen UTC-Tagen, beides ohne Junk und Entwürfe. ursalia exportiert dieselben zwei Zahlen aus der Datenbank des Archivs.
+
+Gelöschte Mail senkt nur die Zahl des Postfachs. Das Archiv darf also mehr enthalten, aber nie weniger:
+
+| Alert | Feuert, wenn |
+| --- | --- |
+| `MailArchiveMissesRecentMail` | das Postfach seit über einem Tag mehr neue Mails hat als das Archiv |
+| `MailArchiveSmallerThanMailbox` | das Archiv seit über einem Tag mehr als 2 % kleiner ist als das Postfach (bis 2 % können Dubletten sein, die es nur einmal behält) |
+| `MailArchiveMailboxMissing` | ein empfangendes Postfach gar nicht im Archiv ist |
+| `MailArchiveSyncStale`, `MailArchiveFullSyncStale` | seit über 6 Stunden kein fehlerfreier Abgleich lief, seit über 50 Stunden kein voller |
+| `MailArchiveOriginalsMissing` | eine Mail ohne ihr Original archiviert wurde |
+
 
 Weiter mit: [OpenTodo betreiben und aktualisieren](#opentodo-betreiben-und-aktualisieren).
 
@@ -3954,7 +4324,7 @@ Geräte führen ihre neueren Änderungen beim nächsten Sync wieder zusammen ([U
 
 ### Überwachung
 
-OpenTodo hat keinen Prometheus-Endpunkt. `GET /healthz` braucht keine Anmeldung und liefert `{"status":"ok","version":…}`; seit 1.21.1 ist die Version ohne Sitzung oder API-Token leer. Die SSO des Proxys verbirgt ihn vor den öffentlichen Prüfungen, deshalb fragt der Blackbox-Exporter auf grammi ihn über Loopback ab (`services.publicProbes.local.opentodo`). Der Alarm `LocalProbeDown` feuert nach 5 Minuten; die Dashboard-Zeile heißt „Services on their own host“ in Homelab / Public endpoints. Release-Alter und veröffentlichte Advisories kommen aus `services.pinnedReleases` (`PinnedPackageNewerRelease`).
+OpenTodo hat keinen Prometheus-Endpunkt. `GET /healthz` braucht keine Anmeldung und liefert `{"status":"ok","version":…}`; seit 1.21.1 ist die Version ohne Sitzung oder API-Token leer. Die SSO des Proxys verbirgt ihn vor den öffentlichen Prüfungen, deshalb fragt der Blackbox-Exporter auf grammi ihn über Loopback ab (`services.publicProbes.local.opentodo`). Der Alarm `LocalProbeDown` feuert nach 5 Minuten; die Dashboard-Zeile heißt „Services on their own host“ in Network / Public endpoints. Release-Alter und veröffentlichte Advisories kommen aus `services.pinnedReleases` (`PinnedPackageNewerRelease`).
 
 ### Aktualisieren
 
@@ -3962,7 +4332,7 @@ Nichts bewegt das Paket von selbst, und `just bump` bewegt nur unsere eigenen Fl
 
 1. `version` in `pkgs/opentodo.nix` setzen und beide Hashes aus der `SHA256SUMS` des Releases übernehmen, gegen die geladenen Dateien geprüft (das Rezept steht im Kopf der Datei).
 2. `nix build .#opentodo`, dann grammi ausrollen.
-3. Die Version unter Einstellungen, Über prüfen, oder im Dashboard Homelab / OpenTodo (Versions); `/healthz` nennt sie seit 1.21.1 nur mit Token. `journalctl -u opentodo` zeigt die Zeile `opentodo listening`.
+3. Die Version unter Einstellungen, Über prüfen, oder im Dashboard Apps / OpenTodo (Versions); `/healthz` nennt sie seit 1.21.1 nur mit Token. `journalctl -u opentodo` zeigt die Zeile `opentodo listening`.
 
 Ein Build aus den Quellen (Go und der npm-Build in `web/`) ersetzt das Release-Binary in einem späteren Schritt.
 
@@ -4000,7 +4370,7 @@ OpenTodoFamily ist die Haushaltsseite von [OpenTodo](#opentodo-betreiben-und-akt
 | Name im Reverse Proxy, SSO-Gruppen, Traefik-Port | `hosts/grammi/proxy-services.json` |
 | DNS-Eintrag (CNAME auf `netbird-proxy.homelab.example`) | `dns/generated.js` (`just dns-gen`) |
 | Backup | `hosts/grammi/backup.nix` |
-| Dashboard (mit OpenTodo) | `hosts/grammi/dashboards/opentodo.json`, Homelab / OpenTodo |
+| Dashboard (mit OpenTodo) | `hosts/grammi/dashboards/apps/opentodo.json`, Apps / OpenTodo |
 | VM-Test | `tests/opentodofamily.nix` (`just test-vm opentodofamily`) |
 
 Der Dienst lauscht nur auf `127.0.0.1:7620`, hinter dem NetBird-Reverse-Proxy mit SSO für die Gruppen `homelab` und `homelab_admins`, wie OpenTodo. Das Datenverzeichnis ist `/var/lib/private/opentodofamily` (`DynamicUser`, `StateDirectory`, Modus 0700).
@@ -4046,7 +4416,7 @@ Den Schlüssel zu wechseln heißt, dass sich alle neu anmelden: Dienst stoppen, 
 
 - `GET /healthz` antwortet ohne Anmeldung mit `{"ok":true}`; der Blackbox-Exporter auf grammi fragt es über Loopback (`services.publicProbes.local.opentodofamily`, Alarm `LocalProbeDown`).
 - `services.stateMetrics.jobs.opentodofamily` liest `family.db` alle 5 Minuten nur lesend: `opentodofamily_people`, `opentodofamily_devices{kind}` (phone, shared, helper), `opentodofamily_notification_devices`, dazu `opentodofamily_data_bytes{app}` und `opentodofamily_build_info{app,version}` für beide Apps. Nur Zahlen, keine Namen.
-- Das Dashboard Homelab / OpenTodo zeigt beide Apps.
+- Das Dashboard Apps / OpenTodo zeigt beide Apps.
 - `services.pinnedReleases` meldet ein Release, das älter als eine Woche ist (`PinnedPackageNewerRelease`), und veröffentlichte Advisories.
 
 ### Aktualisieren
@@ -4058,6 +4428,55 @@ Upstream veröffentlicht oft. Zuerst `CHANGELOG.md` lesen: Bis 1.0 kann ein neue
 3. Die Version in der App unter Settings, OpenTodo prüfen, oder im Dashboard unter Versions.
 
 Weiter mit: [Mealie-Rezepte auf einer techo5-Show](#mealie-rezepte-auf-einer-techo5-show).
+
+## Apple-Geräte mit dem MDM-Server verwalten
+
+NanoHUB auf grammi verwaltet Apple-Geräte über Apples MDM-Protokoll: Es installiert Profile und liest Geräteinformationen. Es ist ein Pilot mit einem Apple TV, `apple-tv-schlafzimmer` (admin/nixlab#2268).
+
+### Wo was liegt
+
+| Was | Wo |
+| --- | --- |
+| Paket, Modul | `pkgs/nanohub.nix`, `modules/nanohub` |
+| Host-Teil, öffentliche Routen, Probe | `hosts/grammi/nanohub.nix` |
+| Öffentliche Pfade | `terraform/netbird/reverse-proxy.tf` (`mdm_paths`) |
+| Zertifikate (öffentlich) | `secrets/mdm-ca.crt`, `mdm-intermediate.crt`, `mdm-webhook.crt`, `mdm-push.pem` |
+| Schlüssel (sops) | `hosts/grammi/nanohub.yaml`, `secrets/mdm-push.yaml`, `secrets/mdm-ca.yaml` (Root-Schlüssel, nie auf einem Host) |
+| Dashboard | Apps / Apple MDM |
+| VM-Test | `just test-vm nanohub` |
+
+### Was öffentlich ist
+
+Ein Gerät kann sich nicht am Proxy anmelden, deshalb sind zwei Routen von `mdm.homelab.example` offen:
+
+- `PUT /mdm/`: nimmt nur Nachrichten an, die mit einem Zertifikat unserer CA signiert sind.
+- `/scep/mdm`: gibt einem Gerät sein Zertifikat, gegen ein Einmalpasswort, das eine Stunde gilt.
+
+Alles andere ist ein 404, auch nach dem Login und aus dem Mesh. Die API ist nur für root auf grammi.
+
+Der Server darf Profile installieren und Informationen lesen. Sperren oder löschen darf er ein Gerät nicht: Diese Rechte fehlen im Profil, und Apple erlaubt nicht, sie später zu ergänzen.
+
+### Ein Gerät registrieren
+
+1. Auf dem Mac ein Profil erzeugen. Der Name ist der des Geräts in `inventory.json`:
+
+    ```bash
+    ssh grammi sudo nanohub-enroll apple-tv-schlafzimmer > ~/Downloads/apple-tv-schlafzimmer.mobileconfig
+    ```
+
+2. Innerhalb einer Stunde auf dem Gerät installieren, auf einem Apple TV mit dem Apple Configurator auf dem Mac.
+3. Das Dashboard zeigt nach höchstens fünf Minuten ein Gerät mehr.
+4. Die Datei löschen. Bis sie benutzt oder eine Stunde alt ist, registriert sich damit jeder, der sie hat.
+
+Zum Abmelden das Profil auf dem Gerät entfernen.
+
+### Wenn ein Zertifikat abläuft
+
+Der Alarm MdmCertificateExpiring kommt 30 Tage vorher und nennt das Zertifikat.
+
+- **push:** im Apple Push Certificates Portal mit demselben Apple Account erneuern, nie ein neues anlegen: Das hätte ein anderes Topic, und jedes Gerät müsste neu registriert werden. `secrets/mdm-push.pem` ersetzen, grammi deployen.
+- **device:** mit `nanohub-enroll` ein neues Profil erzeugen und auf dem Gerät installieren. Noch nicht ausprobiert; lehnt das Gerät es ab, vorher das alte Profil entfernen.
+- **scep, webhook:** gültig bis 2031, die Root-CA bis 2036. Ein Rezept zum Erneuern gibt es noch nicht. Beide sind von der Root-CA signiert, die Geräte bleiben also registriert.
 
 ## Mealie-Rezepte auf einer techo5-Show
 Das Katalog-Add-on **techo5-mealie** (nachtschatt3n/techo5-mealie) zeigt Mealies Einkaufsliste, Essensplan und Rezepte auf einem Echo Show mit techo5: eine Seite je Schritt mit den Zutaten dieses Schritts in Fett, ein Timer je Zeitangabe im Schritt, der Bildschirm bleibt beim Kochen an, und „nächster Schritt“ per Sprache über Home Assistant (admin/nixlab#1544, #1545). Diese Seite sagt, wie die Show Mealie erreicht und wie man es einrichtet.
@@ -4103,7 +4522,7 @@ Miniflux ist der Feed-Reader des Labs auf ursalia unter `https://miniflux.homela
 | Notfall-Admin-Passwort (sops, `just miniflux-secrets`) | `hosts/ursalia/miniflux.yaml` |
 | Reverse-Proxy-Dienst, Zugriff pro Pfad | `terraform/netbird/reverse-proxy.tf` (`local.path_services.miniflux`) |
 | SSO-Gruppen `miniflux_users`, `miniflux_admins` | `terraform/netbird/people.tf` |
-| Dashboard | `hosts/grammi/dashboards/miniflux.json` |
+| Dashboard | `hosts/grammi/dashboards/apps/miniflux.json` |
 
 Miniflux lauscht nur auf `127.0.0.1:8150`. Im Mesh beantwortet nginx auf ursalia `miniflux.homelab.example`; aus dem Internet erreicht der NetBird-Proxy einen nginx-Listener auf Port 8101. Die Datenbank ist PostgreSQL auf ursalia, im nächtlichen Dump, den der restic-Job nach aldrin mitnimmt.
 
@@ -4186,7 +4605,7 @@ Einstellungen > Darstellung > Eigenes CSS nimmt eingefügtes CSS. Ein Theme wie 
 
 ### Betrieb
 
-- **Metriken:** `miniflux_*` und Go-Laufzeitmetriken auf Loopback, von victoria auf grammi abgefragt (Job `ursalia-miniflux`), Dashboard Homelab / Miniflux.
+- **Metriken:** `miniflux_*` und Go-Laufzeitmetriken auf Loopback, von victoria auf grammi abgefragt (Job `ursalia-miniflux`), Dashboard Apps / Miniflux.
 - **Aktualisieren:** Das Paket kommt aus nixpkgs. `PinnedPackageNewerRelease` meldet sich, wenn Upstream eine Woche ein Release hat und nixpkgs hinterherhinkt. Miniflux migriert seine Datenbank beim Start, nur vorwärts. ReactFlux wird aus einem Versions-Tag gebaut. Eine neuere Version meldet kein Alert, weil Upstream keine GitHub-Releases veröffentlicht; überwacht werden nur die Sicherheitshinweise. Die Schritte stehen in `pkgs/reactflux.nix`.
 - **Wiederherstellen:** der Dump in `/var/backup/postgresql` (restic-Job nach aldrin); die Hinweise stehen in `hosts/ursalia/backup.nix`.
 - **Entfernen:** die Schritte stehen am Ende des Kopfes von `hosts/ursalia/miniflux.nix`.
@@ -4258,7 +4677,7 @@ In der LanguageTool-Erweiterung (Chrome, Firefox, Safari): Einstellungen, Erweit
 | --- | --- |
 | Host-Teil: Dienst, Heap-Grenze (2 GB), nginx-Namen, Prüfung, Pin-Überwachung | `hosts/ursalia/languagetool.nix` |
 | Mesh-DNS-Zonen, Zertifikatsnamen | `lib/host-roles.json`, `terraform/desec-tokens/acme-names.json` (`just host-roles`, `just desec-names`) |
-| Prüfung | lokale Prüfung von `/v2/languages` auf ursalia, Dashboard Homelab / Public endpoints (Abschnitt für lokale Prüfungen) |
+| Prüfung | lokale Prüfung von `/v2/languages` auf ursalia, Dashboard Network / Public endpoints (Abschnitt für lokale Prüfungen) |
 | Alarm | `LocalProbeDown`, kritisch nach 5 Minuten ohne erfolgreiche Prüfung |
 
 Der Dienst lauscht nur auf `127.0.0.1:8160`. Speicher: Der JVM-Heap ist auf 2 GB begrenzt. Hängt der Dienst, genügt ein Neustart von `languagetool.service`; er hat keinen Zustand.
@@ -4279,6 +4698,7 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 | `grist` | Grist | grammi | Reverse Proxy + SSO |
 | `opentodo` | OpenTodo | grammi | Reverse Proxy + SSO, [Anleitung](#opentodo-betreiben-und-aktualisieren); Nummer `*031` in der Übersicht von #603 |
 | `opentodofamily` | OpenTodoFamily | grammi | Reverse Proxy + SSO, [Anleitung](#opentodofamily-betreiben); Nummer `*032` in der Übersicht von #603 |
+| `mdm` | NanoHUB (Apple-MDM) | grammi | Reverse Proxy; zwei Pfade ohne Login für die Geräte, der Rest ist ein 404, [Anleitung](#apple-geräte-mit-dem-mdm-server-verwalten) |
 | `logchef` | logchef | grammi | Reverse Proxy + SSO |
 | `grafana` | Grafana | grammi | Reverse Proxy + SSO |
 | `metrics`, `logs` | Aliase von `grafana` und `logchef` (dauerhaft) | grammi | 301-Weiterleitung auf den neuen Namen, Pfad und Query bleiben erhalten (Traefik); vor der Umbenennung verschickte Links öffentlicher Dashboards enden dort |
@@ -4289,8 +4709,10 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 | `paperless` | Paperless + paperless-gpt (`/paperless-gpt/`) | ursalia | im Mesh direkt; von außen über den Reverse Proxy Freigabelinks ohne Anmeldung und die App per SSO; `dokumente` und `documents` leiten hierher weiter ([warum](#paperless-von-außen-freigabelinks-offen-und-app-sso)) |
 | `ollama` | Ollama (hinter Caddy) | zorlock | nur Mesh |
 | `healthlog` | [HealthLog](https://github.com/MBombeck/HealthLog) ([`0497d60`](https://github.com/MBombeck/HealthLog/tree/0497d60a893784e709899cdb6fbdf155ef29e3e3) von Marc Bombeck) | ursalia | nur Mesh (auch die iOS-App braucht NetBird), Login nur über Pocket ID (Gruppe `healthlog_users`); eigene verschlüsselte Off-host-Kopien in Garage auf aldrin (Bucket `healthlog-backups`, 30 Tage) |
+| `vaultwarden` | [Vaultwarden](https://github.com/dani-garcia/vaultwarden) 1.37.5 (Bitwarden-kompatibel), vierwöchiger Pilot für Kopien der nixlab-Secrets neben 1Password (#2047) | ursalia | nur Mesh (die Bitwarden-Clients brauchen NetBird; nicht hinter dem Reverse Proxy, dessen SSO die Clients nicht bestehen); Selbstregistrierung, Einladungen und Admin-Seite aus; Login mit dem Master-Passwort oder daneben über Pocket ID (Gruppe `vaultwarden_users`, `SSO_ONLY=false`); ein Mitglied dieser Gruppe bekommt beim ersten Login über Pocket ID ein Konto (`SSO_SIGNUPS_ALLOWED=true`, das `SIGNUPS_ALLOWED` nicht erfasst); die Websocket-Location `/notifications/hub` wird nicht protokolliert, weil das Login-Token in ihrer Query steht; pg_dump und `/var/lib/vaultwarden` per restic nach aldrin |
+| `mail-archiver` | [Mail-Archiver](https://github.com/s1t5/mail-archiver) (s1t5), durchsuchbares Archiv der empfangenden Postfächer auf sunni | ursalia | nur Mesh, Login nur über Pocket ID (Gruppe `mail_archiver_users`); holt alle 5 Minuten per IMAP und löscht nichts ([Mailarchiv](#mailarchiv)) |
 | `bambuddy` | [Bambuddy](https://github.com/maziggy/bambuddy) ([`98ecaf5`](https://github.com/maziggy/bambuddy/tree/98ecaf5020e3a20a5de49859b8ad5a754d5ad85c) von MartinNYHC) | ursalia | über den Reverse Proxy mit SSO (Gruppen `bambuddy_user` / `bambuddy_admin`), danach Bambuddys eigener Login über Pocket ID; Drucker per IP im LAN-Modus; virtueller Drucker für Bambu Studio auf der LAN-Adresse von ursalia (Ports nur im Heimnetz, von außen über die NetBird-Route ins Heimnetz) |
-| `openinvento` | [OpenInvento](https://github.com/openinvento/openinvento) (mrtncode), das echte Inventar | ursalia | über den Reverse Proxy mit SSO (Gruppen `inventar_users` / `inventar_admins`), danach Login über Pocket ID ohne weitere Abfrage; die Finderseite des Moduls publicpage (`/i/…`, `/api/publicpage/scan/…` und `/api/publicpage/label/…`; öffentliche Kollektionen und die Verkaufsseite, `/public/collections/…` und `/public/sales/…` mit ihren API-Pfaden, haben eigene Schalter, an seit 2026-12-22, #2277; die Eigentümer-Pfade `/api/publicpage/entries/…` bleiben hinter SSO) ist öffentlich (`openinvento_publicpage` in `reverse-proxy.tf`, an seit 2026-11-20; das Kontakt-Limit zählt pro Worker, also bis zu 10 Nachrichten pro Stunde und IP, openinvento#168); `inventar` leitet hierher weiter; Image auf dem Host gebaut, kommt nur mit `just openinvento-release <sha>` vom Testsystem hierher |
+| `openinvento` | [OpenInvento](https://github.com/openinvento/openinvento) (mrtncode), das echte Inventar | ursalia | über den Reverse Proxy mit SSO (Gruppen `inventar_users` / `inventar_admins`), danach Login über Pocket ID ohne weitere Abfrage; die Rolle im Inventar „Homelab“ kommt ab dem ersten Build mit Rollen bei jeder Anmeldung aus der Pocket-ID-Gruppe (`inventar-zuhause`: Borrower, `openinvento_zuhause_admins`: Admin, die höchste zählt; `groupRoles` in `hosts/ursalia/openinvento.nix`), `inventar_admins` sind dagegen Admins der Instanz; die Finderseite des Moduls publicpage (`/i/…`, `/api/publicpage/scan/…` und `/api/publicpage/label/…`; öffentliche Kollektionen und die Verkaufsseite, `/public/collections/…` und `/public/sales/…` mit ihren API-Pfaden, haben eigene Schalter, an seit 2026-12-22, #2277; die Eigentümer-Pfade `/api/publicpage/entries/…` bleiben hinter SSO) ist öffentlich (`openinvento_publicpage` in `reverse-proxy.tf`, an seit 2026-11-20; das Kontakt-Limit zählt pro Worker, also bis zu 10 Nachrichten pro Stunde und IP, openinvento#168); `inventar` leitet hierher weiter; Image auf dem Host gebaut, kommt nur mit `just openinvento-release <sha>` vom Testsystem hierher; Ausleihanfragen verschickt sie von `openinvento@homelab.example` (`just openinvento-smtp-secret`) |
 | `openinvento-dev` | OpenInvento, Testsystem aus upstream `main` und unveröffentlichten Branches, mit erfundenen Daten (`just openinvento-dev-reset`) und ohne Backup | ursalia | wie `openinvento`, auch die öffentlichen Seiten; eigener Container, eigene Datenbank, Secrets und eigener Pocket-ID-Client; `just openinvento-image` baut und rollt nur hier aus |
 | `karakeep` | [Karakeep](https://github.com/karakeep-app/karakeep) (Lesezeichen, Smart Lists, KI-Tags) | ursalia | im Mesh direkt (App, Browser-Erweiterung, floccus mit ihren API-Schlüsseln); von außen über den Reverse Proxy: die Weboberfläche nach SSO (`karakeep_users`), die REST-API `/api/v1/` ohne den Login des Proxys (API-Schlüssel); Login nur über Pocket ID |
 | `readeck` | [Readeck](https://codeberg.org/readeck/readeck) (Später-Lesen, OPDS) | ursalia | im Mesh direkt; von außen über den Reverse Proxy: die Weboberfläche nach SSO (`readeck_users` / `readeck_admins`), die Pfade der Apps (`/api/`, `/opds/`, `/bm/`, `/.well-known/`, Freigabelinks unter `/@b/`) ohne Login am Proxy, Readeck prüft seine eigenen Token |
@@ -4313,7 +4735,9 @@ Dienste sind nach Funktion benannt, nicht nach Produkt. Es gibt drei Arten der E
 **Mesh-only-Namen:** Jeder Name ist eine eigene NetBird-DNS-Zone mit einem A-Record auf die Mesh-Adresse (192.0.2.x). Öffentliches DNS kennt sie nicht; das Zertifikat kommt per DNS-01 über deSEC.
 
 **Querschnitt auf allen Linux-Hosts:** vmagent schickt Metriken, Vector schickt journald- und nginx-Logs an grammi. CrowdSec liest die nginx/Traefik-Logs auf den öffentlichen Hosts. restic-Backups gehen in Garage-Buckets auf aldrin, für Paperless zusätzlich append-only zu BorgBase.
-**SMB und Exit-Nodes:** Samba nur für das Mesh (`modules/samba-mesh.nix`) stellt die Freigabe „Paperless“ (Paperless' Consume-Verzeichnis) auf ursalia und „Daten“ auf tummi bereit. aldrin und zummi sind NetBird-Exit-Nodes (`modules/netbird-exit-node.nix`).
+**SMB und Exit-Nodes:** Samba nur für das Mesh (`modules/samba-mesh.nix`) stellt die Freigabe „Paperless“ (die Ordner von Paperless' Consume-Verzeichnis und den Scan-Eingang) auf ursalia und „Daten“ auf tummi bereit. aldrin und zummi sind NetBird-Exit-Nodes (`modules/netbird-exit-node.nix`).
+
+**Scan-Eingang (ursalia):** für einen Stapel Belege im Dokumentenscanner (`hosts/ursalia/scan-inbox.nix`, #2200). Mit dem Profil „Beidseitig“ (beide Seiten) scannen oder, bei Belegen mit unwichtigem Aufdruck auf der Rückseite, mit „Einseitig“ (nur die Vorderseite); die Blätter erscheinen als je ein PDF im Ordner `Scan-Eingang` der Freigabe „Paperless“, ohne leere Seiten und aufrecht gedreht. Jedes in das Ablagefach `Owner`, `Member` oder `Haushalt` darin verschieben, dann legt Paperless es für diesen Eigentümer ab. Im Ablagefach der anderen Person siehst du nur, was du selbst hineingelegt hast. Die Ordner `Scanner` und `Scanner-einseitig` daneben sind nur für den Scanner. Ein zerlegter Stapel bleibt 14 Tage in `/var/lib/scan-inbox/processed`; einer, der sich nicht lesen lässt, landet in `/var/lib/scan-inbox/failed`.
 
 ### Alle Dienste des Inventars
 
@@ -4346,8 +4770,10 @@ Die Module unter `modules/` tragen die gemeinsame Konfiguration aller Hosts; jed
 | [home-wifi.nix](modules/home-wifi.nix) | WLAN im Heimnetz „homelab“: 5 GHz bevorzugt, alle Bänder als Fallback, Passphrase aus sops, optional ein Kabel-Port mit höherer Metrik als Fallback, WLAN-Metriken (`wifi_link_*`) | `services.homeWifi`: `enable`, `interface`, `wiredFallback`; auf tummi |
 | [public-probes.nix](modules/public-probes.nix) | Prüft die öffentlichen Endpunkte aus `inventory.json` von außen mit dem Blackbox-Exporter, über IPv4 und IPv6 getrennt; was jeder Endpunkt antworten muss und welcher Host ihn prüft, steht in `public-probes-targets.nix` (ein öffentlicher Endpunkt ohne Eintrag bricht die Auswertung ab). Job `<host>-public-probes` | `services.publicProbes.enable`, `heartbeat.sopsFile` (Ping an healthchecks.io, solange alle Prüfungen des Hosts bestehen), `local` (Dienste, die auf dem Host selbst über Loopback abgefragt werden, Job `<host>-local-probes`, Alarm LocalProbeDown); #169, #1296 |
 | [opentodo.nix](modules/opentodo.nix) | OpenTodo-Aufgabenverwaltung: systemd-Dienst mit DynamicUser und `StateDirectory`, nur Loopback, Registrierung geschlossen, Setup-Code Pflicht, Web-Push und Karten an; Paket `pkgs/opentodo.nix` (Release-Binary) | `services.opentodo`: `enable`, `package`, `address`, `port`, `baseUrl`, `allowSignup`, `setupCode`, `push`, `maps`, `settings`, `environmentFiles`; #1296 |
+| [nanohub](modules/nanohub/default.nix) | Apple-MDM-Server (NanoMDM, NanoCMD, KMFDDM) mit step-ca als SCEP-CA für seine Geräte und Einmal-Challenges, alles nur Loopback; `nanohub-enroll <gerät>` erzeugt ein Registrierungsprofil; Paket `pkgs/nanohub.nix` (Quell-Build); auf grammi in [nanohub.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/nanohub.nix) | `services.nanohub`: `enable`, `package`, `publicUrl`, `organization`, `identifier`, `accessRights`, `ca`, `apiKeyFile`, `push.*`, `scep.*`; #2268 |
 | [opentodofamily.nix](modules/opentodofamily.nix) | OpenTodoFamily-Haushalts-App auf OpenTodo: systemd-Dienst mit DynamicUser und `StateDirectory`, nur Loopback, der Token-Schlüssel als Credential; Paket `pkgs/opentodofamily.nix` (Quell-Build) | `services.opentodofamily`: `enable`, `package`, `address`, `port`, `publicUrl`, `opentodoUrl`, `opentodoLink`, `timeZone`, `secretKeyFile`, `environmentFiles`; #1637 |
 | [samba-mesh.nix](modules/samba-mesh.nix) | Samba nur fürs Mesh: SMB3, macOS-tauglich, keine Gäste, kein NetBIOS; Passwörter der Samba-Konten aus sops | `services.sambaMesh`: `enable`, `users`; Freigaben, Konten und ACLs bleiben beim Host; auf ursalia und tummi |
+| [scan-inbox.nix](modules/scan-inbox.nix) | Scan-Eingang, den Menschen von Hand sortieren (#2200): zerlegt einen beidseitig oder nur vorn gescannten Stapel in ein PDF je Blatt, entfernt leere Seiten, dreht Seiten aufrecht, legt sie in einen Prüfordner und kopiert, was in ein Ablagefach verschoben wird, in dessen Ziel; Ordnerrechte als POSIX-ACLs | `services.scanInbox`: `scanDirs`, `reviewDir`, `scanWriters`, `reviewers`, `dropBoxes`; Alarme `ScanInboxFailed`, `ScanInboxStale`; Metriken `scan_inbox_*` |
 | [hold.nix](https://github.com/tioan/nixos-git-deploy/blob/v0.2.1/modules/hold.nix) | Input `git-deploy`: Halt für `just try`: `nixos-hold`, Metrik `nixlab_deploy_hold_since_timestamp_seconds`, Warnung in der Login-Shell | `services.gitDeploy.hold`: `enable`, `file`, `commands`, `package`; Lab-Teil in [git-deploy-lab.nix](modules/git-deploy-lab.nix); auch auf cuckoosegg – [Branch vor dem Merge testen](#branch-vor-dem-merge-auf-einem-host-testen) |
 | [try-confirm-watchdog.nix](https://github.com/tioan/nixos-git-deploy/blob/v0.2.1/modules/try-confirm-watchdog.nix) | Input `git-deploy`: zweites Netz von `just try-confirm`: Solange ein Versuch offen ist, nimmt es dessen Weg zurück früher, wenn einige Minuten weder die Mesh-Ziele noch die Default-Gateways geantwortet haben; scharf gestellt nur vom Arm-Skript | `services.gitDeploy.tryConfirm.watchdog`: `enable`, `targets`, `defaultGateways`, `checkInterval`, `pingTimeout`, `cutOffAfter`; auf jedem NixOS-Host, zwei Mesh-Server als Ziele (`profiles/common.nix`) – [Zweites Netz: der Watchdog](#zweites-netz-der-watchdog), #664 |
 | [deploy.nix](modules/deploy.nix) | Die Lab-Policy für das nächtliche Upgrade (Input `git-deploy`): GitHub-Deploy-Key, gepinnter Hostkey, Reboot-Fenster 04:00–06:00 | getrennt vom Mechanismus, damit der wiederverwendbar bleibt |
@@ -4355,6 +4781,7 @@ Die Module unter `modules/` tragen die gemeinsame Konfiguration aller Hosts; jed
 | [drain.nix](modules/drain.nix) | Drain-Modus (#1904): `drain start [Grund]` sorgt dafür, dass der Host vor einem Herunterfahren keine neue Arbeit annimmt (gelistete Services starten nicht, ein pre-build-hook lehnt neue Nix-Builds ab); `drain idle` / `just drained <host>` endet mit 0, sobald laufende Arbeit beendet ist, `drain stop` / `just undrain <host>` beendet den Modus; Zustand in `/run/drain`, nach einem Neustart weg; Login-Warnung und Metriken `nixlab_drain_active`, `nixlab_drain_since_timestamp_seconds`. Wartungsmodus und `nixos-hold` bleiben unverändert | `services.drain`: `enable`, `units`, `nixBuilds`; auf jedem NixOS-Host importiert, auf ursalia aktiv |
 | [nix-cache-lab.nix](modules/nix-cache-lab.nix) | Eigener Binary-Cache in Garage (`s3://nix-cache`): Endpoint, Bucket, Public Key und Read-Key auf jedem Host; auf ursalia der Upload des nächtlichen Prebuilds und seine Schlüssel | der Prebuild selbst: `services.gitDeploy.prebuild` ([Input git-deploy](https://github.com/tioan/nixos-git-deploy/blob/v0.2.1/modules/prebuild.nix): `enable`, `updateInputs`, `hosts`, `dates`, `flakeCheck`, `uploadCommand`, `signingKeyFile`); Secrets aus `just nix-cache-secrets` |
 | [s3-binary-cache.nix](https://github.com/tioan/nixos-s3-binary-cache/blob/v0.1.0/modules/s3-binary-cache.nix) | Input `s3-binary-cache`: ein S3-Bucket als Substituter mit seinen Credentials, vom nächtlichen Upgrade weggelassen, wenn der Endpoint nicht antwortet; das Upload-Werkzeug, das auslässt, was cache.nixos.org signiert hat | `services.s3BinaryCache`: `endpoint`, `bucket`, `region`, `profile`, `credentialsFile`, `publicKey`, `alwaysAllowSubstitutes`, `skipWhenUnreachable` |
+| [proxy-backends.nix](modules/proxy-backends.nix) | Die Listener, die der NetBird-Reverse-Proxy außerhalb von grammi anwählt, neben dem Listener deklariert; prüft, dass auf dem Port ein TLS-nginx-Listener an einer Nicht-Loopback-Adresse lauscht | `lab.proxyBackends.<dienst>.port`; `lib.proxyBackends` sammelt sie in `terraform/netbird/proxy-backends.json` (`just proxy-backends`, Check `proxy-backends`) |
 | [acme.nix](modules/acme.nix) | ACME-Defaults für jeden TLS-Host: DNS-01 gegen deSEC | Token aus `hosts/<host>/desec.yaml` (von Tofu) |
 | [netbird.nix](modules/netbird.nix) | NetBird-Client im Mesh, Registrierung per Setup-Key, lokale Metriken | Setup-Key aus `hosts/<host>/netbird.yaml` (von Tofu) |
 | [netbird-exit-node.nix](modules/netbird-exit-node.nix), [forwarding.nix](modules/forwarding.nix) | Lab-Teil der Exit-Node (aldrin, zummi) und des Forward-Filters (jeder routende Host); die Module selbst kommen aus dem Input [netbird-extras](https://github.com/tioan/nixos-netbird-extras) (#763): gefiltertes Forwarding, Verkehrszähler `netbird_exit_node_*` (ohne `nixlab_`, so liest sie das Dashboard), Schutz für `accept_ra` | `services.netbirdExitNode`: `enable`, `wanInterface`, `client` (`mesh`), `metricPrefix` (`""`); `networking.forwardFilter`: `enable`, `ipv6`, `allow`, `overlayInterfaces`; VM-Tests `forwarding`, `netbird-exit-counters` |
@@ -4364,9 +4791,9 @@ Die Module unter `modules/` tragen die gemeinsame Konfiguration aller Hosts; jed
 | [intruvia.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/intruvia.nix) | Intruvia auf grammi, ein Viewer für die CrowdSec-Alarme des Labs: OCI-Container aus dem Image des Upstreams, Anmeldung über Pocket ID neben einem lokalen `admin`, PostgreSQL-Rolle mit Passwort über Loopback, Traefik-Router für einen Namen, den es nur im Mesh gibt | Image-Pin in `hosts/grammi/container-images.json`, Hash des Release-Bundles in `hosts/grammi/intruvia.json`; Datenbankpasswort aus `hosts/grammi/intruvia.yaml` (`just intruvia-secret`); OIDC-Client in `terraform/pocket-id/intruvia.tf`, sein Secret aus `hosts/grammi/intruvia-oidc.yaml` (`just intruvia-oidc-secret`); `just intruvia-password`; Ablaufdaten der Ingest-Tokens der Hosts in `hosts/grammi/intruvia-tokens.json` (Alarm IntruviaTokenExpiring) |
 | [netbird.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird.nix), [netbird-proxy.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-proxy.nix), [netbird-debug-upload.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-debug-upload.nix), [netbird-geolite.nix](https://github.com/admin/nixlab/blob/main/hosts/grammi/netbird-geolite.nix) | grammis Teil der NetBird-Steuerebene; die Module kommen aus dem Input [netbird-server](https://github.com/tioan/nixos-netbird-server) (#763): Combined-Server auf lokalem PostgreSQL mit Secrets aus sops, Traefik-Router `mesh-*` mit den Middlewares des Labs, Reverse-Proxy hinter Traefiks SNI-Durchreichung, Upload-Server für Debug-Bundles, GeoLite-Alter `nixlab_netbird_geolite_*` | `services.netbirdCombined` (`domain`, Ports, `secretFiles`, `store.engine`, `database.createLocally`, `settings`, `setupPat`, `traefik.*`, `geoliteMetrics.*`), `services.netbirdProxy`, `services.netbirdUpload` (`name` = `netbird-debug-upload`); VM-Tests `netbird-server-combined`, `netbird-server-proxy`, `netbird-server-upload`, Check `netbird-server-eval` |
 | [ssh.nix](modules/ssh.nix) | Wer sich von wo anmelden darf: root nur auf der Mesh-Adresse, TCP-Weiterleitung nur im Mesh, `AllowUsers`; keine sshd-Strafen für die Admin-Geräte | Schlüssel bleiben pro Host |
-| [ssh-user-ca.nix](modules/ssh-user-ca.nix) | SSH-User-CA für die kurzlebigen Zertifikate des Agenten: Principals `agent-read` und `agent-root@<Host>` mit Forced Commands, die ins Journal protokollieren; aus, solange `lab.ssh.userCA.keyFiles` leer ist (#1962) | `lab.ssh.userCA`: `keyFiles`, `maxValiditySeconds`, `readJournalUnits` |
+| [ssh-user-ca.nix](modules/ssh-user-ca.nix) | SSH-User-CA für die kurzlebigen Zertifikate des Agenten: Principals `agent-read` und `agent-root@<Host>` mit Forced Commands, die ins Journal protokollieren; aus, solange `lab.ssh.userCA.keyFiles` leer ist (#1962) | `lab.ssh.userCA`: `keyFiles`, `maxValiditySeconds`, `readJournalUnits`, `readMetrics`, `metricsPort` |
 | [firewall.nix](modules/firewall.nix) | Standardmäßig öffentlich 22/80/443; Hosts überschreiben es: grammi öffnet zusätzlich 8883 (MQTT, ratenbegrenzt), ursalia und tummi nur 22, cuckoosegg nur 22 während des Aufsetzens, remote-collector nichts | das Mesh-Interface ist in netbird.nix vertrauenswürdig |
-| [crowdsec.nix](modules/crowdsec.nix) | CrowdSec-Engine und Firewall-Bouncer, Whitelist für die Lab-Hosts und für Abfragen an den Nix-Cache | Umgehungen für Fehler in den nixpkgs-Modulen, im Kopf dokumentiert |
+| [crowdsec.nix](modules/crowdsec.nix) | CrowdSec-Engine und Firewall-Bouncer mit seinen nftables-Tabellen (was eine gesperrte Adresse behält, `services.crowdsecBanPass`), Whitelists für die Lab-Hosts, für Abfragen an den Nix-Cache und für angemeldete Grafana-Benutzer (`services.crowdsecGrafana`) | Umgehungen für Fehler in den nixpkgs-Modulen, im Kopf dokumentiert |
 | [crowdsec-dynamic-allow.nix](modules/crowdsec-dynamic-allow.nix) | Postoverflow-Whitelist (`LookupHost`) nur für die konfigurierten Szenarien: keine Sperren für die A-Adresse eines DNS-Namens und das Präfix seines AAAA; dazu ein Writer, der prüft, ob der Name auflöst | der dyndns-Name des Heimanschlusses, gesetzt in `crowdsec.nix` (#444) |
 | [crowdsec-intruvia.nix](modules/crowdsec-intruvia.nix) | CrowdSecs IP-Sperren über das HTTP-Notification-Plugin an Intruvia auf grammi; nur aktiv auf einem Host mit seinem Token und solange Intruvia eingeschaltet ist (`enabled` in `hosts/grammi/intruvia.json`) | Token aus `hosts/<host>/crowdsec-intruvia.yaml` (`just intruvia-crowdsec-token <host>`), in die Plugin-Konfiguration als `${INTRUVIA_TOKEN}` aus der Umgebung von crowdsec.service, nie im Store |
 | [networking.nix](modules/networking.nix) | Grundlage der gemieteten VMs: systemd-resolved mit DNS-over-TLS, keine Fallback-Resolver, Router Advertisements im Kernel aus über networkd.nix | über `profiles/public-vm.nix`; die Links kommen aus host-network.nix |
@@ -4375,6 +4802,7 @@ Die Module unter `modules/` tragen die gemeinsame Konfiguration aller Hosts; jed
 | [metrics.nix](modules/metrics.nix) | Prometheus-Exporter pro Host | Schutz über die Firewall statt über Bind-Adressen |
 | [stalwart-dynamic-allow.nix](modules/stalwart-dynamic-allow.nix) | Hält Stalwarts `AllowedIp`-Einträge für einen DNS-Namen aktuell (Timer, `stalwart-cli`): die A-Adresse und das Präfix des AAAA sperrt Stalwart nie, auch ein bestehender `BlockedIp` greift nicht; die Einträge laufen nach `lifetime` ab, wenn kein Lauf sie verlängert; Metriken für aufgelöste Adressen, gültige Einträge und den letzten Lauf | der dyndns-Name des Heimanschlusses auf sunni, `hosts/sunni/stalwart-home-line.nix` (#1019) |
 | [qfeeds.nix](modules/qfeeds.nix) | Holt die Threat-Intelligence-Feeds von Q-Feeds für jede Lizenzstufe (Timer `qfeeds-fetch`, höchstens eine Abfrage alle 20 Minuten): jeden lizenzierten Feed, sobald sein `next_update` vorbei ist, jede Zeile als IP/Netz oder Domain geprüft, eine Liste abgelehnt, wenn sie leer ist oder um mehr als `maxShrink` schrumpft, bei jedem Fehler bleibt die letzte gute Liste; der Schlüssel als Credential nur im `Authorization`-Header; Metriken `nixlab_qfeeds_*`, Alarme `QfeedsAuthRefused`, `QfeedsFetchFailing`, `QfeedsListStale`, Zeile „Threat feeds (Q-Feeds)“ im Dashboard Web & Security. Nur Zählen, nichts sperrt anhand der Listen; Lizenz: nur interne Nutzung | `services.qfeeds`: `enable`, `apiKeyFile`, `apiUrl`, `interval`, `query`, `maxShrink`, `maxListAge`, `listDirectory` und `group` (nur lesbar); auf ursalia, Schlüssel in `hosts/ursalia/qfeeds.yaml` (#1455); VM-Test `qfeeds` |
+| [qfeeds-dns.nix](modules/qfeeds-dns.nix) | Zählt, was eine Domain-Liste von Q-Feeds in AdGuard Home zusätzlich sperren würde, ohne sie als Filter einzutragen (Timer `qfeeds-dns`, alle 10 Minuten): liest aus AdGuards Query-Log nur die ungefiltert beantworteten Anfragen seit dem letzten Lauf (GET, nichts an AdGuard geändert), vergleicht Name und Elterndomains mit der Liste und zählt pro Client-Gruppe; dazu die statische Überdeckung mit einer Referenzliste (HaGeZi TIF, einmal am Tag mit ETag). Keine Domain, kein Client in Labels, Log oder Zustand, nur Zahlen und Hashes mit eigenem Schlüssel; ohne Lizenz für den Feed liest es nichts. Metriken `nixlab_qfeeds_dns_*`, Zeile „Threat feeds (Q-Feeds)“ im Dashboard Web & Security | `services.qfeedsDns`: `enable`, `feed`, `adguardUrl`, `adguardUser`, `adguardPasswordFile`, `clientGroups`, `defaultGroup`, `referenceName`, `referenceUrl`, `referenceInterval`, `interval`, `backfill`, `maxEntries`, `pageSize`; auf ursalia mit dem Login `metrics` und den Gruppen `mesh`/`lan` (#1457); VM-Test `qfeeds` |
 | [textfile-metrics.nix](https://github.com/tioan/nixos-textfile-metrics/blob/v0.1.0/modules/textfile-metrics.nix) | Textfile-Collector von node_exporter; jeder Schreiber läuft als eigener Nutzer und darf nur `<dir>/writers/<name>/` schreiben (#320) | `services.textfileMetrics`: `directory`, `metricPrefix`, `writers.<name>` (Skript, Timer, Ausnahmen als `hardening`), `directories.<name>` für anderswo definierte Units; Root-Jobs (Upgrade, Backup) behalten das Hauptverzeichnis |
 | [hardening.nix](https://github.com/tioan/nixos-textfile-metrics/blob/v0.1.0/modules/hardening.nix) | Ein systemd-Sandbox-Profil für Dienste, Stufen base/standard/strict, Netz none/netlink/loopback/any (#18) | `systemd.services.<name>.hardening`; jede Ausnahme (Capabilities, Geräte, Systemaufrufe, schreibbare Pfade) ist ein Argument, der Kopf sagt, was jede Direktive bricht |
 | [logging.nix](modules/logging.nix) | Begrenzt journald, das sonst bis 4 GB wächst | |
@@ -4398,9 +4826,10 @@ Die Module unter `modules/` tragen die gemeinsame Konfiguration aller Hosts; jed
 | [no-redirects.nix](modules/no-redirects.nix) | Keine ICMP-Redirects, in keiner Richtung (#310) | von `base.nix` für jeden Host und vom gw-remote-Container importiert |
 | [push-deploy.nix](modules/push-deploy.nix) | Nächtliche Push-Deploys von einem Host auf Hosts, die ihre Konfiguration nicht selbst ziehen dürfen (cuckoosegg, remote-collector): auf dem Push-Host gebaut und per SSH eingespielt | das Vertrauen läuft nur in eine Richtung: der Push-Host hält einen Schlüssel für root auf jedem Ziel |
 | [restic-lab.nix](modules/restic-lab.nix), [restic-data.nix](modules/restic-data.nix), [restic-sqlite.nix](modules/restic-sqlite.nix), [restic-sqlite-steps.nix](modules/restic-sqlite-steps.nix) | Der Lab-Teil der restic-Jobs (Ziel Garage auf aldrin, Secrets je Host); `restic-data` sichert eine ganze Datenplatte mit eigenem Bucket (tummi, ursalia); `restic-sqlite` sichert SQLite-Datenbanken als konsistente Kopien statt der Live-Dateien | `services.resticS3.jobs.<name>` aus dem Input `restic-verified` |
+| [syslog-ingest.nix](modules/syslog-ingest.nix) | Syslog über TLS ins VictoriaLogs des Hosts, für ein Gerät ohne Log-Shipper | `services.syslogIngest`: `enable`, `host` (Feld `host` jeder Zeile, egal was die Meldung sagt), `certFile`, `keyFile`, `port` (6514). IPv4 und IPv6, kein UDP, öffnet keinen Firewall-Port |
 | [telemetry-ingest.nix](modules/telemetry-ingest.nix), [telemetry-sender.nix](modules/telemetry-sender.nix) | vmauth als einziger Weg für Metriken und Logs anderer Hosts (Ingest auf grammi, `:8437`, TLS) und die Sender: sobald `hosts/<host>/telemetry.yaml` existiert, schicken vmagent und Vector damit mit einem eigenen Benutzer | ein Benutzer je Sender, nur die nötigen Schreibpfade |
 | [textfile-metrics-lab.nix](modules/textfile-metrics-lab.nix), [intel-gpu-metrics-lab.nix](modules/intel-gpu-metrics-lab.nix) | Die Lab-Seite der Inputs `textfile-metrics` und `intel-gpu-metrics`: Sandbox-Profil, Textfile-Collector mit abgeschotteten Writern, die einzelnen Writer und die Intel-GPU-Brücke auf ursalia | die eigenen Metriken des Labs behalten das Präfix `nixlab_` |
-| [v64-measure.nix](modules/v64-measure.nix) | Misst, was die v64-Blockliste von ipv64.net zusätzlich zu CrowdSec brächte, ohne etwas zu blocken (#171, etwa 30 Tage) | danach: mit Leitplanken blocken oder das Modul entfernen |
+| [blocklist-measure.nix](modules/blocklist-measure.nix) | Zählt eingehende Pakete von Quellen auf IP-Blocklisten zusätzlich zu CrowdSec, ohne etwas zu blocken: je Liste zwei Zählpunkte (`pre` vor CrowdSec und der Firewall, `post` nach beiden) in einer eigenen Tabelle, die Überschneidung mit den Entscheidungen von CrowdSec und zwischen den Listen; behält die letzte gute Liste, lädt nie eine leere (#1456; auf zummi Q-Feeds `malware_ip` von ursalia, etwa 30 Tage; die v64-Liste aus #171 ist entfallen) | `services.blocklistMeasure`: `enable`, `sources.<name>` (`url`, `minEntries`, `description`), `crowdsec.ipv4`/`ipv6` (`table`, `set`); danach je Liste: mit Leitplanken blocken oder streichen |
 | [waf-lab.nix](modules/waf-lab.nix) | Der Lab-Kleber für `waf.nix`: wo der Bouncer-Schlüssel liegt (`hosts/<host>/waf.yaml`, geschrieben von `just waf-key <host>`) | bis die Datei existiert, läuft die AppSec-Engine, aber kein Proxy fragt sie |
 
 Weiter mit: [Hosts & Inventar](#hosts--inventar).
@@ -4423,6 +4852,7 @@ Die Maschinen des Labs, wie NixOS und OpenTofu sie beschreiben, und das Inventar
 
     - [Neuen Host aufnehmen](#neuen-host-aufnehmen)
     - [Für aarch64-linux bauen](#für-aarch64-linux-bauen)
+    - [WLAN- und DNS-Profile für Apple-Geräte](#wlan--und-dns-profile-für-apple-geräte)
 
 -   **Verstehen**: warum es so gebaut ist
 
@@ -4635,6 +5065,88 @@ nix build --eval-store auto --store ssh-ng://zorlock --print-out-paths --impure 
 
 Weiter mit: [NixOS & OpenTofu](#nixos--opentofu).
 
+## WLAN- und DNS-Profile für Apple-Geräte
+
+`just apple-profile` schreibt ein Konfigurationsprofil (`.mobileconfig`) für ein Apple-Gerät: sein WLAN oder mit `--dns` verschlüsseltes DNS für unterwegs. Installiert wird es von Hand, einen MDM-Server gibt es nicht ([admin/nixlab#2267](https://github.com/admin/nixlab/issues/2267)). Code: `scripts/apple-profile.py`.
+
+### WLAN-Datei erzeugen
+
+Auf gusto, im Repo:
+
+```sh
+just apple-profile iphone-example ~/Downloads
+```
+
+- Das Gerät ist ein Host in `inventory.json`: ein Mac-Laptop, ein iPhone, ein iPad oder ein Apple TV mit genau einer WLAN-Schnittstelle. Sein Netz dort bestimmt die SSID: `home-private` ist `homelab`, `home-iot` ist `gummiglen` (`openwrt/wlans.nix`).
+- Das Passwort kommt aus `openwrt/gruffi/secrets.yaml`, nötig ist also der Workstation-Schlüssel (YubiKey oder 1Password).
+- Bei einem Gerät mit DHCP-Reservierung schaltet das Profil die private WLAN-Adresse ab, weil die Reservierung für die Hardware-Adresse gilt. Bei allen anderen überlässt es sie dem Gerät. Mit `--private-address` wählst du selbst, siehe unten.
+- `--json` gibt stattdessen Pfad, Kennungen und Bausteine aus (`schemaVersion` 1), nie das Passwort.
+
+> **Die Datei enthält das Passwort im Klartext**
+>
+> Der Befehl schreibt nicht in einen Git-Checkout. Lösche die Datei nach dem Installieren, auch auf dem Gerät.
+
+### Private WLAN-Adresse
+
+```sh
+just apple-profile iphone-example ~/Downloads --private-address off
+```
+
+Apples Profilformat hat dafür nur einen Schalter, an oder aus:
+
+| Wert | Was das Profil macht |
+| --- | --- |
+| `off` | Schaltet die private Adresse ab, das Gerät nutzt seine Hardware-Adresse. |
+| `fixed` | Schaltet die private Adresse ein. Bei einem neuen Netz mit starker Verschlüsselung, wie allen unseren, nimmt das Gerät dann von selbst **Fest** (Fixed). |
+| `rotating` | Schaltet die private Adresse ein. **Rotierend** (Rotating) kann kein Profil wählen: Stell es nach dem Installieren von Hand auf dem Gerät ein, der Befehl weist darauf hin. |
+
+- Mit `fixed` oder `rotating` greift eine DHCP-Reservierung nicht mehr, das Gerät bekommt eine andere IP-Adresse. Der Befehl warnt davor.
+- Kannte das Gerät das WLAN schon, oder ist es ein Mac, prüf den Wert nach dem Installieren: Apple beschreibt das Einschalten nur für iOS, watchOS und visionOS. Auf dem Gerät lässt er sich jederzeit ändern.
+- Nicht beim Apple TV: tvOS hat keinen solchen Schalter.
+- Gib die Option wieder an, wenn du die Datei neu erzeugst, zum Beispiel für ein neues Passwort.
+
+### DNS-Datei erzeugen
+
+```sh
+just apple-profile iphone-example ~/Downloads --dns
+```
+
+Das schreibt ein zweites, eigenes Profil, `iphone-example-dns.mobileconfig`. Es ist für die Zeit, in der NetBird aus ist: Das Gerät schickt seine DNS-Anfragen dann über TLS an Freifunk München (`resolvers.nix`), ohne die Filter von AdGuard.
+
+- **Geräte:** iPhone, iPad und Mac ab Version 27. Apple TV und Watch haben keine solche Einstellung, der Befehl lehnt sie ab.
+- **Kein Geheimnis:** Die Datei braucht keinen Workstation-Schlüssel und enthält kein Passwort.
+- **Zu Hause:** Im WLAN `homelab` ist die Einstellung aus, AdGuard antwortet wie bisher. Die Regel richtet sich nach dem WLAN-Namen. Am Kabel oder in einem anderen WLAN zu Hause ist die Einstellung an.
+- **Mit NetBird:** Das DNS von NetBird hat Vorrang: Mesh-Namen lösen auf, und AdGuard sieht die Anfragen (getestet auf iphone-example, 2026-12-24). Apples Schema kennt dafür keine Regel, nach einem großen Update von iOS oder NetBird also noch einmal prüfen.
+- **Rückfall:** `AllowFailover` ist an. Antwortet Freifunk München nicht, nutzt das Gerät den DNS-Server des Netzes, in dem es ist, unverschlüsselt und ohne Hinweis. Ohne den Rückfall gäbe es in einem Netz, das DNS über TLS sperrt, gar kein DNS, und die Anmeldeseite eines Hotel-WLANs ginge vielleicht nicht auf.
+
+### Installieren
+
+#### iPhone, iPad
+
+1. Die Datei per AirDrop schicken und annehmen.
+2. Einstellungen öffnen, **Profil geladen** antippen (oder Allgemein > VPN und Geräteverwaltung).
+3. **Installieren** antippen, den Code eingeben und die Warnung bestätigen: Das Profil ist nicht signiert.
+
+#### Mac
+
+1. Die Datei doppelklicken.
+2. System Settings > General > Device Management öffnen, das Profil doppelklicken und installieren.
+
+#### Apple TV
+
+Die Datei mit Apple Configurator auf dem Mac installieren, mit dem das Apple TV gekoppelt ist. Nicht **Prepare** wählen: Das löscht das Gerät.
+
+### Ändern oder entfernen
+
+- **Neues Passwort oder neuer DNS-Server:** Datei neu erzeugen und genauso installieren. Die Kennungen bleiben gleich, sie ersetzt also das installierte Profil.
+- **Entfernen:** Das Profil dort löschen, wo es aufgeführt ist. WLAN und DNS sind eigene Profile, eins kann also ohne das andere weg. Ohne das WLAN-Profil vergisst das Gerät dieses WLAN, außer es kennt es auch vom Verbinden von Hand.
+
+### Arbeitsgeräte
+
+Der Befehl funktioniert auch für die Geräte unter dem MDM des Arbeitgebers. Dieses MDM kann von Hand installierte Profile verbieten und die installierten mit Namen auflisten. Sind sie verboten, das WLAN von Hand verbinden (`just wifi-qr homelab`).
+
+Das DNS-Profil kann dem VPN des Arbeitgebers in die Quere kommen: Namen, die es nur dort gibt, lösen dann vielleicht nicht auf. Der Befehl gibt dazu einen Hinweis aus. Passiert das, das DNS-Profil entfernen.
+
 ## NixOS & OpenTofu
 
 Ja, beides ist verdrahtet – über das Repo als gemeinsame Schnittstelle. OpenTofu verwaltet das, was außerhalb der Maschinen per API existiert (NetBird-Account, deSEC-Tokens, Pocket-ID-Gruppen); NixOS verwaltet die Maschinen. Die beiden reden nie direkt miteinander: Tofu läuft nur auf dem MacBook über `just`, Nix wertet nie Tofu-State aus.
@@ -4709,6 +5221,12 @@ Der Ablauf für einen neuen Host: Tofu legt den Setup-Key an, `just netbird-key`
 | Richtung | Datei | Erzeugt von | Gelesen von | Inhalt |
 | --- | --- | --- | --- | --- |
 | gemeinsam | `hosts/grammi/proxy-services.json` | von Hand | `terraform/netbird/reverse-proxy.tf` (`jsondecode(file(...))`) und `topology.nix` | Name → App, Port, Gruppen der Reverse-Proxy-Dienste |
+
+#### proxy-backends.json
+
+| Richtung | Datei | Erzeugt von | Gelesen von | Inhalt |
+| --- | --- | --- | --- | --- |
+| NixOS → Tofu | `terraform/netbird/proxy-backends.json` | `just proxy-backends` (`lib.proxyBackends` aus `lab.proxyBackends` der Hosts, `modules/proxy-backends.nix`), `schema` 1 | `terraform/netbird/reverse-proxy.tf` (`local.backend`) | Dienst → Host und Port des Listeners, den der Proxy außerhalb von grammi anwählt; `checks.proxy-backends` schlägt fehl, solange die Datei veraltet ist, `just netbird-apply` muss der Port-Änderung trotzdem folgen |
 
 #### GitHub-Deploy-Key
 
@@ -4827,6 +5345,7 @@ Beide Macs sind Peers im NetBird-Mesh, bekommen ihren Client aber auf zwei versc
 - Das **Client-Binary** kommt aus dem Input `nixpkgs-netbird`, dem Pin, den der NetBird-Server auf grammi und alle NixOS-Clients nutzen. Das ganze Mesh zieht gemeinsam mit `nix flake update nixpkgs-netbird` um – Server zuerst, dann die Clients.
 - Die **Anmeldung** läuft unbeaufsichtigt: `netbird-login` registriert sich einmal mit einem Einmal-Setup-Key aus `hosts/zorlock/netbird.yaml` (sops, `just netbird-key zorlock`). Danach ist der Key verbraucht, die Identität des Peers liegt in `/var/lib/netbird/config.json`.
 - **Rosenpass** schaltet derselbe Job aus (seit 2026-10-24 im ganzen Mesh dauerhaft aus, siehe unten), den lokalen Prometheus-Endpunkt des Clients (`127.0.0.1:9191`, von vmagent abgefragt) ein – das nix-darwin-Modul hat kein `config.d` wie das NixOS-Modul.
+- **Verkehr pro Peer:** Dieser Endpunkt hat keine Verkehrszähler, deshalb macht ein dritter launchd-Job, `netbird-status-metrics`, jede Minute aus `netbird status --json` Reihen `nixlab_netbird_peer_*` (Bytes pro Peer und Pfad, letzter Handshake) und schreibt sie in das Textfile-Verzeichnis von node_exporter. Es ist dasselbe jq-Programm wie im State-Metrics-Job `netbird-status` der Linux-Hosts (`lib/netbird-status-metrics.nix`); der Alarm `NetbirdStatusMetricsStale` meldet, wenn er stehen bleibt.
 - Nach einem Neustart kommt zorlock erst ins Mesh, wenn FileVault entsperrt ist (per SSH aus dem Heim-LAN), weil der Daemon auf dem Datenvolume liegt. Über WLAN klappte das Entsperren im Test vom 2026-11-06 mit „Limit IP Address Tracking“ und „Private Wi-Fi Address“ aus, mit beiden an nicht. Beide wurden zusammen geändert; ob es eine davon allein tut, ist nicht bekannt.
 - **macOS-Updates** installiert `just upgrade-macos zorlock` (nie unbeaufsichtigt). `softwareupdate --restart` startet mit einem Authenticated Restart neu: Beim Update 27.2 → 27.2.1 am 2026-11-25 kam zorlock ohne FileVault-Abfrage von selbst wieder ins Mesh, 234 s nach dem Wegfallen. Falls das einmal nicht klappt, bleibt das Entsperren aus dem Heim-LAN; das Rezept startet deshalb nur, wenn zorlocks aktuelle LAN-Adresse von hier antwortet, und nennt den Befehl dafür.
 - **Apple-Inhaltscaching** (`hosts/zorlock/content-caching.nix`): zorlock behält Downloads von macOS, iOS, App Store und iCloud (zusammen bis 40 GB) und gibt sie an Geräte im eigenen Subnetz weiter. Er füllt sich bei Bedarf, ein Vorladen gibt es nicht. Limit und Inhalte kommen aus einem Konfigurationsprofil, `/etc/nixlab/content-caching.mobileconfig`, das auf zorlock von Hand installiert wird (nach einer Änderung erneut). `AssetCacheLocatorUtil` zeigt auf einem Mac, ob er den Cache findet.
@@ -4890,7 +5409,7 @@ gusto wurde bewusst schlank aufgesetzt (2026-10-21): keine App-Liste aus der alt
 
 Projektregel: Konfiguration liegt unter `~/.config/<tool>`, wo immer das Tool es unterstützt – zsh (`ZDOTDIR=~/.config/zsh`), git (`~/.config/git/config`), Ghostty, tmux, direnv. Ein Tool ohne XDG-Unterstützung behält die echte Datei am klassischen Ort und bekommt einen Link `~/.config/<tool>` darauf, z. B. `~/.config/ssh → ~/.ssh`. Daten landen in `~/.local/share`, Zustand (zsh-Verlauf) in `~/.local/state`. Seit 2026-12-12 gilt die strengere Regel aus den [Konventionen](#konventionen-1): XDG ist verbindlich, der Link ist nur der Ausweg für Tools, die sich nicht umlenken lassen.
 
-Dokumentierte Ausnahme, HyprMac (2026-12-17, [#1433](https://github.com/admin/nixlab/issues/1433)): HyprMac legt seinen Ordner fest auf `~/Library/Application Support/HyprMac` (`ConfigStore.configDir`, geprüft gegen main bei 40df20a, v0.30.1); es gibt keine Umgebungsvariable, kein Flag und keinen defaults-Schlüssel, und auch `state.json` liegt dort. Das Upstream-Issue [zacharytgray/HyprMac#134](https://github.com/zacharytgray/HyprMac/issues/134) bittet um eine wählbare Trennung von Konfiguration und Zustand (`$XDG_STATE_HOME` oder ein defaults-Schlüssel); bis zur Antwort bleibt der Ordner. Ausweg: Der ganze Ordner darf ein Link sein, z. B. der echte Ordner unter `$XDG_CONFIG_HOME/hyprmac` und `~/Library/Application Support/HyprMac` zeigt darauf. Links auf einzelne Dateien gehen nur für `config.json` und `monitor-config.json`, nicht für `state.json` und `layout-snapshots.json`, weil HyprMac sie atomar neu schreibt und der Link dabei verloren geht.
+Dokumentierte Ausnahme, HyprMac (2026-12-17, [#1433](https://github.com/admin/nixlab/issues/1433)): HyprMac legt seinen Ordner fest auf `~/Library/Application Support/HyprMac` (`ConfigStore.configDir`, geprüft gegen main bei 40df20a, v0.30.1); es gibt keine Umgebungsvariable, kein Flag und keinen defaults-Schlüssel, und auch `state.json` liegt dort. Eine wählbare Trennung von Konfiguration und Zustand hat Upstream am 2026-12-24 abgelehnt ([zacharytgray/HyprMac#134](https://github.com/zacharytgray/HyprMac/issues/134)): Release- und Debug-Builds teilen sich den Ordner und seine Sperrdatei, Statusleisten-Skripte lesen dort `state.json`, und `$XDG_STATE_HOME` ist bei Apps, die aus dem Finder oder beim Anmelden starten, meist nicht gesetzt. Der Ordner bleibt. gusto verlinkt `config.json` und `monitor-config.json` einzeln (Home Manager), echte Dateien darin sind also nur die erzeugten. Alternative: Der ganze Ordner darf ein Link sein, z. B. der echte Ordner unter `$XDG_CONFIG_HOME/hyprmac` und `~/Library/Application Support/HyprMac` zeigt darauf. Links auf einzelne Dateien gehen nur für `config.json` und `monitor-config.json`, nicht für `state.json` und `layout-snapshots.json`, weil HyprMac sie atomar neu schreibt und der Link dabei verloren geht.
 
 Der `PATH` bekommt genau ein persönliches Verzeichnis, `~/.local/bin`: `GOBIN` zeigt dorthin, `CARGO_INSTALL_ROOT` ist `~/.local`, und `uv tool install` nutzt es von sich aus. `GOPATH` und `CARGO_HOME` liegen unter `~/.local/share`. Kein `~/go/bin`, `~/.cargo/bin` oder pnpm-Pfad mehr.
 
@@ -4942,7 +5461,7 @@ Vier gemietete VMs (grammi, zummi, aldrin, sunni) tragen die öffentlichen Diens
 | aldrin | NixOS, gemietete VM | Garage S3 (`s3.aldrin.homelab.example`), `garage-ui`, Backup-Ziel für restic, Doku-Site (`doku`), Immich Public Proxy (`fotos` von außen), OpenCloud (`cloud`), Chhoto URL (`short.homelab.example`) | Eigenes garage-ui-Paket aus dem Upstream (`pkgs/garage-ui.nix`, seit 0.13.0 kein Fork mehr); Secure Boot mit lanzaboote: UEFI (Proxmox-OVMF bei realtox), eigener PK/KEK offline in sops (`hosts/aldrin/secureboot-{pk,kek}.yaml`), nur der db-Schlüssel des Hosts eingerollt, keine Microsoft-Schlüssel; seit 2026-12-15 an (user), Setup Mode aus, per SSH geprüft (#418) |
 | sunni | NixOS, gemietete VM (eth-fra) | Mail: Stalwart für homelab.example, personal.example und family.example (ersetzt mailbox.org, #853) | Der Backup-MX ist Postfix auf aldrin; vTPM vorhanden, aber ungenutzt, kein LUKS (Entscheidung 2026-12-05); den Vertrag nennt das [Inventar](#inventar) |
 | gw-remote | NixOS-Container in der Konfiguration von aldrin (`containers.gw-remote`, `hosts/gw-remote/`) | OpenVPN-Server für den Router ER7206 am Remote-Standort, NetBird-Routing-Peer in dessen Netze (#84) | Keine eigene Flake-Konfiguration; fällt aus, wenn aldrin ausfällt |
-| ursalia | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Paperless-ngx 3 + paperless-gpt (`paperless`), HealthLog (`healthlog`), Immich (`fotos`), Karakeep (`karakeep`), Readeck (`readeck`), Atuin-Sync (`atuin`), OpenInvento (`openinvento`, Testsystem `openinvento-dev`), Bambuddy (`bambuddy`), AdGuard Home (`dns`, `adguard`), ph-intercept (`intercept`), Doku-Site (`doku`), Samba für den Scanner, Routing-Peer ins Heim-LAN, Build-Host für cuckoosegg und remote-collector, ESPHome-Build-Server für Home Assistant (nur Heim-LAN, Port 6055), Claude-Code-Brücke zum NanoKVM Go+ (nur bei Bedarf) | LUKS + btrfs via disko, TPM-Unlock, Secure Boot (lanzaboote), nur Kabel (kein WLAN seit 2026-11-02; die AX211 bleibt für Bluetooth), eigene CrowdSec-Engine nur für die NetBird-Proxy-Listener mit öffentlichen Pfaden (#503) |
+| ursalia | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Paperless-ngx 3 + paperless-gpt (`paperless`), HealthLog (`healthlog`), Mail-Archiver (`mail-archiver`), Vaultwarden-Pilot (`vaultwarden`), Immich (`fotos`), Karakeep (`karakeep`), Readeck (`readeck`), Atuin-Sync (`atuin`), OpenInvento (`openinvento`, Testsystem `openinvento-dev`), Bambuddy (`bambuddy`), AdGuard Home (`dns`, `adguard`), ph-intercept (`intercept`), Doku-Site (`doku`), Samba für den Scanner, Routing-Peer ins Heim-LAN, Build-Host für cuckoosegg und remote-collector, ESPHome-Build-Server für Home Assistant (nur Heim-LAN, Port 6055), Claude-Code-Brücke zum NanoKVM Go+ (nur bei Bedarf) | LUKS + btrfs via disko, TPM-Unlock, Secure Boot (lanzaboote), nur Kabel (kein WLAN seit 2026-11-02; die AX211 bleibt für Bluetooth), eigene CrowdSec-Engine nur für die NetBird-Proxy-Listener mit öffentlichen Pfaden (#503) |
 | tummi | NixOS, Bare Metal (ASRock NUC BOX-1260P) | Dateien kopieren und sortieren: 8 TB auf `/data`, SMB-Freigabe „Daten“ im Mesh, ganz `/data` gesichert nach Garage auf aldrin; die Tests des KI-Agenten (VM-Tests, Container, VMs – Benutzer `agent-test`, siehe [gusto](#agent-gate)) | Aufbau wie ursalia (disko, TPM-Unlock, Secure Boot), WLAN mit Kabel als Fallback, keine Dienste nach außen |
 | cuckoosegg | NixOS, VM auf dem Hackspace-Proxmox | NetBird-Routing-Peer in die Hackspace-Netze | Gruppe `hackspace-devices` statt `servers`, kein Repo/Deploy-Key, wird per Push deployed; Legacy-BIOS mit GRUB (Stand der Prüfung vom 2026-11-17), kein Secure Boot (#418) |
 | remote-collector | NixOS, Bare Metal (Acer Veriton N4680GT) am Remote-Standort | Syslog und Metriken von Omada-Router und Synology der Remote, bleiben auf der Box: eigenes VictoriaMetrics, VictoriaLogs, Grafana (#622) | Aufbau wie tummi (disko, TPM-Entsperrung, Secure Boot mit lanzaboote), dazu SSH im initrd als Entsperr-Rückfall; NetBird-Gruppe `remote-appliances`, erreicht nichts im Mesh; kein Repo/Deploy-Key, wird von ursalia gepusht; nichts geht an grammi, eigenes Disk-Alerting an ntfy.sh ([Monitoring](#remote-collector-eigenes-alerting), #804) |
@@ -4983,7 +5502,7 @@ Was in einem Host-Verzeichnis liegt und wer es schreibt. Nicht jeder Host hat je
 | `github-deploy.pub` | öffentlicher Teil, von `terraform/github` gelesen | `just github-key <host>` |
 | weitere `*.yaml` | sops-Dateien einzelner Dienste, z. B. `netbird-server.yaml`, `netbird-proxy.yaml` (grammi), `push-cuckoosegg.yaml` (ursalia) | ihre Rezepte, z. B. `just netbird-server-secrets`, `just netbird-proxy-token` |
 | `push-key.pub` | öffentlicher Schlüssel für den Push-Deploy (nur cuckoosegg) | `just cuckoosegg-push-key` |
-| `dashboards/*.json` | Grafana-Dashboards (nur grammi) | von Hand, `topology.json` per `just topology` |
+| `dashboards/<Ordner>/*.json` | Grafana-Dashboards (nur grammi), ein Verzeichnis je Grafana-Ordner (`dashboards/folders.nix`); `overview.json`, das Start-Dashboard, liegt darüber | von Hand, `hosts/topology.json` per `just topology` |
 | `proxy-services.json` | Dienste hinter dem Reverse Proxy (nur grammi) | von Hand, gelesen von Tofu und `topology.nix` |
 
 Weiter mit: [Inventar](#inventar).
@@ -4998,11 +5517,11 @@ Was heute drinsteht, zeigt die [Lagekarte](#lagekarte): jeder Host und jeder Die
 | --- | --- |
 | `inventory.json` | Die Daten. JSON, damit Nix (`builtins.fromJSON`) und OpenTofu (`jsondecode`) sie beide ohne Umweg lesen. |
 | [`lib/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/inventory.nix) aus [nixos-homelab-inventory](https://github.com/tioan/nixos-homelab-inventory) | Format (`spec`), Validierung, abgeleitete Sicht, Generator für das JSON-Schema (`mkInventory`, der Flake-Input `homelab-inventory`). |
-| `lib/inventory-lab.nix` | Der Lab-Teil: Mesh-Domain, die OpenWrt-Hosts, die Felder `dnsGroup` und `web`, die gruffi-Uplink-Regel und die Web-Regeln. Damit stellt `flake.nix` `lib.inventory` bereit. |
+| `lib/inventory-lab.nix` | Der Lab-Teil: Mesh-Domain, die OpenWrt-Hosts, die Felder `dnsGroup` und `web`, die gruffi-Uplink-Regel und die Web-Regeln. Damit baut `lib/outputs/inventory.nix` `lib.inventory`. |
 | `inventory.schema.json` | JSON-Schema für den Editor (Vervollständigung, Hover-Hilfe, Fehler direkt im Text). Generiert, nie von Hand ändern. |
 | [`tests/inventory.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/tests/inventory.nix) des Inputs, `tests/inventory-lab.nix` | Tests für die Validierung: ein vollständiges Beispielinventar und ein Fall je Regel; die Lab-Felder und -Regeln auf derselben Grundlage. |
 | [`lib/software.nix`](https://github.com/tioan/nixos-homelab-inventory/blob/v0.1.0/lib/software.nix) des Inputs | Was die Dienste betreiben, gelesen aus den Host-Konfigurationen (`lib.software`, `just services`). |
-| `flake.nix` | `lib.inventory`, die Checks und `programs.ssh.knownHosts` für jeden Host (NixOS und nix-darwin). |
+| `checks/`, `profiles/known-hosts.nix` | Die Checks und `programs.ssh.knownHosts` für jeden Host (NixOS und nix-darwin). |
 
 Faustregel für den Inhalt: **nur, was sich nicht aus einer Config ableiten lässt.** OS, Architektur, CPU/RAM, Mesh-Adresse und Exporter bleiben draußen; die liest `topology.nix` aus `nixosConfigurations`. Version, Lizenz und Sprache eines Dienstes kommen aus seinem Paket und werden nicht eingetragen. Was ein Dienst *braucht* und wohin seine Daten *gehören*, ist Absicht und keine Config – das steht hier drin (`dependsOn`, `backup`). Jede Beziehung steht **nur in einer Richtung** drin; die Gegenrichtung wird abgeleitet, damit beide nicht auseinanderlaufen können.
 
@@ -8269,33 +8788,43 @@ Jeder von Hand gebumpte Pin hat einen Alarm, der sagt, wann er dran ist ([#553](
 | `sops-nix` | main | alle | nein – von Hand, Diff gelesen (läuft als root mit allen Secrets) | – |
 | `nixpkgs-netbird` | nixos-unstable | NetBird-Server und die Clients der NixOS-Hosts und von zorlock (gusto: `netbirdio-tap`) | nein – bei einem Sicherheitshinweis, für eine benötigte Funktion oder zwei Minor-Versionen Rückstand, sonst höchstens monatlich; NetBird-VM-Tests, Postgres-Dump, Server zuerst, dann Clients ([#293](https://github.com/admin/nixlab/issues/293)) | keins – stabile Branches bekommen nach der Abzweigung kein neueres NetBird |
 | `nixpkgs-pocketid` | nixos-26.11 | zummi (pocket-id-Paket) | nein | keiner – der IdP bleibt absichtlich aus dem nächtlichen Update; der Pin folgt `nixpkgs` zu jedem neuen Release-Zweig, und der zummi-Build schlägt fehl, solange er auf einem anderen Release steht |
+| `nixpkgs-stalwart` | nixos-unstable | sunni: `stalwart-cli` und die Basis des Stalwart-Pakets (`pkgs/stalwart-sendas.nix`) | nein – von Hand; die Server-Version von sunni wechselt in `pkgs/stalwart-sendas.nix`, nach Lesen der Release Notes | zurück auf den Release-Zweig, sobald er mindestens die laufende Version hat |
+| `stalwart-module` | Commit eines offenen nixpkgs-PRs (`flake = false`) | sunni: das NixOS-Modul für Stalwart 1.x aus [NixOS/nixpkgs#552103](https://github.com/NixOS/nixpkgs/pull/552103); das von nixpkgs schreibt noch die Konfiguration von 0.15 | nein | sobald der PR im Release-Zweig ist, dem `nixpkgs` folgt |
 | `disko` | main | ursalia, tummi, remote-collector (alle Mounts) | nein | – |
-| `lanzaboote` | v1.2.0 | ursalia, tummi, aldrin, grammi, remote-collector (Secure Boot) | nein | – |
-| `textfile-metrics` | v0.1.0 (eigener öffentlicher Flake) | alle NixOS-Hosts: die abgeschotteten Textfile-Writer, ihr Sandbox-Profil und die einzelnen Writer; die anderen eigenen Flakes unten bauen darauf auf | nein – per Tag, `just bump textfile-metrics <tag>`, signierter Commit | – |
-| `restic-verified` | v0.2.0 (eigener öffentlicher Flake) | restic-Module der NixOS-Hosts und von zorlock: Prüfung, S3-Jobs, btrfs-Snapshots | nein – per Tag, `just bump restic-verified <tag>` | – |
-| `git-deploy` | v0.3.0 (eigener öffentlicher Flake) | das Pull-Deploy jedes Hosts: das signaturgeprüfte nächtliche Update, sein Prebuild und der Weg zurück | nein – per Tag, `just bump git-deploy <tag>`; nie in den nächtlichen `updateInputs` | – |
-| `maintenance-mode` | v0.1.0 (eigener öffentlicher Flake) | Hosts mit nginx oder Traefik: Wartungsmodus und Fehlerseiten | nein – per Tag, `just bump maintenance-mode <tag>` | – |
-| `s3-binary-cache` | v0.1.0 (eigener öffentlicher Flake) | Hosts, die den S3-Binary-Cache nutzen: Substituter, Zugangsdaten, Upload-Werkzeug | nein – per Tag, `just bump s3-binary-cache <tag>` | – |
-| `netbird-extras` | v0.1.0 (eigener öffentlicher Flake) | die Exit-Nodes (aldrin, zummi), der Forward-Filter und grammis Gruppen-Sync | nein – per Tag, `just bump netbird-extras <tag>` | – |
-| `netbird-server` | v0.1.0 (eigener öffentlicher Flake) | grammi: der kombinierte NetBird-Server, der Reverse Proxy und der Upload-Server für Debug-Bundles (`hosts/grammi/netbird*.nix`); die NetBird-Pakete bleiben aus `nixpkgs-netbird` | nein – per Tag, `just bump netbird-server <tag>` | – |
-| `nixos-agent-gate` | v0.1.0 (eigener öffentlicher Flake) | tummi und grammi: die Benutzer des Agenten zum Testen und Lesen und das VM-Modul (`hosts/tummi/agent-test.nix`, `hosts/grammi/agent-read.nix`, `modules/agent-vm-lab.nix`); gusto: das Agent-Gate (`hosts/gusto/agent-gate.nix`); seine Darwin-Inputs folgen `nixpkgs-darwin` und `nix-darwin` | nein – per Tag, `just bump nixos-agent-gate <tag>` | – |
-| `homelab-inventory` | v0.1.0 (eigener öffentlicher Flake) | Validator des Inventars, Software-Sicht, `inventory-collect` und die Lab-Karte, bei der Auswertung von jedem Host gelesen | nein – per Tag, `just bump homelab-inventory <tag>` | – |
-| `intel-gpu-metrics` | v0.1.0 (eigener öffentlicher Flake) | ursalia: Intel-GPU-Last aus `intel_gpu_top` als Textfile-Metriken | nein – per Tag, `just bump intel-gpu-metrics <tag>` | – |
-| `disk-rescue` | v0.1.0 (eigener öffentlicher Flake) | tummi: bildet alte Platten einmal mit ddrescue ab und hängt die Abbilder schreibgeschützt ein | nein – per Tag, `just bump disk-rescue <tag>` | – |
+| `lanzaboote` | Tag | ursalia, tummi, aldrin, grammi, remote-collector (Secure Boot) | nein | – |
+| `textfile-metrics` | Tag (eigener öffentlicher Flake) | alle NixOS-Hosts: die abgeschotteten Textfile-Writer, ihr Sandbox-Profil und die einzelnen Writer; die anderen eigenen Flakes unten bauen darauf auf | nein – per Tag, `just bump textfile-metrics <tag>`, signierter Commit | – |
+| `restic-verified` | Tag (eigener öffentlicher Flake) | restic-Module der NixOS-Hosts und von zorlock: Prüfung, S3-Jobs, btrfs-Snapshots | nein – per Tag, `just bump restic-verified <tag>` | – |
+| `git-deploy` | Tag (eigener öffentlicher Flake) | das Pull-Deploy jedes Hosts: das signaturgeprüfte nächtliche Update, sein Prebuild und der Weg zurück | nein – per Tag, `just bump git-deploy <tag>`; nie in den nächtlichen `updateInputs` | – |
+| `maintenance-mode` | Tag (eigener öffentlicher Flake) | Hosts mit nginx oder Traefik: Wartungsmodus und Fehlerseiten | nein – per Tag, `just bump maintenance-mode <tag>` | – |
+| `crowdsec-waf` | Tag (eigener öffentlicher Flake) | die öffentlichen Hosts: die CrowdSec-AppSec-WAF für nginx und Traefik (`modules/waf-lab.nix`) | nein – per Tag, `just bump crowdsec-waf <tag>` | – |
+| `s3-binary-cache` | Tag (eigener öffentlicher Flake) | Hosts, die den S3-Binary-Cache nutzen: Substituter, Zugangsdaten, Upload-Werkzeug | nein – per Tag, `just bump s3-binary-cache <tag>` | – |
+| `netbird-extras` | Tag (eigener öffentlicher Flake) | die Exit-Nodes (aldrin, zummi), der Forward-Filter und grammis Gruppen-Sync | nein – per Tag, `just bump netbird-extras <tag>` | – |
+| `netbird-server` | Tag (eigener öffentlicher Flake) | grammi: der kombinierte NetBird-Server, der Reverse Proxy und der Upload-Server für Debug-Bundles (`hosts/grammi/netbird*.nix`); die NetBird-Pakete bleiben aus `nixpkgs-netbird` | nein – per Tag, `just bump netbird-server <tag>` | – |
+| `nixos-agent-gate` | Tag (eigener öffentlicher Flake) | tummi und grammi: die Benutzer des Agenten zum Testen und Lesen und das VM-Modul (`hosts/tummi/agent-test.nix`, `hosts/grammi/agent-read.nix`, `modules/agent-vm-lab.nix`); gusto: das Agent-Gate (`hosts/gusto/agent-gate.nix`); seine Darwin-Inputs folgen `nixpkgs-darwin` und `nix-darwin` | nein – per Tag, `just bump nixos-agent-gate <tag>` | – |
+| `homelab-inventory` | Tag (eigener öffentlicher Flake) | Validator des Inventars, Software-Sicht, `inventory-collect` und die Lab-Karte, bei der Auswertung von jedem Host gelesen | nein – per Tag, `just bump homelab-inventory <tag>` | – |
+| `dnscontrol` | Tag (eigener öffentlicher Flake) | alle NixOS-Hosts: DNS-Einträge aus den Host-Konfigurationen, für DNSControl nach `dns/generated.js` geschrieben | nein – per Tag, `just bump dnscontrol <tag>` | – |
+| `intel-gpu-metrics` | Tag (eigener öffentlicher Flake) | ursalia: Intel-GPU-Last aus `intel_gpu_top` als Textfile-Metriken | nein – per Tag, `just bump intel-gpu-metrics <tag>` | – |
+| `bitkasten-fetch` | Tag (eigener öffentlicher Flake) | ursalia: holt Dokumente nach Paperless (`hosts/ursalia/bitkasten.nix`) | nein – per Tag, `just bump bitkasten-fetch <tag>` | – |
+| `shelly-cert-push` | Tag (eigener öffentlicher Flake) | ursalia: Let's-Encrypt-Zertifikate für die Shelly-Geräte (`hosts/ursalia/shelly-cert-push.nix`) | nein – per Tag, `just bump shelly-cert-push <tag>` | – |
+| `disk-rescue` | Tag (eigener öffentlicher Flake) | tummi: bildet alte Platten einmal mit ddrescue ab und hängt die Abbilder schreibgeschützt ein | nein – per Tag, `just bump disk-rescue <tag>` | – |
+| `testbed` | Tag (eigener öffentlicher Flake) | nur Checks, kein Host: OIDC-Provider, Reverse Proxies, Datenbanken und ein Browser als NixOS-VM-Tests (`tests/testbed/`) | nein – per Tag, `just bump testbed <tag>` | – |
 | `nixpkgs-darwin`, `nix-darwin` | nixpkgs-26.11, nix-darwin-26.11 | zorlock, gusto | ja – ursalias Prebuild, optionale Gruppe `darwin`: erst wenn die Systeme beider Macs auf zorlock gebaut haben | – |
 | `home-manager` | release-26.11 | gusto (Dotfiles) | ja – in der Gruppe `darwin`, mit `nix-darwin` | – |
 | `nix-homebrew` | main | Macs mit Homebrew (gusto): das Modul, das Homebrew installiert | nein – `just mac-upgrade` | – |
 | `homebrew-core`, `homebrew-cask` | main (`flake = false`) | Macs mit Homebrew: die festgeschriebenen Taps | nein – `just mac-upgrade` | – |
 | `netbirdio-tap` | main (`flake = false`) | gusto: NetBird-App (Cask `netbird-ui`) | nein – `just mac-upgrade` | – |
 | `stablyai-orca-tap` | main (`flake = false`) | gusto: Orca (Cask `orca`), gepinnt von `apps` | nein – `just mac-upgrade` | – |
-| `darwin-apps` | v0.1.0 (eigener öffentlicher Flake) | die Macs: Software als Daten (`apps.json`), die Homebrew-Regeln, das Werkzeug `apps`, `darwin-rebuild-guard` | nein – per Tag, `just bump darwin-apps <tag>` | – |
+| `darwin-apps` | Tag (eigener öffentlicher Flake) | die Macs: Software als Daten (`apps.json`), die Homebrew-Regeln, das Werkzeug `apps`, `darwin-rebuild-guard` | nein – per Tag, `just bump darwin-apps <tag>` | – |
 | `admin-formulae-tap` | main (`flake = false`) | gusto: universal-clipboard-doctor (eigener Homebrew-Tap) | nein – `just mac-upgrade` | – |
+| `timothefcn-tap` | main (`flake = false`) | gusto: rbw-ng, der Client des Vaultwarden-Piloten (Homebrew-Tap) | nein – `just mac-upgrade` | – |
 | `yetidevworks-drydock-tap` | main (`flake = false`) | gusto: drydock (Homebrew-Tap), gepinnt von `apps` | nein – `just mac-upgrade` | – |
 | `hyprmac` | main | gusto: der Tiling-Fenstermanager HyprMac und sein home-manager-Modul; die App aktualisiert sich nur über `just mac-upgrade` | nein – `just mac-upgrade` | – |
-| `proxmark5` | v0.2.2 (eigener öffentlicher Flake) | gusto: Client und Firmware für den Proxmark5 (`proxmark3-pm5`) und die BLE-Brücke für macOS (`pm5-ble-bridge`), über `pkgs/default.nix` | nein – per Tag, `just bump proxmark5 <tag>`; neue Firmware muss danach geflasht werden | – |
-| `phos5gui` | v0.1.10 (eigener öffentlicher Flake) | gusto: Phos5GUI, die Desktop-GUI für den Proxmark5 (`phos5gui`), auf `proxmark3-pm5` aus `proxmark5`, über `pkgs/default.nix` | nein – per Tag, `just bump phos5gui <tag>` | – |
+| `proxmark5` | Tag (eigener öffentlicher Flake) | gusto: Client und Firmware für den Proxmark5 (`proxmark3-pm5`) und die BLE-Brücke für macOS (`pm5-ble-bridge`), über `pkgs/default.nix` | nein – per Tag, `just bump proxmark5 <tag>`; neue Firmware muss danach geflasht werden | – |
+| `phos5gui` | Tag (eigener öffentlicher Flake) | gusto: Phos5GUI, die Desktop-GUI für den Proxmark5 (`phos5gui`), auf `proxmark3-pm5` aus `proxmark5`, über `pkgs/default.nix` | nein – per Tag, `just bump phos5gui <tag>` | – |
 | `pyproject-nix`, `uv2nix`, `pyproject-build-systems` | main | gusto: bauen die Python-MCP-Server der Claude-App aus ihrer `uv.lock` (`pkgs/uv-mcp.nix`) | nein – von Hand mit Blick auf den Diff (`nix flake update pyproject-nix uv2nix pyproject-build-systems`) | – |
 | `arkkvm-mcp-src` | main (`flake = false`) | gusto: Quelle des MCP-Servers für ArkKVM (öffentliches Repo) | nein – von Hand (`nix flake update arkkvm-mcp-src`) | – |
+
+Bei einem per Tag gepinnten Input steht hier keine Version: Sie steht nur in `flake.nix`, wo ein Bump sie ändert.
 
 Die absichtlich von Hand gebumpten Pins (`nixpkgs-netbird` und `nixpkgs-stalwart`, beide auf nixos-unstable, wo möglich auf der Revision von `nixpkgs-unstable`) bewegen sich jeweils an ihrem eigenen Tag; die Pins für OpenCloud, Karakeep und Readeck sowie `nixpkgs-next` und `nixpkgs-immich` endeten mit dem Wechsel auf 26.11 ([#434](https://github.com/admin/nixlab/issues/434), [#1093](https://github.com/admin/nixlab/issues/1093)); ein Bump landet, wo die gewünschte Version dort vorhanden ist, auf einer Revision, die ein anderer von ihnen schon hat – eine Revision weniger auszuwerten, eine Kopie jeder Bibliothek weniger in den Closures. Hosts und Module lesen einen Pin als `inputs.<pin>.legacyPackages.${system}` ([#17](https://github.com/admin/nixlab/issues/17), [#315](https://github.com/admin/nixlab/issues/315)).
 
@@ -8312,7 +8841,7 @@ Die absichtlich von Hand gebumpten Pins (`nixpkgs-netbird` und `nixpkgs-stalwart
 
 Die Homebrew-Inputs sind der Grund, warum ein Cask eine feste Version hat: Mit `mutableTaps = false` kann Homebrew seine Taps nicht selbst aktualisieren, siehe [macOS-Hosts](#macos-hosts).
 
-`nix flake check` prüft zusätzlich, dass `hosts/grammi/dashboards/topology.json` zu dem passt, was `topology.nix` gerade erzeugt – ein neuer Exporter ohne `just topology` lässt den Check fehlschlagen.
+`nix flake check` prüft zusätzlich, dass `hosts/grammi/dashboards/hosts/topology.json` zu dem passt, was `topology.nix` gerade erzeugt – ein neuer Exporter ohne `just topology` lässt den Check fehlschlagen – und dass die Tabelle oben für jeden Root-Input aus `flake.nix` eine Zeile hat, in beiden Sprachen, und keine für einen Input, den es nicht mehr gibt (`inputs-docs` in `checks/eval.nix`).
 
 Weiter mit: [gusto – die Admin-Workstation](#gusto--die-admin-workstation).
 
@@ -8496,6 +9025,8 @@ Hostkeys: Lab-Hosts aus `inventory.json` (`/etc/ssh/ssh_known_hosts`), GitHub fe
 | `zorlock-lan` | 198.51.100.86 (en0, Ethernet) | admin | `zorlock.homelab.example.pub` | FileVault-Entsperren nach einem Neustart, aus dem Heimnetz; Adresse aus dem Inventory |
 | `zorlock-wlan` | 198.51.100.112 (en1, WLAN `homelab`) | admin | `zorlock.homelab.example.pub` | dasselbe über WLAN |
 | `gruffi` | 198.51.100.1 | root | `gruffi.homelab.example.pub` | Heimrouter (Flint 4, OpenWrt, OpenSSH) |
+| `homeassistant` (auch `homeassistant.peer.homelab.example`) | `homeassistant.peer.homelab.example` (NetBird) | root | `homeassistant.homelab.example.pub` | die App „Terminal & SSH“ auf Home Assistant OS, [der Weg zurück](#home-assistant-ssh-als-weg-zurück) |
+| `homeassistant-lan` | 198.51.100.168 | root | `homeassistant.homelab.example.pub` | dasselbe aus dem privaten Heimnetz, falls NetBird ausfällt |
 | `arkkvm`, `arkkvm01` | `arkkvm01` (DHCP-Name) | root | `arkkvm.pub` | |
 | `hackspace-router` | jump.hackspace.example | admin | `hackspace.example.pub` | Jumphost; Weiterleitungen 8006 → Proxmox, 8080/8081 → Home Assistant |
 | `vogon`, `amnesia`, `unifi` | `<name>.internal.hackspace.example` über `hackspace-router` | root | `<name>.internal.hackspace.example.pub` | |
@@ -8705,7 +9236,7 @@ Alle LAN-Ports hängen in einer Bridge `br-lan` mit VLAN-Filter; jedes Netz ist 
   - fw4 leitet Port 53 an `agh` weiter, wenn gruffis oder AdGuards Adresse gefragt wird (`d_agh_<zone>_*`), im Servernetz ausgenommen ursalia: AdGuard fragt gruffi nach den LAN-Namen, das muss `main` beantworten. Dort wird eine Anfrage an AdGuards Adresse geswitcht, nicht geroutet, und geht direkt hin. DNS eines Geräts einer Gruppe kommt zusätzlich nach MAC bei `agh` an (`d_dns_<gruppe>`), egal welchen Resolver es fragt. `max-cache-ttl=300` in beiden Instanzen, unter dem Timeout der Sets.
   - Gruppen: Die Zugehörigkeit ist das Inventar-Feld `dnsGroup` pro Host, die Allowlist-Domains pro Gruppe stehen in `openwrt/dns-groups.nix`; `uci.nix` verweigert eine Gruppe ohne Geräte und ein Gerät mit unbekannter Gruppe. dnsmasq trägt Set-Elemente ohne eigenen Timeout ein, und der Kernel behält den ersten Ablauf eines Elements; eine Regel am Anfang von fw4s forward-Kette (`90-dns-groups.nft`, `update @set`) setzt den Ablauf mit jedem weitergeleiteten Paket zu einer Adresse im Set neu, nur ungenutzte Adressen laufen also ab (Entscheidung 9a). Set-Timeout 1 h (Entscheidung 4a). dnsmasqs Commit `1a51218` (Sven Ulland, 2026-12-05, in keinem Release nach 2.93) trägt atomar neu ein und setzt den Ablauf mit jeder Upstream-Antwort zurück; kommt er in OpenWrt an, kann die Refresh-Regel weg. Lücke bis dahin und danach: Ein Gerät, das eine Antwort selbst länger als eine Stunde cacht und in der Zeit nichts an die Adresse schickt, findet sie nicht mehr.
   - Modus pro Gruppe (`observe` oder `block`). Observe: Eine gezählte ACCEPT-Regel pro Familie (`<gruppe> outside allowlist`) zählt, was die Gruppe im Internet außerhalb ihrer Allowlist erreicht. Block (seit 2026-12-10): Dieselbe Regel weist ab (`<gruppe> outside allowlist v4/v6 rejected`), DNS-over-TLS zu AdGuard wird in `90-dns-groups.nft` abgewiesen (`dot <gruppe> -> adguard rejected`), vor der Zonenregel, die 853 erlaubt, damit die Geräte auf Port 53 zurückfallen. In beiden Modi geht NTP der Gruppe per DNAT an gruffi (`d_ntp_<gruppe>`, `ntp <gruppe> -> gruffi`; im Modus observe seit Entscheidung 13a, damit Zeitabfragen nicht als Verkehr außerhalb der Allowlist zählen). Alles per MAC im gemeinsamen iot-Netz, bis es die isolierten Zonen gibt; eine gefälschte MAC verlässt die Gruppe. Alle Mitglieder teilen sich die Sets ihrer Gruppe.
-  - Gruppe seit 2026-12-10, `block`, Allowlist aus AdGuards Query-Log vom 2026-11-29 bis 2026-12-10 (Entscheidung 10a): `ha-local` (die drei AWTRIX NG, ESPHome Bad/Gäste-WC, beide HA Voice, Elgato, beide Shelly-Strips, Shelly Flood; `firmware.esphome.io`, `updates.shelly.cloud`). Die AWTRIX NG brauchen keine Domain: Ihre Web-Oberfläche lädt ein Update im Browser und schiebt es auf die Uhr, Updates gehen also aus einem Browser in einem anderen Netz (alle drei am 2026-12-10 auf v1.3.0). Ihre eigene Gruppe `awtrix` mit GitHub (Entscheidung 7c) ist am selben Tag entfallen. Live-Test 2026-12-10 von einem Client-Namespace im VLAN 194 (veth, `kmod-veth`): Allowlist-Ziel erreichbar, andere Ziele und das GitHub der anderen Gruppe abgewiesen, DNS an 8.8.8.8 von `agh` beantwortet, NTP an eine öffentliche Adresse von gruffi beantwortet, DoT zu AdGuard abgewiesen, ein Set-Eintrag bei 20 s nach einer Verbindung wieder auf 1 h. Panels „DNS groups through AdGuard“ in „Homelab / gruffi DHCP“ (`gruffi_fw4_set_elements`, `gruffi_fw4_rule_packets_total`). „Group per device“ zeigt jedes Gerät mit Gruppe, Modus, MAC und aktuellem Lease (`gruffi_dns_group_member{group,mode,device,mac}`, aus der uci-Liste `fw4_rules.member`, die `uci.nix` aus dem Inventar schreibt); „Devices per group“ zählt sie.
+  - Gruppe seit 2026-12-10, `block`, Allowlist aus AdGuards Query-Log vom 2026-11-29 bis 2026-12-10 (Entscheidung 10a): `ha-local` (die drei AWTRIX NG, ESPHome Bad/Gäste-WC, beide HA Voice, Elgato, die drei Shelly-Strips, Shelly Flood; `firmware.esphome.io`, `updates.shelly.cloud`, `fwcdn.shelly.cloud`). Shelly braucht beide Namen: `updates.shelly.cloud` beantwortet nur die Update-Suche, das Image kommt von `fwcdn.shelly.cloud` (seit 2026-12-25; davor zeigte ein Strip ein Update an und konnte es nicht installieren). Die AWTRIX NG brauchen keine Domain: Ihre Web-Oberfläche lädt ein Update im Browser und schiebt es auf die Uhr, Updates gehen also aus einem Browser in einem anderen Netz (alle drei am 2026-12-10 auf v1.3.0). Ihre eigene Gruppe `awtrix` mit GitHub (Entscheidung 7c) ist am selben Tag entfallen. Live-Test 2026-12-10 von einem Client-Namespace im VLAN 194 (veth, `kmod-veth`): Allowlist-Ziel erreichbar, andere Ziele und das GitHub der anderen Gruppe abgewiesen, DNS an 8.8.8.8 von `agh` beantwortet, NTP an eine öffentliche Adresse von gruffi beantwortet, DoT zu AdGuard abgewiesen, ein Set-Eintrag bei 20 s nach einer Verbindung wieder auf 1 h. Panels „DNS groups through AdGuard“ in „Network / gruffi DHCP“ (`gruffi_fw4_set_elements`, `gruffi_fw4_rule_packets_total`). „Group per device“ zeigt jedes Gerät mit Gruppe, Modus, MAC und aktuellem Lease (`gruffi_dns_group_member{group,mode,device,mac}`, aus der uci-Liste `fw4_rules.member`, die `uci.nix` aus dem Inventar schreibt); „Devices per group“ zählt sie.
   - Hersteller-Gruppen seit 2026-12-10 (Entscheidungen 11a–16a), eine je Hersteller, eine Herstellerdomain deckt ihre Subdomains ab, anfangs alle im Modus `observe`: `awair` (3× Awair Element, `awair.is`), `hue` (`meethue.com`), `nuki` (`nuki.io`), `oepl` (`api.open-meteo.com`; seit der Prüfung dieser Umstellung auch `github.com` und `release-assets.githubusercontent.com`, wo der Access Point seine Updates holt), `tibber` (`iot.tibber.com` und sein AWS-IoT-Host), `reolink` (2×, `reolink.com`), `techo` (Techo 8 desk panel, `github.com`, `release-assets.githubusercontent.com`, `feeds.meteoalarm.org`) und für Entscheidung 5 `xiaomi` (2 Futterautomaten, 2 Trinkbrunnen, `io.mi.com`), `dreame` (`dreame.tech` und ein Aliyun-MQTT-Host), `dreo` (`dreo-cloud.com`).
   - `awair`, `oepl` und `tibber` stehen nach der Auswertung vom 2026-12-14 auf `block` (nixlab#105, dort Entscheidung 1a): In den vier Tagen seit 2026-12-10 hatte keine der drei in den letzten 24 h eine neue Verbindung außerhalb ihrer Allowlist (awair 527 und tibber 4, alle in einzelnen Schüben am 2026-12-11; oepl 9 Verbindungen am 2026-12-14, eine Update-Prüfung bei GitHub und ein HTTP-Download von Cloudflare um 19:46-19:50 CET, darum kam GitHub auf ihre Allowlist). `reolink` bleibt `observe` (Entscheidung 2a): Der Fernzugriff der App läuft über UDP-Relays, die keine Allowlist abdeckt. Die übrigen Gruppen bleiben `observe`, bis sie ausgewertet sind; `xiaomi`, `dreame` und `dreo` warten auf Entscheidung 5.
   - `dnsmasq-full` (nftset) statt `dnsmasq` seit 2026-11-17 (`config.seed`).
@@ -8718,16 +9249,17 @@ Alle LAN-Ports hängen in einer Bridge `br-lan` mit VLAN-Filter; jedes Netz ist 
 
 ### Metriken
 
-`prometheus-node-exporter-ucode` lauscht auf `198.51.100.1:9100`, nur ursalia kommt per Firewall-Regel `r_node_exporter` dorthin, `r_node_exporter_mgmt` sperrt `mgmt` aus, dessen Zone sonst Eingehendes annimmt. Im Mesh begrenzen die NetBird-Policies den Zugriff (`terraform/netbird/gruffi.tf`), denn NetBird nimmt `wt0` schon vor den Firewall-Zonen an; `r_node_exporter_mesh` wirkt nicht, solange NetBird läuft; vmagent auf ursalia fragt ihn als Job `gruffi` ab (Dashboard „Homelab / Fiber modem“). Seit 2026-11-07, nixlab#178.
+`prometheus-node-exporter-ucode` lauscht auf `198.51.100.1:9100`, nur ursalia kommt per Firewall-Regel `r_node_exporter` dorthin, `r_node_exporter_mgmt` sperrt `mgmt` aus, dessen Zone sonst Eingehendes annimmt. Im Mesh begrenzen die NetBird-Policies den Zugriff (`terraform/netbird/gruffi.tf`), denn NetBird nimmt `wt0` schon vor den Firewall-Zonen an; `r_node_exporter_mesh` wirkt nicht, solange NetBird läuft; vmagent auf ursalia fragt ihn als Job `gruffi` ab (Dashboard „Network / Fiber modem“). Seit 2026-11-07, nixlab#178.
 
 - **Eigener Dienst:** `/etc/init.d/node-exporter`, angepasst aus dem [Startskript des Pakets von Andre Heider](https://github.com/openwrt/packages/blob/d4a4de8309c2462d29a48597c711116360a0e8fa/utils/prometheus-node-exporter-ucode/files/init). Der Dienst des Pakets bleibt deaktiviert, so überschreibt ein `apk upgrade` nichts.
 - **Enger Jail:** eigener Benutzer `node-exporter` (UID 9100) statt root, kein `ubus`, von `/etc/config` nur die eigene Datei. `/etc/config/wireless` ist für alle lesbar und enthält die WLAN-Schlüssel, und `network.wireless status` liefert sie ebenfalls.
 - **Weg nach außen:** `/usr/share/nftables.d/chain-pre/output/90-node-exporter.nft` erlaubt diesem Benutzer neue Verbindungen nur zu `203.0.113.201:80`, alles andere wird abgewiesen und gezählt.
 - **Modem-Collector:** `modem.uc` liest `/ONT/client/data/Status.json` (ohne Login, braucht browserähnliche Header, Timeout 3 s) und übernimmt nur Felder aus einer festen Liste. Die Seriennummer steht ebenfalls in der Antwort und wird nie gelesen. `link_status` entfällt: Firmware .001 zeigte bei 2500 Mbit/s 0, seit .013 zeigt es 2500. Die Reihen tragen `host="glasfasermodem-2"`, der Job braucht deshalb `honor_labels`.
-- **Stationen:** `wifi_ap.uc` liest APs und Stationen per nl80211, ohne `ubus` (der `wifi.uc` des Feeds fragt `network.wireless status` ab, dessen Antwort die WLAN-Schlüssel enthält). Dazu `gruffi_pci_devices`: 4 mit laufendem Modul. Die Reihen pro Station tragen die MAC der Clients und zeigen, wer wann zu Hause ist, deshalb hat das Dashboard „Homelab / gruffi Wi-Fi“ keinen Freigabe-Link. Vorlage: [`wifi.uc` in openwrt/packages](https://github.com/openwrt/packages/blob/85ba4cff22728b21527e4bf1e29411e7c68a4a3c/utils/prometheus-node-exporter-ucode/files/extra/wifi.uc).
-- **Radios:** `wifi_ap.uc` liest außerdem den Survey jedes belegten Kanals (Noise, aktive, belegte, Empfangs- und Sendezeit), Breite und Sendeleistung pro AP, pro Station die letzte Senderate (Modus, MCS, Spatial Streams, Breite), ihre Airtime und den erwarteten Durchsatz, und aus dem Scan-Cache die fremden Netze pro Primärkanal, nur ihre Anzahl und das stärkste Signal. Einen Scan löst es nie aus. Die Sendezähler des Treibers liegen im debugfs, das nur root lesen darf: `/usr/sbin/mt76-stats` (cron, jede Minute) kopiert `tx_stats` und `xmit-queues` unverändert nach `/var/run/mt76-stats/`, das Jail bindet das Verzeichnis nur lesend ein, und `mt76.uc` wertet es aus (Versuche, Erfolge, fehlende Block-Acks, Beamforming, Multi-User, A-MPDU- und A-MSDU-Größen, DMA-Queues). Die eigene `Tx PER`-Zeile des Treibers stimmt nicht (93 % bei 7 % Fehlschlägen), deshalb rechnet das Dashboard sie selbst. `cronloglevel=9`: crond hat jeden Lauf als `cron.err` geloggt. Dashboard „Homelab / gruffi Wi-Fi radio“, nachgebaut nach [mt7996app von Rudy Andram](https://github.com/rmandrad/mt7996app/tree/542392262043e4f165d70c6894603cf1ecf04b16): eine Kachel pro Radio (Kanal, Noise, Belegung und Nachbarn gehören zum Radio, nicht zu einer SSID), darunter seine Stationen je SSID; kein Freigabe-Link, es trägt MACs. Alarme `GruffiWifiChannelBusy` (ein Kanal 30 Minuten über 70 % belegt) und `GruffiMt76StatsStale`. Kernel-Meldungen (DFS, Firmware) kommen nicht in VictoriaLogs an, das Ereignis-Panel zeigt deshalb nur hostapd. nixlab#491; Metriken pro Link für MLO in nixlab#490.
-- **Leases:** `dhcp_leases.uc` liest `/tmp/dhcp.leases`, die einzige Datei aus `/tmp` im Jail, und braucht weder `ubus` noch root. dnsmasq schreibt die Datei an Ort und Stelle neu, die Einbindung bleibt also gültig. Netze und Pools kommen aus der uci-Sektion `collector dhcp_leases`, abgeleitet aus dem Inventar. Hostnamen der Clients gelten als nicht vertrauenswürdig: nur Buchstaben, Ziffern, `.`, `_` und `-`, höchstens 63 Zeichen. Die Serien tragen MAC und Hostname, das Dashboard „Homelab / gruffi DHCP“ ist also nicht zum öffentlichen Teilen. Alarm `DhcpPoolFilling` über 80 % für 30 Minuten. nixlab#115.
+- **Stationen:** `wifi_ap.uc` liest APs und Stationen per nl80211, ohne `ubus` (der `wifi.uc` des Feeds fragt `network.wireless status` ab, dessen Antwort die WLAN-Schlüssel enthält). Dazu `gruffi_pci_devices`: 4 mit laufendem Modul. Die Reihen pro Station tragen die MAC der Clients und zeigen, wer wann zu Hause ist, deshalb hat das Dashboard „Network / gruffi Wi-Fi“ keinen Freigabe-Link. Vorlage: [`wifi.uc` in openwrt/packages](https://github.com/openwrt/packages/blob/85ba4cff22728b21527e4bf1e29411e7c68a4a3c/utils/prometheus-node-exporter-ucode/files/extra/wifi.uc).
+- **Radios:** `wifi_ap.uc` liest außerdem den Survey jedes belegten Kanals (Noise, aktive, belegte, Empfangs- und Sendezeit), Breite und Sendeleistung pro AP, pro Station die letzte Senderate (Modus, MCS, Spatial Streams, Breite), ihre Airtime und den erwarteten Durchsatz, und aus dem Scan-Cache die fremden Netze pro Primärkanal, nur ihre Anzahl und das stärkste Signal. Einen Scan löst es nie aus. Die Sendezähler des Treibers liegen im debugfs, das nur root lesen darf: `/usr/sbin/mt76-stats` (cron, jede Minute) kopiert `tx_stats` und `xmit-queues` unverändert nach `/var/run/mt76-stats/`, das Jail bindet das Verzeichnis nur lesend ein, und `mt76.uc` wertet es aus (Versuche, Erfolge, fehlende Block-Acks, Beamforming, Multi-User, A-MPDU- und A-MSDU-Größen, DMA-Queues). Die eigene `Tx PER`-Zeile des Treibers stimmt nicht (93 % bei 7 % Fehlschlägen), deshalb rechnet das Dashboard sie selbst. `cronloglevel=9`: crond hat jeden Lauf als `cron.err` geloggt. Dashboard „Network / gruffi Wi-Fi radio“, nachgebaut nach [mt7996app von Rudy Andram](https://github.com/rmandrad/mt7996app/tree/542392262043e4f165d70c6894603cf1ecf04b16): eine Kachel pro Radio (Kanal, Noise, Belegung und Nachbarn gehören zum Radio, nicht zu einer SSID), darunter seine Stationen je SSID; kein Freigabe-Link, es trägt MACs. Alarme `GruffiWifiChannelBusy` (ein Kanal 30 Minuten über 70 % belegt) und `GruffiMt76StatsStale`. Kernel-Meldungen (DFS, Firmware) kommen nicht in VictoriaLogs an, das Ereignis-Panel zeigt deshalb nur hostapd. nixlab#491; Metriken pro Link für MLO in nixlab#490.
+- **Leases:** `dhcp_leases.uc` liest `/tmp/dhcp.leases`, die einzige Datei aus `/tmp` im Jail, und braucht weder `ubus` noch root. dnsmasq schreibt die Datei an Ort und Stelle neu, die Einbindung bleibt also gültig. Netze und Pools kommen aus der uci-Sektion `collector dhcp_leases`, abgeleitet aus dem Inventar. Hostnamen der Clients gelten als nicht vertrauenswürdig: nur Buchstaben, Ziffern, `.`, `_` und `-`, höchstens 63 Zeichen. Die Serien tragen MAC und Hostname, das Dashboard „Network / gruffi DHCP“ ist also nicht zum öffentlichen Teilen. Alarm `DhcpPoolFilling` über 80 % für 30 Minuten. nixlab#115.
 - **Zertifikat und ACME-Konten** (nixlab#829): `/usr/sbin/acme-stats` (root, cron alle 5 Minuten) schreibt das Ablaufdatum der Zertifikatsdatei und die Konto-URIs nach `/var/run/acme-stats`, `acme.uc` exportiert sie (`gruffi_acme_cert_not_after_timestamp_seconds`, `gruffi_acme_account_info`). Alarme: `GruffiCertExpiring` (unter 14 Tagen oder kein Zertifikat), `GruffiAcmeAccountUnknown` (ein Konto, das CAA nicht pinnt), `GruffiAcmeStatsNotRunning`. Gelesen wird die Datei, nicht was uhttpd ausliefert.
+- **Q-Feeds malware_ip** (nixlab#1458, vorbereitet, nicht installiert; Phase 1 des Q-Feeds-Plans: zählen, nichts sperren): `/usr/sbin/qfeeds-load` (`openwrt/gruffi/qfeeds-load.sh`, root, cron alle 15 Minuten) holt die Liste, die ursalia von Q-Feeds abruft (nixlab#1455), von der `url` der uci-Sektion `collector qfeeds`; gruffi hat den Q-Feeds-Schlüssel nie. Die `url` ist `https://qfeeds.homelab.example/malware_ip.txt`, ein Mesh-only-Vhost auf ursalia, den gruffi über einen eigenen dnsmasq-Eintrag auflöst und über eine NetBird-Policy (TCP 443) erreicht; solange Vhost und Policy nicht laufen, schlägt der Abruf fehl (`fetch_failed`) und nichts wird geladen. Ohne `url` meldet es `unconfigured`. Eine geänderte Liste kommt mit einem `nft -f` in die Tabelle `inet qfeeds`: ihre Deklaration (`/usr/share/qfeeds/table.nft`, `qfeedsNft` in `uci.nix`), die Intervall-Sets `malware_v4`/`malware_v6` geleert, die neuen Einträge. Eine eigene Tabelle, kein fw4-Include: Ein Firewall-Reload lässt die Sets in Ruhe. Ihre Forward-Chain (Priorität filter - 5, Policy accept) hat nur Zählregeln, ein benannter Zähler je Heimzone mit Weiterleitung nach wan und Familie, für Pakete im Conntrack-Zustand new (fw4 lagert etablierte Flows an diesem Hook vorbei aus). Ein fehlgeschlagener Abruf, eine ungültige Zeile, eine leere Liste, mehr als `max_entries` (500000) oder eine Liste, die nft ablehnt, ändern nichts: Das letzte gute Set bleibt, die letzte gute Liste liegt in `/tmp/qfeeds` (RAM) und wird wieder geladen, wenn die Tabelle fehlt. Nach einem Neustart ist das Set bis zum ersten Abruf leer. Vom Inhalt der Liste geht nichts ins Log oder in die Metriken (EULA). `qfeeds-load counters` (cron jede Minute) schreibt die Zähler nach `/var/run/qfeeds`, `qfeeds.uc` exportiert `gruffi_qfeeds_new_packets_total`/`_new_bytes_total` (Labels `zone`, `family`), `gruffi_qfeeds_set_entries`, `gruffi_qfeeds_last_load_timestamp_seconds`, `gruffi_qfeeds_last_result`, `gruffi_qfeeds_consecutive_failures` und `gruffi_qfeeds_table_loaded`. Dashboard „Homelab / Web & Security“, Zeile „Threat feeds (Q-Feeds)“. Abschalten, ohne anderes anzufassen: `nft delete table inet qfeeds` und die beiden cron-Zeilen aus `/etc/crontabs/root`.
 - **Geschwindigkeit und Latenz** (nixlab#2178): `/usr/sbin/uplink-speed` (`openwrt/uplink-speed`, ein Dienst, derselbe wie auf [cubbi](#metriken-und-zertifikat)) pingt einmal pro Minute `speed.ffmuc.net` und misst einmal pro Stunde die Geschwindigkeit über `pppoe-wan`, zu einer zufälligen Minute von 35 bis 54 (cubbi: 5 bis 24). Ein Test lastet die Leitung etwa 15 s aus und bewegt bis zu 470 MB, im Monat höchstens etwa 340 GB. cake regelt ihn wie allen Verkehr, er zeigt also nie mehr als die dort gesetzten Raten, und der übrige Verkehr des Hauses in diesem Moment zählt als Geschwindigkeit mit. `uplink_speed.uc` exportiert `/var/run/uplink-speed/state` als `nixlab_uplink_*`. Dashboard „Internet lines“. Anhalten mit `/etc/init.d/uplink-speed stop`.
 - **Uplinks** (nixlab#1445, geplant, nicht eingerichtet: nur mit dem Failover, [Backup-Uplink](#backup-uplink)): `/usr/sbin/mwan3-stats` (root, cron jede Minute) schreibt den Tracking-Zustand von mwan3 pro Uplink und Ziel und den aktiven Uplink nach `/var/run/mwan3-stats`, `mwan3.uc` exportiert sie (`gruffi_uplink_active`, `gruffi_uplink_online`, `gruffi_uplink_up`, `gruffi_uplink_status_info`, `gruffi_uplink_track_up`, `gruffi_uplink_last_resort`; Labels `interface` und `role` primary/backup). Alarme: `GruffiOnBackupUplink` (Verkehr 5 Minuten über den RUTX50), `GruffiUplinkTrackingFails` (15 Minuten kein Uplink laut Tracking online, die Haupttabelle routet), `GruffiUplinkStatsNotRunning`.
 - **dyndns:** `/usr/sbin/ddns-home` hält den dyndns-Namen des Heimanschlusses (`uplinks.home.dyndnsName`) auf der PPPoE-IPv4 und gruffis eigener globaler Adresse im Netz `server`, für CrowdSecs Ausnahme des Heimanschlusses auf den öffentlichen Hosts ([WAF](#heimanschluss), nixlab#444). Es läuft über `/etc/hotplug.d/iface/95-ddns-home`, wenn `wan` oder `wan6` hochkommt, und per Cron alle 15 Minuten, und schickt nur dann eine Anfrage mit beiden Adressfamilien, wenn sich etwas geändert hat – gemessen an seinem Zustand und an der Antwort von `ns1.desec.io`. Einstellungen in `/etc/config/ddns_home`, der Token (darf nur A und AAAA des Namens schreiben) in `/etc/ddns-home.token`, 0600. Die Anfrage geht über `/usr/libexec/ddns-home-request` (ucode mit dem Modul `uclient`, Pakete `ucode-mod-uclient` und `ucode-mod-uloop`), das die Token-Datei selbst liest; der Token steht also in keiner Kommandozeile (nixlab#451). Ein gruffi, das davor geflasht wurde, bekommt die zwei Dateien bis zum nächsten Image von Hand: zuerst `apk add --simulate ucode-mod-uclient ucode-mod-uloop` (es darf nur diese beiden Module nennen, kein Upgrade von `ucode`, `libucode` oder `libuclient`), dann `apk add`, danach `openwrt/gruffi/ddns-home-request.uc` nach `/usr/libexec/ddns-home-request` und `openwrt/gruffi/ddns-home.sh` nach `/usr/sbin/ddns-home` kopieren (beide `chmod 755`, zuerst der Helfer). Nach einer Rotation bringt `just gruffi-ddns-token` den neuen Token auf. `ddns_home.uc` exportiert `gruffi_ddns_in_sync`, `gruffi_ddns_last_error` und Zeitstempel aus `/var/run/ddns-home/state`, nie die Adressen. Alarme `GruffiDyndnsOutOfSync`, `GruffiDyndnsNotRunning`.
@@ -8992,7 +9524,7 @@ cubbi ist Homelabs Fallback-Gerät (entschieden am 2026-12-11, admin/nixlab#1412
 | `openwrt/cubbi/quick-inner.sh` | `build.sh quick`, siehe [Bauen](#bauen-1) |
 | `openwrt/cubbi/modem-watchdog`, `modem-watchdog.init` | siehe [Modem-Watchdog](#modem-watchdog) |
 | `terraform/netbird/fallback-router.tf` | cubbis NetBird-Gruppe, Setup-Key und Policies |
-| `openwrt/cubbi/mobile-leds`, `mobile-leds.init` | LEDs für Netzart, Signal und SIM aus uqmi, dazu die Zustandsdatei für die [Empfangsmetriken](#metriken-und-zertifikat) (OpenWrt hat keinen Auslöser dafür), beim ersten Start eingeschaltet; der Testbericht für openwrt/openwrt#27165 ist seit 2026-12-21 gepostet |
+| `openwrt/boardctl/` | das Paket `boardctl`, mit dem Baum gebaut (`config.seed`, `inner.sh`): LEDs für Netzart, Signal und SIM aus uqmi (OpenWrt hat keinen Auslöser dafür), dazu die Zustandsdatei für die [Empfangsmetriken](#metriken-und-zertifikat); seine Einstellungen (`modem`, je LED ein `led`) kommen aus `uci.nix`. Bis #2177 war das das Geräteskript `mobile-leds`; der Testbericht für openwrt/openwrt#27165 ist seit 2026-12-21 gepostet |
 | `openwrt/uplink-speed/`, `openwrt/cubbi/uplink-speed.init` | Latenz jede Minute und der stündliche Speedtest, derselbe auf gruffi ([Geschwindigkeit und Latenz](#metriken-und-zertifikat)), beim ersten Start aktiviert |
 
 ### Rollen
@@ -9033,7 +9565,7 @@ Der Beitritt geschieht von Hand, einmal pro Flash: `sysupgrade -n` löscht NetBi
 Beides kommt von ursalia über das Mesh (Policy `ursalia-to-cubbi`: tcp 9100, 443 und 22), braucht also keinen Port an gruffi und läuft weiter, wenn gruffi ausfällt.
 
 - **Metriken:** vmagent fragt den Node Exporter einmal pro Minute ab (`hosts/ursalia/scrape-openwrt.nix`), etwa 1 GB im Monat über die SIM, die eine Flatrate hat. cubbi steht im Dashboard „Hosts Overview“; `TargetDown` meldet es nach 15 Minuten ohne Antwort.
-- **Empfang:** `mobile-leds` fragt das Modem einmal pro Minute und legt RSRP, RSRQ, RSSI, SNR, Funktechnik, Anbieter und den Zustand der SIM in `/var/run/mobile-signal` ab; `openwrt/cubbi/cellular.lua` exportiert sie als `nixlab_cellular_*`. Das Dashboard „Mobile connection“ zeigt sie zusammen mit SIM 1/2 (welchen Slot das Board mit dem Modem verbindet; den anderen sieht es nicht) und dem Verkehr von `wwan0` pro Tag und über 30 Tage. Alarme: `CellularDown`, `CellularSignalWeak`, `CellularSignalNoisy`, `CellularReadStale` ([Monitoring](#monitoring)). Solange das Modem cubbis einziger Uplink ist, zeigt sich ein Ausfall als `TargetDown`, weil die Metriken über dieselbe Leitung laufen.
+- **Empfang:** die Modem-Schleife von boardctl (`boardctl daemon modem`, Dienst `boardctl`) fragt das Modem einmal pro Minute (nur solange `wwan` oben ist) und legt RSRP, RSRQ, RSSI, SNR, Funktechnik, Anbieter, Registrierung, die LTE-Zelle (eNodeB, Zelle, Tracking Area) und den Zustand der SIM in `/var/run/boardctl/modem` ab, dazu die Rolle von `travelctl`; `openwrt/cubbi/cellular.lua` exportiert sie als `nixlab_cellular_*` (die Zelle als `nixlab_cellular_cell_global_id`, eNodeB × 256 + Zelle). Das Dashboard „Mobile connection“ zeigt sie zusammen mit SIM 1/2 (welchen Slot das Board mit dem Modem verbindet; den anderen sieht es nicht) und dem Verkehr von `wwan0` pro Tag und über 30 Tage. Alarme: `CellularDown` (nur in der Uplink-Rolle), `CellularNotRegistered`, `CellularSignalWeak`, `CellularSignalNoisy`, `CellularReadStale` ([Monitoring](#monitoring)). In der Router-Rolle ist das Modem cubbis einziger Weg nach draußen, daher zeigt sich ein Ausfall dort als `TargetDown`, weil die Metriken über dieselbe Leitung laufen.
 - **Geschwindigkeit und Latenz:** `uplink-speed` (`openwrt/uplink-speed`, dasselbe auf [gruffi](#metriken-1)) pingt einmal pro Minute `speed.ffmuc.net` (Freifunk München) und misst dort einmal pro Stunde die Geschwindigkeit, zu einer zufälligen Minute von 5 bis 24 (gruffi: 35 bis 54, die beiden testen also nie gleichzeitig): 10 s Download, 5 s Upload, mit 4 Verbindungen über `wwan0`. Bei 168 Mbit/s Download und 91 Mbit/s Upload (2026-12-22) bewegt ein Test 246 MB, rund 177 GB im Monat, über eine Flatrate. In der Routerrolle misst es nicht. Anhalten mit `/etc/init.d/uplink-speed stop`, dauerhaft mit `disable`. Die Metriken heißen `nixlab_uplink_ping_*` und `nixlab_uplink_speedtest_*` und stehen auf den Dashboards „Mobile connection“ und „Internet lines“.
 - **LuCI-Zertifikat:** `luci-cert-push` auf ursalia, siehe [Zertifikat für das LuCI eines OpenWrt-Geräts](#zertifikat-für-das-luci-eines-openwrt-geräts). Der SSH-Schlüssel dafür darf nur `/usr/libexec/luci-cert-install` ausführen. Nach dem Flashen ist bis zum nächsten Lauf (alle 6 Stunden) wieder das selbstsignierte Zertifikat da; der Lauf braucht den NetBird-Beitritt und die neuen `sshHostKeys` im Inventar, ausgerollt auf ursalia.
 
@@ -9264,7 +9796,7 @@ Sind beide Macs zu Hause, geht die Verbindung direkt übers LAN. Sonst läuft si
 Auf gusto nutzt Claude Code `dispatch-ctl`. Es berührt nur lokale Dateien in `$XDG_STATE_HOME/dispatch-mailbox/` und verbindet sich nie selbst irgendwohin. Jede Antwort sagt, wie alt sie ist.
 
 - **Lese-Verben** (`dispatch-ctl ask …`): `log`, `grep`, `runs`, `run`, `status`, `health`, `worktrees`, `denials`, `usage` und `clamshell`. Sie liefern das Log des Dispatchers, die neuesten Läufe, den Zustand von launchd und Worker, den Zustand von Login und Token, die Worktrees der Repos, in denen Kiro arbeitet, die Sandbox-Verweigerungen eines Laufs Kiros Credits pro Issue und den Zustand von Clamshell. Angenommen werden nur feste Namen und Zahlen, nie ein Muster aus der Anfrage.
-- **Steuer-Verben** (`dispatch-ctl send …`): `pause` und `resume` (ein pausierter Dispatcher startet nichts, ein laufender Worker wird fertig), `run-now` (jetzt ein Zyklus), `stop-run` (den laufenden Worker beenden), `retry <issue>` (ein Issue an Kiro zurückgeben) und `clean <worktree>` (einen fertigen Worktree entfernen, den der Dispatcher angelegt hat, nur wenn er sauber und gepusht ist). `clean` lehnt alles andere mit Begründung ab. `clamshell-arm` und `clamshell-disarm` schalten [Clamshell](https://clamshell.dev/) scharf oder ab, das den Arbeits-Mac bei geschlossenem Deckel wach hält.
+- **Steuer-Verben** (`dispatch-ctl send …`): `pause` und `resume` (ein pausierter Dispatcher startet nichts, ein laufender Worker wird fertig), `run-now` (jetzt ein Zyklus), `stop-run` (den laufenden Worker beenden), `retry <issue>` (ein Issue an Kiro zurückgeben) und `clean <worktree>` (einen fertigen Worktree entfernen, den der Dispatcher angelegt hat, nur wenn er sauber und gepusht ist und kein Dispatch-Lauf aktiv ist). `clean` lehnt alles andere mit Begründung ab. `clamshell-arm` und `clamshell-disarm` schalten [Clamshell](https://clamshell.dev/) scharf oder ab, das den Arbeits-Mac bei geschlossenem Deckel wach hält.
 - **Grenzen der Clamshell-Verben:** Sie wirken nur, solange der Arbeits-Mac wach und online ist; einen schlafenden Mac können sie nicht wecken. Nach `clamshell-disarm` bei geschlossenem Deckel kann der Mac einschlafen und lässt sich dann nicht mehr aus der Ferne scharf schalten.
 - **Weitere Befehle:** `dispatch-ctl last` zeigt die Antwort auf die neueste Anfrage oder warum es keine gibt; `dispatch-ctl verbs` listet die Verben.
 

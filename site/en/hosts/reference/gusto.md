@@ -178,6 +178,8 @@ Host keys: lab hosts from `inventory.json` (`/etc/ssh/ssh_known_hosts`), GitHub 
 | `zorlock-lan` | 198.51.100.86 (en0, Ethernet) | admin | `zorlock.homelab.example.pub` | FileVault unlock after a reboot, from the home LAN; address from the inventory |
 | `zorlock-wlan` | 198.51.100.112 (en1, Wi-Fi `homelab`) | admin | `zorlock.homelab.example.pub` | the same over Wi-Fi |
 | `gruffi` | 198.51.100.1 | root | `gruffi.homelab.example.pub` | home router (Flint 4, OpenWrt, OpenSSH) |
+| `homeassistant` (also `homeassistant.peer.homelab.example`) | `homeassistant.peer.homelab.example` (NetBird) | root | `homeassistant.homelab.example.pub` | the "Terminal & SSH" app on Home Assistant OS, [the way back in](../../network/explanation/access.md#home-assistant-ssh) |
+| `homeassistant-lan` | 198.51.100.168 | root | `homeassistant.homelab.example.pub` | the same from the private home network, for when NetBird is down |
 | `arkkvm`, `arkkvm01` | `arkkvm01` (DHCP name) | root | `arkkvm.pub` | |
 | `hackspace-router` | jump.hackspace.example | admin | `hackspace.example.pub` | jump host; forwards 8006 → Proxmox, 8080/8081 → Home Assistant |
 | `vogon`, `amnesia`, `unifi` | `<name>.internal.hackspace.example` via `hackspace-router` | root | `<name>.internal.hackspace.example.pub` | |

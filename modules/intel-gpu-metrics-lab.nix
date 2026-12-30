@@ -4,7 +4,7 @@
 # modules/textfile-metrics-lab.nix instead of the textfile root, root-owned
 # because the unit stays root. Metric names keep the module's default prefix
 # intel_gpu_ (not textfileMetrics.metricPrefix), which
-# hosts/grammi/dashboards/immich.json reads.
+# hosts/grammi/dashboards/apps/immich.json reads.
 {
   config,
   lib,

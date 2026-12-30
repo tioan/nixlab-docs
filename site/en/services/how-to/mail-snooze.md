@@ -25,7 +25,7 @@ Every minute, for each account (`hosts/sunni/mail-snooze.nix`, unit `mail-snooze
 
 Messages in other subfolders of `Wiedervorlage` are not touched. Nothing else in the mailbox is: the delivery rules of `stalwart-sieve-scripts.nix` file into the Inbox and `Archive`, and `mail-archive-sort` reads only `Archive`.
 
-The accounts, the folder name, the time zone, the hour of the date folders and the pruning are in `hosts/sunni/mail-snooze.nix`. Each account logs in with its app password from `hosts/sunni/mail-resort.yaml`, only from loopback.
+The accounts, the folder name, the time zone, the hour of the date folders and the pruning are in `hosts/sunni/mail-snooze.nix`. Each account logs in with its app password from `hosts/sunni/mail-resort.yaml`, only from loopback. `just mail-resort-passwords` makes new ones and removes the old ones; commit the file and deploy sunni right after, since this job and the archive sort cannot log in until then.
 
 ## By hand
 
@@ -51,7 +51,7 @@ The revert puts the message back where it was and gives it its keywords and unre
 
 ## Monitoring
 
-- Metrics `nixlab_mail_snooze_*` (`waiting_messages`, `unscheduled_messages`, `returned_total`, `errors_total`, `last_success_timestamp_seconds`), dashboard Homelab / Stalwart, row "Snooze".
+- Metrics `nixlab_mail_snooze_*` (`waiting_messages`, `unscheduled_messages`, `returned_total`, `errors_total`, `last_success_timestamp_seconds`), dashboard Mail / Stalwart, row "Snooze".
 - `MailSnoozeErrors`: the job keeps failing for an account, or the server keeps refusing a move, for 10 minutes. A single failed run (Stalwart restarting during a deploy) does not alert.
 - `MailSnoozeStalled`: no run in which every account succeeded for 10 minutes. Snoozed mail is late while it lasts.
 

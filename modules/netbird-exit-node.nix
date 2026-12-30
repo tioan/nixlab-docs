@@ -26,6 +26,6 @@
   # nb-mesh.
   services.netbirdExitNode.client = "mesh";
   # Without the lab's nixlab_: the "Exit nodes" panels of
-  # hosts/grammi/dashboards/netbird.json read netbird_exit_node_*.
+  # hosts/grammi/dashboards/network/netbird.json read netbird_exit_node_*.
   services.netbirdExitNode.metricPrefix = "";
 }

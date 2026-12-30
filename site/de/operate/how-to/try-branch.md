@@ -156,7 +156,7 @@ Die Regel ist überall dieselbe: Ein Halt blockiert, solange das, was deployt we
 
 - `just holds` – alle NixOS-Hosts auf einmal
 - Login-Shell auf dem Host – eine Warnzeile, ab 48 h mit Hinweis auf `just release`
-- Grafana „Homelab / Hosts Overview“, Panel **Deploy holds (just try)** – Metrik `nixlab_deploy_hold_since_timestamp_seconds{branch,commit}`, orange solange ein Halt besteht, rot ab 48 h. Echte Alarmierung gibt es im Lab nicht; das Panel ist der Hinweis.
+- Grafana „Hosts / Hosts Overview“, Panel **Deploy holds (just try)** – Metrik `nixlab_deploy_hold_since_timestamp_seconds{branch,commit}`, orange solange ein Halt besteht, rot ab 48 h. Echte Alarmierung gibt es im Lab nicht; das Panel ist der Hinweis.
 
 ## Grenzen { #limits }
 

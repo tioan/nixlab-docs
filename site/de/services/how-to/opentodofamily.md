@@ -13,7 +13,7 @@ OpenTodoFamily ist die Haushaltsseite von [OpenTodo](opentodo.md): Aufgaben im H
 | Name im Reverse Proxy, SSO-Gruppen, Traefik-Port | `hosts/grammi/proxy-services.json` |
 | DNS-Eintrag (CNAME auf `netbird-proxy.homelab.example`) | `dns/generated.js` (`just dns-gen`) |
 | Backup | `hosts/grammi/backup.nix` |
-| Dashboard (mit OpenTodo) | `hosts/grammi/dashboards/opentodo.json`, Homelab / OpenTodo |
+| Dashboard (mit OpenTodo) | `hosts/grammi/dashboards/apps/opentodo.json`, Apps / OpenTodo |
 | VM-Test | `tests/opentodofamily.nix` (`just test-vm opentodofamily`) |
 
 Der Dienst lauscht nur auf `127.0.0.1:7620`, hinter dem NetBird-Reverse-Proxy mit SSO für die Gruppen `homelab` und `homelab_admins`, wie OpenTodo. Das Datenverzeichnis ist `/var/lib/private/opentodofamily` (`DynamicUser`, `StateDirectory`, Modus 0700).
@@ -59,7 +59,7 @@ Den Schlüssel zu wechseln heißt, dass sich alle neu anmelden: Dienst stoppen, 
 
 - `GET /healthz` antwortet ohne Anmeldung mit `{"ok":true}`; der Blackbox-Exporter auf grammi fragt es über Loopback (`services.publicProbes.local.opentodofamily`, Alarm `LocalProbeDown`).
 - `services.stateMetrics.jobs.opentodofamily` liest `family.db` alle 5 Minuten nur lesend: `opentodofamily_people`, `opentodofamily_devices{kind}` (phone, shared, helper), `opentodofamily_notification_devices`, dazu `opentodofamily_data_bytes{app}` und `opentodofamily_build_info{app,version}` für beide Apps. Nur Zahlen, keine Namen.
-- Das Dashboard Homelab / OpenTodo zeigt beide Apps.
+- Das Dashboard Apps / OpenTodo zeigt beide Apps.
 - `services.pinnedReleases` meldet ein Release, das älter als eine Woche ist (`PinnedPackageNewerRelease`), und veröffentlichte Advisories.
 
 ## Aktualisieren

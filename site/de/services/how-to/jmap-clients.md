@@ -18,7 +18,7 @@ Ein Client mit SRV-Abfrage findet den Server allein aus der Mail-Adresse. Plume 
 
 ## Anmeldung
 
-Clients melden sich per OAuth mit dem **Hauptpasswort** des Kontos an. App-Passwörter lehnt Stalwart für OAuth bewusst ab; das Journal sagt „App passwords and API keys cannot be used for OAuth sign-in.“ App-Passwörter (`just mail-app-password`) bleiben für IMAP und SMTP. Auch für JMAP mit Basic-Auth funktionieren sie: `mail-resort` nutzt sie so über Loopback (`http://127.0.0.1:8080`, geprüft 2026-12-13); über `https://mail.homelab.example` ist das nicht geprüft.
+Seit der Umstellung auf Pocket ID (admin/nixlab#1945) laufen OAuth-Anmeldungen über `https://auth.homelab.example`; Stalwarts eigenes OAuth nimmt das Hauptpasswort des Kontos nicht mehr an. Das Webmail meldet sich dort an und landet in `mail@family.example`, das die anderen Postfächer als freigegebene Ordner sieht. Eine native App braucht einen Client in Pocket ID (`terraform/pocket-id/`) und muss einen externen Anbieter unterstützen; ob Plume das kann, ist nicht getestet. App-Passwörter (`just mail-app-password`) bleiben für IMAP und SMTP. Auch für JMAP mit Basic-Auth funktionieren sie: `mail-resort` nutzt sie so über Loopback (`http://127.0.0.1:8080`, geprüft 2026-12-13); über `https://mail.homelab.example` ist das nicht geprüft.
 
 ## OAuth-Client je App
 

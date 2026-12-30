@@ -4,7 +4,9 @@ Ein Flake, `nixosConfigurations` für sieben Hosts plus `darwinConfigurations` f
 
 | Pfad | Inhalt |
 | --- | --- |
-| `flake.nix` / `flake.lock` | Inputs, Host-Definitionen, Pakete, `lib.topology`, `lib.inventory`, `checks` |
+| `flake.nix` / `flake.lock` | Inputs, Host-Definitionen, Pakete |
+| `lib/outputs/` | Die `lib.*`-Outputs des Flakes (`lib.inventory`, `lib.topology`, `lib.hostRoles`, …), je eine Datei |
+| `checks/` | Die `checks` des Flakes nach Kosten: `eval.nix` (reine Auswertung), `builds.nix` (kleine Builds), `vm.nix` (NixOS-VM-Tests) |
 | `lib/hosts.nix` | `mkHost` und `mkDarwin`: Profile + eigene Module + `hosts/<host>/configuration.nix`, Modul-Argumente `inputs` und `inventory` |
 | `profiles/` | Modullisten, die mehrere Hosts teilen: `common`, `pulled`, `public-vm`, `services`, `home-nuc`, `docs-site`, `darwin` |
 | `modules/` | Die von den Hosts geteilten Module, je eine Datei; was jedes tut und welche Optionen es hat: [Module](../../services/reference/modules.md) |

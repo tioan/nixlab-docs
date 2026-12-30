@@ -5,7 +5,8 @@
 #
 # Only a declaration - nothing here acts on it. Whatever scopes the host's
 # token reads it together with security.acme.certs; in this lab that is
-# lib.dns01Names in flake.nix, which feeds terraform/desec-tokens.
+# lib.dns01Names (lib/outputs/dns01-names.nix), which feeds
+# terraform/desec-tokens.
 # Plain option module, so it works on NixOS and nix-darwin alike.
 #
 # Delegation (admin/nixlab#623): a name in a zone the host's token cannot

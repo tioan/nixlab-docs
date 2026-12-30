@@ -14,7 +14,7 @@
 #
 # Every per-service nixpkgs pin (flake input nixpkgs-<name>) needs an entry
 # named <name> in packages, branches or advisories on some host:
-# checks.pin-watch (flake.nix) fails otherwise.
+# checks.pin-watch (checks/eval.nix) fails otherwise.
 #
 # The version comes from the evaluated package, so it follows the pin by
 # itself. A writer of modules/textfile-metrics-lab.nix asks the forge's releases

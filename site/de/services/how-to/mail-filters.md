@@ -8,6 +8,7 @@ Neue Mail landet zuerst im Posteingang, du siehst also alles (Entscheidung 24b, 
 
 | Mail | Ergebnis | Wann |
 | --- | --- | --- |
+| mit Virus ([Virenprüfung](mail-virus-scan.md)) | Tag `virus`, Junk-Ordner, keine weitere Regel | Zustellung |
 | ohne TLS empfangen | Tag `ohne-tls` | Zustellung |
 | mit TLS 1.2 empfangen | Tag `tls12` | Zustellung |
 | über IPv6 empfangen | Tag `ipv6` | Zustellung |
@@ -25,7 +26,7 @@ Die Tags kommen aus dem Header `X-Homelab-Transport`, den ein Systemskript für 
 
 ## Einmal je Konto, in Bulwark
 
-1. Die Tags `ohne-tls`, `tls12` und `ipv6` anlegen (wie für die Flaggenfarben, #1094).
+1. Die Tags `virus`, `ohne-tls`, `tls12` und `ipv6` anlegen (wie für die Flaggenfarben, #1094).
 2. Die Filter-Einstellungen öffnen und in den Raw-Sieve-Editor wechseln.
 3. Unter der Zeile `# --- External rules (managed outside Bulwark) ---` (fehlt sie, anlegen) eintragen:
 

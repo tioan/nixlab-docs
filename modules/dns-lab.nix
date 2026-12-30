@@ -4,9 +4,9 @@
 #    under its name in networking.domain;
 #  - lab.dnsAliases: further names of the host's services in that zone,
 #    as CNAMEs to the host's name.
-# lib.dnsRecords in flake.nix renders every host's declarations into
-# dns/generated.js. Anything else (another zone, an apex) goes straight
-# into services.dnscontrol.records.
+# lib.dnsRecords (lib/outputs/dns-records.nix) renders every host's
+# declarations into dns/generated.js. Anything else (another zone, an
+# apex) goes straight into services.dnscontrol.records.
 { config, lib, ... }:
 let
   a = config.lab.publicAddress;

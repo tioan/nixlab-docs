@@ -236,7 +236,7 @@ synced history unreadable for this client).
 
 ## `just topology`
 
-Regenerate hosts/grammi/dashboards/topology.json from the flake (see
+Regenerate hosts/grammi/dashboards/hosts/topology.json from the flake (see
 topology.nix). Run after adding a host, exporter or vhost; `nix flake check`
 fails until you do. Via a temp file, so a failed eval leaves the old JSON.
 
@@ -499,6 +499,15 @@ push_hosts and maintenance_hosts, terraform/netbird's setup keys,
 terraform/github's deploy keys and terraform/garage's exporter keys read
 it. The flake check host-roles fails while the file is behind -
 after adding a host, run this, then the plans of those modules.
+
+## `just proxy-backends`
+
+The listeners the NetBird reverse proxy dials outside grammi, per service
+with host and port (lib.proxyBackends, lab.proxyBackends in the host
+modules), into terraform/netbird/proxy-backends.json, which
+reverse-proxy.tf reads for the targets' ports. The flake check
+proxy-backends fails while the file is behind - after changing a
+listener's port, run this, then `just netbird-plan` (admin/nixlab#2426).
 
 ## `just desec-expiry`
 
@@ -1319,6 +1328,16 @@ Security, name "grammi metrics"), copy it, then run this. It takes the
 token from the clipboard into hosts/grammi/ha-metrics.yaml and clears the
 clipboard; the token never shows in a terminal.
 
+## `just agent-work-token`
+
+Read-only GitHub token of grammi's agent work exporter
+(hosts/grammi/agent-work.nix, #1566): a fine-grained token of admin,
+repository access to the board repos of agents/repos.json, permissions
+Metadata, Contents and Pull requests read-only, nothing else. Saved in
+1Password as an API Credential named "agent-work GitHub token" in the
+vault Private (field credential). Read from there into
+hosts/grammi/agent-work.yaml; nothing is printed. Commit, then deploy grammi.
+
 ## `just iot-sim-credentials`
 
 Login of the IoT SIM collector (hosts/grammi/iot-sim.nix, #1763): a portal
@@ -1355,6 +1374,12 @@ replace.
 HealthLog's OIDC client secret (terraform/pocket-id/healthlog.tf) from Tofu
 state into hosts/ursalia/healthlog-oidc.yaml. Run after pocketid-apply has
 created (or replaced) the client.
+
+## `just vaultwarden-oidc-secret`
+
+Vaultwarden's OIDC client secret (terraform/pocket-id/vaultwarden.tf) from
+Tofu state into hosts/ursalia/vaultwarden-oidc.yaml. Run after pocketid-apply
+has created (or replaced) the client.
 
 ## `just adguard-api-password user`
 
@@ -1497,6 +1522,21 @@ short.homelab.example's OIDC client secret (terraform/pocket-id/shortener.tf) fr
 hosts/aldrin/shortener-oidc.yaml. Run after pocketid-apply has created (or replaced)
 the client.
 
+## `just mail-archiver-secrets`
+
+The mail archive's own secrets on ursalia (hosts/ursalia/mail-archiver.nix):
+random database password, the password of the local admin (whose login is
+off) and the key that encrypts the mailboxes' app passwords in the database,
+into hosts/ursalia/mail-archiver.yaml. Once only - with a new key the stored
+app passwords are unreadable and every account needs its password again. The
+key ends on the clipboard for 1Password.
+
+## `just mail-archiver-oidc-secret`
+
+The mail archive's OIDC client secret (terraform/pocket-id/mail-archiver.tf)
+from Tofu state into hosts/ursalia/mail-archiver-oidc.yaml. Run after
+pocketid-apply has created the client, and again after a rotation.
+
 ## `just healthlog-offhost`
 
 HealthLog's off-host copies (hosts/ursalia/healthlog.nix): bucket
@@ -1579,19 +1619,11 @@ deployed ones.
 
 ## `just opentodo-smtp-secret`
 
-OpenTodo's SMTP password (hosts/grammi/opentodo.nix) into
-hosts/grammi/opentodo-smtp.yaml: the app password of OpenTodo's sender
-account opentodo@homelab.example on sunni, device "OpenTodo". Create it first:
+(no comment)
 
-```
-just mail-app-password opentodo@homelab.example OpenTodo
-```
+## `just openinvento-smtp-secret`
 
-This recipe reads it from the 1Password item that one made ("<address> –
-<device>", tag stalwart-app) and passes it on through pipes only, never
-argv or screen. Until the file exists, OpenTodo sends no mail. Rotating:
-`just mail-app-password-revoke opentodo@homelab.example OpenTodo`, create a new one,
-run this again.
+(no comment)
 
 ## `just sops-rotate-all`
 
@@ -1608,41 +1640,25 @@ its own: after a rebase, drop it and run this again.
 ## `just bulwark-flag-sync-passwords`
 
 App passwords for sunni's flag colour sync (hosts/sunni/bulwark-flag-sync.nix,
-#1094): one per account with `flagSync = true` in lib/mail.nix, created by
-the account itself over JMAP (its main password from the 1Password item of
-the address, tag "stalwart"). Stalwart generates each secret and returns it
-once; it goes through the pipe into hosts/sunni/bulwark-flag-sync.yaml and
-is never printed. The passwords work only from sunni itself and only for
-the sync's JMAP calls (APP_PASSWORD in bulwark-flag-sync.py).
-
-Also the rotation: each account's older sync password goes once the new
-one exists, so the running sync fails until `just deploy sunni` (and
-TextfileWriterStale fires if that takes longer than three runs). If one
-account fails, nothing is written and the old file stays; run it again.
+#1094): one per account with `flagSync = true` in lib/mail.nix. They work
+only from sunni itself and only for the sync's JMAP calls (APP_PASSWORD in
+bulwark-flag-sync.py). Also the rotation: TextfileWriterStale fires if the
+deploy takes longer than three runs of the sync.
 
 ## `just mail-resort-passwords`
 
 App passwords for sunni's one-time mail sort (hosts/sunni/mail-resort.nix,
-#1132, decision 2a): one per receiving account in lib/mail.nix, created by
-the account itself over JMAP with its main password (the 1Password item of
-the address, tag "stalwart"), as for the flag sync above. Stalwart
-generates each secret and returns it once; it goes through the pipe into
-hosts/sunni/mail-resort.yaml and is never printed. The passwords work only
-from sunni itself and only for the sort's JMAP calls (APP_PASSWORD in
-pkgs/mail-resort/mail_resort.py). An account's older sort password goes
-once the new one exists. If one account fails, nothing is written.
+#1132, decision 2a), also used by the archive sort and the snooze job: one
+per receiving account in lib/mail.nix. They work only from sunni itself and
+only for the sort's JMAP calls (APP_PASSWORD in
+pkgs/mail-resort/mail_resort.py).
 
 ## `just mail-upstream-passwords`
 
 App passwords for sunni's upstream mail digest (hosts/sunni/mail-upstream.nix,
-#1597): one per personal account (receiving, not ops@), created by the
-account itself over JMAP with its main password (1Password item of the
-address, tag "stalwart"), as for the mail sort above. Stalwart returns each
-secret once; it goes through the pipe into hosts/sunni/mail-upstream.yaml
-and is never printed. The passwords work only from sunni itself and only
-for reading (Mailbox/get, Email/query, Email/get: APP_PASSWORD in
-scripts/mail-upstream/mail_upstream.py). An account's older digest password
-goes once the new one exists. If one account fails, nothing is written.
+#1597): one per personal account (receiving, not ops@). They work only from
+sunni itself and only for reading (Mailbox/get, Email/query, Email/get:
+APP_PASSWORD in scripts/mail-upstream/mail_upstream.py).
 
 ## `just mail-resort-revoke`
 
@@ -1673,6 +1689,20 @@ into the script); the public keys go into hosts/gw-dect/box.json. Nothing
 is on disk in plaintext outside a 0700 temporary directory. Refuses to
 overwrite; delete both files to start over (the box then needs a new run of
 apply.sh).
+
+## `just apple-profile device outdir *flags`
+
+Write a configuration profile (.mobileconfig) with the Wi-Fi of an Apple
+device from inventory.json into `outdir`, an absolute path outside the repo,
+to be installed by hand (admin/nixlab#2267, scripts/apple-profile.py). The
+file holds the passphrase: delete it after installing. Needs the workstation
+key (YubiKey or 1Password). With --dns: encrypted DNS away from home instead,
+no secret and no key.
+
+## `just mdm-ca`
+
+Create the MDM server's CA, its two certificates and its secrets, once
+(scripts/mdm-ca.sh). Encrypting only: needs no YubiKey.
 
 ## `just dns-gen`
 

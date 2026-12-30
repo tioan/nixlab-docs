@@ -15,7 +15,7 @@ Every mail domain publishes SRV records for these two services (`hosts/sunni/mai
 
 ## App password per device
 
-Each device gets its own app password. The main password stays in 1Password and goes into no client; this also limits the damage of a lost device to one revocable secret. From the workstation, with the mailbox's 1Password item tagged `stalwart` in place (see `just mail-password`):
+Each device gets its own app password. Main passwords no longer work (sign-in goes through Pocket ID), and a lost device costs only one revocable secret. From the workstation:
 
 ```bash
 just mail-app-password admin@homelab.example iPhone

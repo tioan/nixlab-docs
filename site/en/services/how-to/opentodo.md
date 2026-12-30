@@ -101,7 +101,7 @@ Devices merge their newer edits back on the next sync ([upstream: after a restor
 
 ## Monitoring
 
-OpenTodo has no Prometheus endpoint. `GET /healthz` needs no login and returns `{"status":"ok","version":…}`; since 1.21.1 the version is empty without a session or API token. The proxy's SSO hides it from the public probes, so the blackbox exporter on grammi asks it over loopback (`services.publicProbes.local.opentodo`). Alert `LocalProbeDown` fires after 5 minutes; the dashboard row is "Services on their own host" in Homelab / Public endpoints. The release age and the published advisories come from `services.pinnedReleases` (`PinnedPackageNewerRelease`).
+OpenTodo has no Prometheus endpoint. `GET /healthz` needs no login and returns `{"status":"ok","version":…}`; since 1.21.1 the version is empty without a session or API token. The proxy's SSO hides it from the public probes, so the blackbox exporter on grammi asks it over loopback (`services.publicProbes.local.opentodo`). Alert `LocalProbeDown` fires after 5 minutes; the dashboard row is "Services on their own host" in Network / Public endpoints. The release age and the published advisories come from `services.pinnedReleases` (`PinnedPackageNewerRelease`).
 
 ## Update
 
@@ -109,7 +109,7 @@ Nothing moves the package by itself, and `just bump` only moves our own flake in
 
 1. Set `version` in `pkgs/opentodo.nix` and both hashes from the release's `SHA256SUMS`, checked against the downloaded files (the recipe is in the file's header).
 2. `nix build .#opentodo`, then deploy grammi.
-3. Check the version under Settings, About, or on the dashboard Homelab / OpenTodo (Versions); `/healthz` names it only with a token since 1.21.1. `journalctl -u opentodo` shows the line `opentodo listening`.
+3. Check the version under Settings, About, or on the dashboard Apps / OpenTodo (Versions); `/healthz` names it only with a token since 1.21.1. `journalctl -u opentodo` shows the line `opentodo listening`.
 
 A source build (Go and the `web/` npm build) replaces the release binary in a later step.
 

@@ -28,6 +28,11 @@
   # will do. `psql -v pw="$(cat …)"`, as ursalia did it until 2026-12-23,
   # put it into psql's argv, readable in /proc by every user of the host
   # (admin/nixlab#1729).
+  #
+  # Nor does it reach the journal when the ALTER ROLE fails: by default the
+  # server logs a failed statement in full (log_min_error_statement), and
+  # psql may quote it in its own error message (VERBOSITY). Without the role
+  # the archive's password got there that way (admin/nixlab#879).
   config.systemd.services = lib.mapAttrs' (
     role: secret:
     lib.nameValuePair "${role}-db-password" {
@@ -50,6 +55,10 @@
           exit 1
         fi
         psql --no-psqlrc --set=ON_ERROR_STOP=1 --dbname postgres <<'SQL'
+        \set VERBOSITY terse
+        SET log_min_error_statement = panic;
+        SET log_statement = 'none';
+        SET log_min_duration_statement = -1;
         \set pw `cat "$CREDENTIALS_DIRECTORY/password"`
         ALTER ROLE "${role}" WITH LOGIN PASSWORD :'pw';
         SQL

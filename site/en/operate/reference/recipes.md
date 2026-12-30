@@ -45,6 +45,7 @@
 | `just desec-key <host>` / `desec-verify` | Rotate a deSEC token (account from the host's names), or check the scopes from every host |
 | `just desec-expiry` | Write when the lifetime-limited tokens expire: the ACME tokens (ursalia, zorlock) to `terraform/desec-tokens/acme-expiry.json`, DNSControl's tokens and the dyndns token to `token-expiry.json`; runs after `desec-apply`, `desec-key`, `desec-dnscontrol-key` and `desec-ddns-key` (commit them, deploy grammi; alert DesecTokenExpiring 30 days before) |
 | `just pocketid-api-key` / `pocketid-api-key-expiry` | Store Tofu's Pocket ID API key in `terraform/secrets.yaml` and write its expiry to `terraform/pocket-id/api-key-expiry.json` (the second recipe alone only refreshes the date, from an admin device; `pocketid-plan` and `pocketid-apply` run it first). Commit both files, deploy grammi; alert PocketIdApiKeyExpiring 30 days before |
+| `just mdm-ca` | Root CA, device CA, webhook certificate and API key of the Apple MDM server, once (`secrets/mdm-*`, `hosts/grammi/nanohub.yaml`); refuses to run again, a new CA locks out every enrolled device |
 | `just desec-plan [account]` / `desec-apply [account]` | Tofu for one deSEC account's tokens from `terraform/desec-accounts.json` (default `homelab`, else `remote`) |
 | `just desec-remote-adopt` | Once: create the tokens in the Remote's deSEC account (empty state only) |
 | `just desec-dnscontrol-key [account]` | A deSEC account's DNSControl token (that account's zones only, `terraform/modules/desec-zone-token`) into `dns/creds.sops.json`, under the key `dnscontrolCreds` from `terraform/desec-accounts.json` (`desec` for `homelab`, `desec_remote` for `remote`) |
@@ -53,6 +54,7 @@
 | `just dns-gen` | Rewrite `dns/generated.js` from the host configurations (`services.dnscontrol`); then `dns-preview`, `dns-push` |
 | `just dns-check`, `just dns-preview`, `just dns-push` | DNSControl on `dns/`: offline check, preview, push after a confirmation (credentials via sops) |
 | `just host-roles` | Rewrite `lib/host-roles.json` from the host configurations (deploy type for the `justfile`'s `hosts`/`push_hosts`, NetBird setup key group, exit nodes and mesh-only names for `terraform/netbird`, deploy key for `terraform/github`, maintenance mode for `maintenance_hosts`: `maintenance`, `maintenance-token`); then `netbird-plan` and `github-key <host>` for a new host |
+| `just proxy-backends` | Rewrite `terraform/netbird/proxy-backends.json` from the host configurations (`lab.proxyBackends`: host and port of each listener the NetBird proxy dials outside grammi, read by `reverse-proxy.tf`); then `netbird-plan` |
 | `just public-addresses` | Rewrite `lib/public-addresses.json` from the hosts' `lab.publicAddress` (CrowdSec allow list, deSEC token pins); then deploy the public VMs and `desec-apply` |
 | `just desec-names` | Rewrite `terraform/desec-tokens/acme-names.json` from the flake (the names each token may write); then `desec-apply` |
 | `just nanokvm-mcp-key` | Store the NanoKVM Go+ MCP API key encrypted for ursalia (then commit, deploy ursalia) |

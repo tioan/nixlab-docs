@@ -131,7 +131,7 @@ in
 
   # CPU and memory per systemd service from its cgroup, every 15 s
   # (unit-cgroup-metrics.nix of the textfile-metrics input). Feeds the
-  # "Homelab / ESPHome builds" dashboard; the same per-unit view for any
+  # "Apps / ESPHome builds" dashboard; the same per-unit view for any
   # service on any host. Podman units count their containers as long as
   # they run with --cgroups=split (hosts/ursalia/esphome-builder.nix).
   services.unitCgroupMetrics.enable = true;

@@ -287,6 +287,63 @@ from a VNC console at two in the morning.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/base.nix)
 
+## blocklist-measure.nix
+
+Measures what IP blocklists would add on top of CrowdSec, inbound, without
+blocking anything (admin/nixlab#1456; it replaces v64-measure.nix of
+#171, whose v64 list was dropped). Run for about 30 days per list, then
+decide per list: block with guardrails, or drop it.
+
+Each source is one list, one address or CIDR per line, fetched over HTTP(S)
+from `url` (conditional: Last-Modified and ETag). Today the only source is
+Q-Feeds' malware_ip, served by ursalia inside the lab (modules/qfeeds.nix,
+#1455): no Q-Feeds key on this host. A source with `url = null` fetches
+nothing and counts nothing until it is set.
+
+Two counting points in the input hook, rules with `counter` and no verdict,
+one counter per source, point and family:
+
+```
+pre   priority filter - 10, before CrowdSec's bouncer and the firewall:
+every packet from a listed source.
+post  priority filter + 10, after both: what CrowdSec and nixos-fw let
+through - the traffic the list would actually have stopped in
+addition.
+```
+
+Next to the counters: how many entries of each list CrowdSec's bouncer
+sets hold as well, and, with more than one source, how many entries two
+lists share.
+
+NetBird's client watches for foreign input chains and puts an
+`iifname "nb-mesh" accept` at the top of each, these two included (seen on
+zummi 2026-11-15). Harmless here: accept only ends that base chain, CrowdSec
+and nixos-fw still see the packet, and mesh sources are never on a list.
+
+The table is this module's own, not in networking.nftables.tables: the
+nftables service deletes and re-creates its declared tables on every
+reload, which would empty the sets and reset the counters on each switch.
+blocklist-table adds what is missing (`add` keeps existing sets and
+counters) and rewrites the two chains, so a new source takes effect on the
+next switch; loading a list only replaces its set contents, in one nft
+transaction. Stopping blocklist-table (or removing this module) deletes the
+table.
+
+Never an empty set, and the last good list stays: a failed download, a
+list with an unparsable line or fewer than minEntries entries is refused.
+Nothing of a list's content goes to the log or the metrics (Q-Feeds EULA:
+internal use only); the state directory is 0750.
+
+**Optionen** (`services.blocklistMeasure`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: counting inbound traffic from sources on IP blocklists, never blocking |
+| `sources` | The lists, by name. The name is part of nft identifiers and of the metric label `source`: a lowercase letter first (nft reads a leading digit as a number), then lowercase letters, digits and `_`, 32 characters at most. |
+| `crowdsec` | CrowdSec bouncer's nft sets, for the overlap. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/blocklist-measure.nix)
+
 ## bulwark-plugins-module.nix
 
 services.bulwark of NixOS/nixpkgs#574920 (plugins with a signing key,
@@ -552,6 +609,8 @@ can be guessed, and aldrin exposes Garage's S3 API.
 | `vhost` | nginx virtualHost (attribute name) that serves the S3 API. It gets its own access log, and only lines from that log can be exempted. null: no bucket whitelist on this host. |
 | `buckets` | Bucket names (path-style) whose ordinary traffic is not counted. |
 | `logFile` | The vhost's access log, in nginx's combined format, for anything else that reads nginx's access logs. Matches /var/log/nginx/*.log, so CrowdSec and logrotate pick it up without further configuration. |
+| `udpPorts` | UDP ports a banned address still reaches, if the host's firewall opens them. Only for protocols that authenticate every packet or give nothing away; the port of services.netbird.clients.mesh is added where that client exists. |
+| `tcpRedirect` | A TCP port that leads a banned address to another listener, which offers only what it may keep. null: every TCP port is closed to it. |
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/crowdsec.nix)
 
@@ -594,9 +653,9 @@ admin/nixlab#839):
   under its name in networking.domain;
 - lab.dnsAliases: further names of the host's services in that zone,
   as CNAMEs to the host's name.
-  lib.dnsRecords in flake.nix renders every host's declarations into
-  dns/generated.js. Anything else (another zone, an apex) goes straight
-  into services.dnscontrol.records.
+  lib.dnsRecords (lib/outputs/dns-records.nix) renders every host's
+  declarations into dns/generated.js. Anything else (another zone, an
+  apex) goes straight into services.dnscontrol.records.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/dns-lab.nix)
 
@@ -609,7 +668,8 @@ host's DNS provider token.
 
 Only a declaration - nothing here acts on it. Whatever scopes the host's
 token reads it together with security.acme.certs; in this lab that is
-lib.dns01Names in flake.nix, which feeds terraform/desec-tokens.
+lib.dns01Names (lib/outputs/dns01-names.nix), which feeds
+terraform/desec-tokens.
 Plain option module, so it works on NixOS and nix-darwin alike.
 
 Delegation (admin/nixlab#623): a name in a zone the host's token cannot
@@ -819,8 +879,8 @@ import; why the filter exists is in the module (admin/nixlab#311).
 The buckets in Garage on aldrin this configuration writes to, each with
 the one read-write key terraform/garage gives it.
 
-Only a declaration - nothing here acts on it. lib.hostRoles in flake.nix
-collects it into lib/host-roles.json (`garageBuckets`), which
+Only a declaration - nothing here acts on it. lib.hostRoles
+(lib/outputs/host-roles.nix) collects it into lib/host-roles.json (`garageBuckets`), which
 terraform/garage/buckets.tf turns into bucket, key and permission, and
 which aldrin reads for the CrowdSec bucket whitelist and the upload
 metrics (hosts/aldrin/garage-buckets.nix). A bucket claimed by two
@@ -1057,7 +1117,7 @@ the bridge writes into its own sandboxed writer directory of
 modules/textfile-metrics-lab.nix instead of the textfile root, root-owned
 because the unit stays root. Metric names keep the module's default prefix
 intel_gpu_ (not textfileMetrics.metricPrefix), which
-hosts/grammi/dashboards/immich.json reads.
+hosts/grammi/dashboards/apps/immich.json reads.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/intel-gpu-metrics-lab.nix)
 
@@ -1185,8 +1245,8 @@ Names this host serves only over the mesh: each gets a NetBird DNS zone
 of its own with an A and an AAAA record pointing at this peer, and no
 public record (terraform/netbird/mesh-services.tf).
 
-Only a declaration - nothing here acts on it. lib.hostRoles in flake.nix
-collects it into lib/host-roles.json (`meshNames`), which
+Only a declaration - nothing here acts on it. lib.hostRoles
+(lib/outputs/host-roles.nix) collects it into lib/host-roles.json (`meshNames`), which
 terraform/netbird reads; a name served by several hosts gets one record
 per host. Plain option module, so it works on NixOS and nix-darwin alike.
 
@@ -1573,7 +1633,7 @@ repo = "readeck/readeck";
 
 Every per-service nixpkgs pin (flake input nixpkgs-<name>) needs an entry
 named <name> in packages, branches or advisories on some host:
-checks.pin-watch (flake.nix) fails otherwise.
+checks.pin-watch (checks/eval.nix) fails otherwise.
 
 The version comes from the evaluated package, so it follows the pin by
 itself. A writer of modules/textfile-metrics-lab.nix asks the forge's releases
@@ -1698,6 +1758,39 @@ Active on every host that runs PostgreSQL.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/postgres-collation-metrics.nix)
 
+## postgresql-ensure.nix
+
+A new services.postgresql.ensureDatabases / ensureUsers entry takes effect on
+a switch, without a manual restart (admin/nixlab#2003, finding 2). Test:
+tests/postgresql-ensure.nix.
+
+Why nixpkgs' own way fails. postgresql-setup.service (a oneshot that runs
+the ensure SQL) changes with every new entry, so a switch stops it and
+starts it again. The stop job waits for everything bound to
+postgresql.target to stop first (Paperless takes seconds). If anything
+starts a unit that requires postgresql.target or postgresql-setup in that
+time (on ursalia paperless-groups.timer, every minute), that start job
+replaces the waiting stop job. postgresql-setup then stays active, the
+later start does nothing, and switch-to-configuration does not report the
+cancelled job: the database is missing and the app's *-dbsetup unit fails
+with `database does not exist` (miniflux, 2026-12-18).
+
+The fix: postgresql-setup is left alone on a switch, and a unit of our own
+runs the same script. stopIfChanged = false makes the change one restart
+job, which a concurrent start cannot cancel, and switch-to-configuration
+finishes the restarts before it starts new units, so the database exists
+before an app's *-dbsetup unit runs.
+
+What a switch restarts after this, when an ensure entry changes:
+postgresql-ensure.service only. postgresql.service, postgresql.target,
+postgresql-setup.service and everything bound to them keep running.
+Because postgresql-setup is no longer restarted on a switch, a change to
+anything else in it (on ursalia Immich's ExecStartPost with the pgvectors
+SQL) would wait for the next boot; the new unit takes over the whole
+serviceConfig, ExecStartPost included, so it runs there instead.
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/postgresql-ensure.nix)
+
 ## postgresql-password-roles.nix
 
 PostgreSQL roles that log in with a password over loopback TCP, the
@@ -1708,6 +1801,28 @@ hosts/ursalia/bambuddy.nix and hosts/ursalia/healthlog.nix; test:
 tests/postgresql-password-roles.nix.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/postgresql-password-roles.nix)
+
+## proxy-backends.nix
+
+The listeners on this host that a NetBird reverse proxy service outside
+grammi dials (terraform/netbird/reverse-proxy.tf, admin/nixlab#2426).
+
+A declaration next to the listener: the module that opens the port sets
+lab.proxyBackends.<service>.port from the same let binding, so the port is
+typed once. lib.proxyBackends (lib/outputs/proxy-backends.nix) collects
+every host's entries, `just proxy-backends` writes them to
+terraform/netbird/proxy-backends.json, which Tofu reads for the targets'
+ports, and the flake check proxy-backends fails while that file is out of
+date. That proves the JSON is fresh, not that Tofu applied it: the hosts
+deploy by pull, so a merged port change without `just netbird-apply` goes
+live in the night and the name answers 502. Run the apply right with the
+change.
+
+<service> is the key of the service in reverse-proxy.tf (underscores, as
+in proxy-names.json). grammi's own services are not listed here: the proxy
+dials them all at Traefik's apps entrypoint (hosts/grammi/proxy-services.json).
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/proxy-backends.nix)
 
 ## public-probes-targets.nix
 
@@ -1777,7 +1892,7 @@ service    the service id in inventory.json
 on probe_success, probe_duration_seconds, probe_http_status_code and
 probe_ssl_earliest_cert_expiry. Alerts PublicServiceDown,
 PublicProbeMissing and ServedCertExpiring in hosts/grammi/alerting/hosts-services.nix,
-dashboard Homelab / Public endpoints.
+dashboard Network / Public endpoints.
 
 Local probes (`local`, admin/nixlab#1296): a service that no public probe
 can reach, e.g. one behind the reverse proxy's SSO, is asked on its own
@@ -1860,6 +1975,68 @@ below is incidental.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/qemu-guest.nix)
 
+## qfeeds-dns.nix
+
+Reusable module: count what a Q-Feeds domain list (modules/qfeeds.nix)
+would block in AdGuard Home beyond its current filters, without adding it
+as a filter (admin/nixlab#1457, phase 1 of the lab's Q-Feeds plan).
+
+
+```
+qfeeds-dns.timer --> qfeeds-dns.service (textfile writer, sandboxed)
+<listDirectory>/<feed>.txt                 the Q-Feeds list (group services.qfeeds.group)
+GET <adguardUrl>/control/querylog          answered unfiltered queries since the last run
+GET <referenceUrl>                         the reference list (HaGeZi TIF), daily, ETag
+--> textfile metrics <prefix>qfeeds_dns_*    counts only
+```
+
+
+The script is modules/qfeeds-dns.py; its header has the rules. Nothing
+here changes AdGuard: it reads the query log with an API login (GET only)
+and never writes. A query counts when AdGuard answered it unfiltered and
+its name or a parent domain is on the list.
+
+Privacy (and the Q-Feeds EULA, modules/qfeeds.nix): no domain, client
+name or address in a label, the log or the state - counts per client
+group (clientGroups' names) and keyed hashes for the distinct counts.
+
+Metrics, for the row "Threat feeds (Q-Feeds)" of
+hosts/grammi/dashboards/security/nginx-security.json:
+
+
+```
+<prefix>qfeeds_dns_would_block_queries_total{group}   unfiltered queries on the list
+<prefix>qfeeds_dns_checked_queries_total{group}       unfiltered queries checked
+<prefix>qfeeds_dns_would_block_domains{window}        distinct list entries hit, 24h and 7d
+<prefix>qfeeds_dns_list_entries                       0: no list (not licensed)
+<prefix>qfeeds_dns_overlap_ratio{list}                share of the list the reference covers
+<prefix>qfeeds_dns_overlap_entries{list}, reference_entries{list}
+<prefix>qfeeds_dns_consecutive_failures, querylog_truncated_total
+<prefix>qfeeds_dns_last_success_timestamp_seconds, reference_last_success_timestamp_seconds{list}
+<prefix>qfeeds_dns_last_run_timestamp_seconds
+```
+
+**Optionen** (`services.qfeedsDns`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: counting what a Q-Feeds domain list would block in AdGuard Home |
+| `feed` | The Q-Feeds domain feed to match, a list of services.qfeeds. |
+| `adguardUrl` | AdGuard Home's web address, on loopback. |
+| `adguardUser` | AdGuard Home login that reads the query log. |
+| `adguardPasswordFile` | File with that login's password, read as a systemd credential. |
+| `clientGroups` | Client groups for the counts: a name (the metric label) and its networks. Every other client is in defaultGroup. |
+| `defaultGroup` | Group of the clients in none of clientGroups. |
+| `referenceName` | Name of the reference list in the overlap metrics' label list. |
+| `referenceUrl` | The list the static overlap is measured against: adblock rules (\|\|domain^) or plain domains. Best the same URL AdGuard filters with. |
+| `referenceInterval` | Seconds between two fetches of the reference list. |
+| `interval` | Minutes between two runs. |
+| `backfill` | Seconds of query log the first run (and the first after the list came back) reads; later runs continue where the last one ended. |
+| `maxEntries` | Query log entries read in one run at most; the older rest of a longer gap is skipped and counted (querylog_truncated_total). |
+| `pageSize` | Query log entries per API request; another one only for tests. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/qfeeds-dns.nix)
+
 ## qfeeds.nix
 
 Reusable module: fetch the Q-Feeds threat-intelligence feeds
@@ -1894,7 +2071,7 @@ logged, and whatever serves them (listDirectory, group) must stay inside
 the lab.
 
 Metrics, for the alerts in hosts/grammi/alerting/security.nix and the
-row "Threat feeds (Q-Feeds)" of hosts/grammi/dashboards/nginx-security.json:
+row "Threat feeds (Q-Feeds)" of hosts/grammi/dashboards/security/nginx-security.json:
 
 
 ```
@@ -2107,6 +2284,82 @@ may admit single LAN clients (extraClients) and open 445 for them itself.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/samba-mesh.nix)
 
+## scan-inbox.nix
+
+Reusable module: a scanner inbox that people sort by hand (nixlab#2200).
+
+A document scanner can only write one file per batch into a network
+folder. With a stack of receipts in the feeder that is one PDF of all of
+them. This module turns such batches into one PDF per sheet and lets
+people file each one with a drag:
+
+
+```
+scanDirs.<name>.path    the scanner's account writes its batches here, one
+folder per kind of scan: a batch does not say
+whether it was scanned on one side or on both, so
+the folder does (pagesPerSheet)
+reviewDir               scan-inbox (pkgs/scan-inbox) puts one PDF per
+sheet here: blank sides dropped, pages upright
+reviewDir/<drop box>    people move a PDF into one; scan-inbox copies it
+into the box's target and removes it
+```
+
+
+The folders are meant to sit in a file share; the share itself is the
+host's business. Rights, as POSIX ACLs:
+
+- a scan folder: the scanWriters and the service, nobody else. People never
+  see a half-written batch, and the scanner's account reads nothing but its
+  own batches.
+- reviewDir: the reviewers and the service, read and write.
+- a drop box: every reviewer may open it and put files in, but a file
+  that is created in it (copied in from outside) is readable only for its
+  creator, the box's `owners` and the service. A share that hides what a
+  user cannot read (Samba: hide unreadable) then shows the other
+  reviewers an empty box. A file moved in from reviewDir keeps the rights
+  it had there, for the seconds until it is collected. A box nobody else
+  may even open would be hidden as a whole by such a share
+  (tests/scan-inbox.nix shows both).
+
+The target gets a new file, owned by the service: what the file was
+allowed in the drop box does not travel with it. `supplementaryGroups` is
+how the service may write there.
+
+A split batch is kept in /var/lib/scan-inbox/processed for `keepDays`,
+because dropping a blank side is the one step that loses something; a
+batch that cannot be read lands in /var/lib/scan-inbox/failed. Both are
+readable for the service and root only.
+
+People with write access to reviewDir can delete or rename a drop box.
+The service then stops with an error and its restart puts the folders and
+their rights back (ExecStartPre runs the tmpfiles rules below).
+
+Metrics (pkgs/scan-inbox/README.md), written to the textfile collector:
+<prefix>scan_inbox_*; ScanInboxFailed on grammi
+(hosts/grammi/alerting/hosts-services.nix) fires on a failed batch.
+
+**Optionen** (`services.scanInbox`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: the scanner inbox |
+| `package` | The scan-inbox package. |
+| `user` | User the service runs as; created here. |
+| `group` | Group of the service and of everything in its folders. |
+| `scanDirs` | The folders the scanner writes its batches into, by a name of your choice. |
+| `reviewDir` | Where the sheets wait for people. Its parent must exist. |
+| `scanWriters` | Users that may write into the scanDirs: the scanner's accounts. |
+| `reviewers` | Users that read and sort reviewDir. |
+| `dropBoxes` | Folders in reviewDir whose files are handed on, by folder name. |
+| `supplementaryGroups` | Groups that let the service write into the drop boxes' targets. |
+| `keepDays` | How long a split batch is kept as it was scanned; 0 removes it at once. |
+| `blankPercent` | A side with less than this share of dark pixels (percent) is blank. |
+| `rotateConfidence` | Turn a side only if Tesseract's orientation confidence is at least this; the scale of Paperless' PAPERLESS_OCR_ROTATE_PAGES_THRESHOLD. |
+| `settleSeconds` | A file that changed more recently is still being written. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/scan-inbox.nix)
+
 ## sops-age-pq.nix
 
 A post-quantum age identity for sops-nix (admin/nixlab#857, step 3).
@@ -2145,7 +2398,8 @@ hosts trust the lab's user CA and accept two principals from it.
 
 ```
 agent-read          -> user `agent`, forced command lab-agent-read: a fixed
-list of read-only questions, every one logged.
+list of read-only questions (version, failed, active,
+journal, metrics), every one logged.
 agent-root@<host>   -> root, forced command lab-agent-root: logs one JSON
 line per command (key ID, serial, command line),
 then runs it as a normal ssh command would, so
@@ -2165,6 +2419,8 @@ only on the mesh address (modules/ssh.nix).
 | `keyFiles` | Public keys of the lab's SSH user CA, one file each (a second CA line lets a CA be replaced without a gap). Empty: no certificate is accepted and sshd stays as it was. Rollout is a separate step (admin/nixlab#1960); wiring the real key belongs there. |
 | `maxValiditySeconds` | Longest certificate validity (end minus start) the wrappers accept; a certificate valid longer, or forever, is refused and the refusal logged. sshd has no such limit, so this is enforced after login, in both forced commands (admin/nixlab#1962, review point 3). The 30-minute certificates of the signing routine are well inside. |
 | `readJournalUnits` | Units whose journal the read principal may fetch (exact names, no patterns). Allowlist, as for the agent gate: add a unit only after checking that its log holds no secrets. |
+| `readMetrics` | Metric names the read principal may ask for with `metrics <name>` (exact names, no patterns, no arguments beyond the name). The answer is every series of that name from this host's own node_exporter on loopback. Allowlist: add a name only after checking that neither the name nor its labels carry secrets. |
+| `metricsPort` | Loopback port of the node_exporter that `metrics <name>` reads. |
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/ssh-user-ca.nix)
 
@@ -2221,6 +2477,37 @@ family, the time of the last successful run.
 | `package` | stalwart-cli matching the server. |
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/stalwart-dynamic-allow.nix)
+
+## syslog-ingest.nix
+
+Reusable module: a syslog input over TLS for this host's VictoriaLogs
+(services.victorialogs), for a device that can send syslog but cannot run a
+log shipper. RFC 5424 or RFC 3164 over TCP (RFC 5425 octet counting or line
+breaks), TLS 1.3 only, IPv4 and IPv6. No UDP, no clear text.
+
+Syslog has no authentication: whoever reaches the port can write, under any
+name in the message. So the listener names the sender itself - `host` on
+every line comes from here, the message's own name stays in `hostname`, the
+address in `remote_ip` - and the module opens no firewall port. Reach it
+through an interface the firewall trusts (a VPN), and let that network's
+rules admit only the one sender. A second sender wants a listener of its
+own.
+
+The certificate is handed in as credentials (VictoriaLogs runs with
+DynamicUser and cannot read /var/lib/acme), so a renewed one needs a
+restart: add victorialogs.service to the certificate's reloadServices.
+
+**Optionen** (`services.syslogIngest`):
+
+| Option | Beschreibung |
+| --- | --- |
+| `enable` | Enable: a syslog input over TLS for this host's VictoriaLogs |
+| `port` | TCP port of the listener (RFC 5425's by default). |
+| `host` | `host` field of every line, whatever the message calls itself. |
+| `certFile` | Certificate chain the sender verifies. |
+| `keyFile` | Its private key. |
+
+[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/syslog-ingest.nix)
 
 ## telemetry-ingest.nix
 
@@ -2332,45 +2619,6 @@ The lab's own metrics keep the prefix nixlab_, which the alert rules on
 grammi (hosts/grammi/alerting/) and the dashboards read.
 
 [Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/textfile-metrics-lab.nix)
-
-## v64-measure.nix
-
-Measures what ipv64.net's v64 blocklist would add on top of CrowdSec,
-without blocking anything (admin/nixlab#171). Run for about 30 days, then
-decide: block with guardrails, or drop this module.
-
-The list: Honeypot64 by IPv64.net, CC BY 4.0, daily version without account
-
-```
-https://ipv64.net/blocklists/ipv64_blocklist_v64.txt
-https://github.com/ipv64net/node64/blob/68b0c62fe986b490168e5ea9bc990d71f72022cc/docs/HONEYPOT64.md
-```
-
-Attribution is required if it is ever used for blocking.
-
-Two counting points in the input hook, rules with `counter` and no verdict:
-
-```
-pre   priority filter - 10, before CrowdSec's bouncer and the firewall:
-every packet from a listed source.
-post  priority filter + 10, after both: what CrowdSec and nixos-fw let
-through - the traffic v64 would actually have stopped in addition.
-```
-
-
-NetBird's client watches for foreign input chains and puts an
-`iifname "nb-mesh" accept` at the top of each, these two included (seen on
-zummi 2026-11-15). Harmless here: accept only ends that base chain, CrowdSec
-and nixos-fw still see the packet, and mesh sources are never on the list.
-
-The table is this module's own, not in networking.nftables.tables: the
-nftables service deletes and re-creates its declared tables on every
-reload, which would empty the sets and reset the counters on each switch.
-v64-table creates the skeleton when it is missing; loading a list only
-replaces the set contents, in one nft transaction. Stopping v64-table (or
-removing this module) deletes the table.
-
-[Quelltext](https://github.com/tioan/nixlab-docs/blob/main/modules/v64-measure.nix)
 
 ## waf-lab.nix
 

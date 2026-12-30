@@ -16,6 +16,7 @@ sops-nix mit age-Schlüsseln: wo Secrets liegen, wie man sie einträgt und Schl�
 
     - [Secrets eintragen](how-to/secrets.md)
     - [Schlüssel rotieren](how-to/key-rotation.md)
+    - [Secrets aus Vaultwarden statt 1Password lesen](how-to/secret-backend.md)
     - [Post-Quanten-Authentisierung: Notfallplan](how-to/pq-auth-contingency.md)
 
 -   **Verstehen**: warum es so gebaut ist

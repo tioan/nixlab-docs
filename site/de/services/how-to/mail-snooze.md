@@ -25,7 +25,7 @@ Jede Minute, für jedes Konto (`hosts/sunni/mail-snooze.nix`, Dienst `mail-snooz
 
 Nachrichten in anderen Unterordnern von `Wiedervorlage` fasst er nicht an. Sonst im Postfach auch nichts: Die Zustellregeln aus `stalwart-sieve-scripts.nix` sortieren in den Posteingang und nach `Archive`, und `mail-archive-sort` liest nur `Archive`.
 
-Konten, Ordnername, Zeitzone, Stunde der Datumsordner und das Aufräumen stehen in `hosts/sunni/mail-snooze.nix`. Jedes Konto meldet sich mit seinem App-Passwort aus `hosts/sunni/mail-resort.yaml` an, nur von Loopback.
+Konten, Ordnername, Zeitzone, Stunde der Datumsordner und das Aufräumen stehen in `hosts/sunni/mail-snooze.nix`. Jedes Konto meldet sich mit seinem App-Passwort aus `hosts/sunni/mail-resort.yaml` an, nur von Loopback. `just mail-resort-passwords` legt neue an und entfernt die alten; danach die Datei gleich committen und sunni deployen, denn bis dahin können sich dieser Dienst und die Archiv-Sortierung nicht anmelden.
 
 ## Von Hand
 
@@ -51,7 +51,7 @@ Der Revert legt die Nachricht dorthin zurück, wo sie war, und gibt ihr Schlagw�
 
 ## Überwachung
 
-- Metriken `nixlab_mail_snooze_*` (`waiting_messages`, `unscheduled_messages`, `returned_total`, `errors_total`, `last_success_timestamp_seconds`), Dashboard Homelab / Stalwart, Zeile „Snooze“.
+- Metriken `nixlab_mail_snooze_*` (`waiting_messages`, `unscheduled_messages`, `returned_total`, `errors_total`, `last_success_timestamp_seconds`), Dashboard Mail / Stalwart, Zeile „Snooze“.
 - `MailSnoozeErrors`: Der Job scheitert 10 Minuten lang immer wieder für ein Konto, oder der Server lehnt immer wieder eine Verschiebung ab. Ein einzelner fehlgeschlagener Lauf (Stalwart startet beim Deploy neu) alarmiert nicht.
 - `MailSnoozeStalled`: Seit 10 Minuten kein Lauf, in dem jedes Konto klappte. Zurückgestellte Mail kommt in dieser Zeit zu spät.
 

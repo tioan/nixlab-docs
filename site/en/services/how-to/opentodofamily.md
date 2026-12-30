@@ -13,7 +13,7 @@ OpenTodoFamily is the household side of [OpenTodo](opentodo.md): chores, shoppin
 | Reverse proxy name, SSO groups, Traefik port | `hosts/grammi/proxy-services.json` |
 | DNS record (CNAME to `netbird-proxy.homelab.example`) | `dns/generated.js` (`just dns-gen`) |
 | Backup | `hosts/grammi/backup.nix` |
-| Dashboard (with OpenTodo) | `hosts/grammi/dashboards/opentodo.json`, Homelab / OpenTodo |
+| Dashboard (with OpenTodo) | `hosts/grammi/dashboards/apps/opentodo.json`, Apps / OpenTodo |
 | VM test | `tests/opentodofamily.nix` (`just test-vm opentodofamily`) |
 
 The unit listens on `127.0.0.1:7620` only, behind the NetBird reverse proxy with SSO for the groups `homelab` and `homelab_admins`, like OpenTodo. The data directory is `/var/lib/private/opentodofamily` (`DynamicUser`, `StateDirectory`, mode 0700).
@@ -59,7 +59,7 @@ Rotating the key means everyone signs in again: stop the unit, move `family.db` 
 
 - `GET /healthz` answers `{"ok":true}` without a sign-in; the blackbox exporter on grammi asks it over loopback (`services.publicProbes.local.opentodofamily`, alert `LocalProbeDown`).
 - `services.stateMetrics.jobs.opentodofamily` reads `family.db` read-only every 5 minutes: `opentodofamily_people`, `opentodofamily_devices{kind}` (phone, shared, helper), `opentodofamily_notification_devices`, plus `opentodofamily_data_bytes{app}` and `opentodofamily_build_info{app,version}` for both apps. Counts only, no names.
-- Dashboard Homelab / OpenTodo shows both apps.
+- Dashboard Apps / OpenTodo shows both apps.
 - `services.pinnedReleases` reports a release older than a week (`PinnedPackageNewerRelease`) and published advisories.
 
 ## Update

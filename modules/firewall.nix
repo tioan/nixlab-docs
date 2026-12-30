@@ -19,8 +19,8 @@
     # nothing here changes with the switch - but two things elsewhere do:
     #
     #  - services.crowdsec-firewall-bouncer picks its mode from this flag. In
-    #    nftables mode the module declares the tables, sets and drop chain via
-    #    networking.nftables.tables and the bouncer only fills the sets
+    #    nftables mode modules/crowdsec.nix declares the tables, sets and drop
+    #    chain via networking.nftables.tables and the bouncer only fills the sets
     #    (set-only = true), instead of assembling its own chain imperatively
     #    through iptables calls at every start. Strictly more declarative.
     #  - checkReversePath is implemented with nftables' `fib` expression rather

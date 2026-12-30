@@ -73,6 +73,12 @@ Der Ablauf für einen neuen Host: Tofu legt den Setup-Key an, `just netbird-key`
 | --- | --- | --- | --- | --- |
 | gemeinsam | `hosts/grammi/proxy-services.json` | von Hand | `terraform/netbird/reverse-proxy.tf` (`jsondecode(file(...))`) und `topology.nix` | Name → App, Port, Gruppen der Reverse-Proxy-Dienste |
 
+### proxy-backends.json { #proxy-backends }
+
+| Richtung | Datei | Erzeugt von | Gelesen von | Inhalt |
+| --- | --- | --- | --- | --- |
+| NixOS → Tofu | `terraform/netbird/proxy-backends.json` | `just proxy-backends` (`lib.proxyBackends` aus `lab.proxyBackends` der Hosts, `modules/proxy-backends.nix`), `schema` 1 | `terraform/netbird/reverse-proxy.tf` (`local.backend`) | Dienst → Host und Port des Listeners, den der Proxy außerhalb von grammi anwählt; `checks.proxy-backends` schlägt fehl, solange die Datei veraltet ist, `just netbird-apply` muss der Port-Änderung trotzdem folgen |
+
 ### GitHub-Deploy-Key { #deploy-key }
 
 | Richtung | Datei | Erzeugt von | Gelesen von | Inhalt |

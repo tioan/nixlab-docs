@@ -69,4 +69,4 @@ The plugin talks to the `paperless.*` mesh name of ursalia through Bulwark's ser
 - `https://webmail.homelab.example/api/admin/plugins/<id>/bundle` answers 401 without a login, `/api/admin`, `/api/admin/plugins` and `/api/admin/config` answer 404, PUT and DELETE on `…/config` 404.
 - In the browser: the plugins are listed, the console shows no CSP or frame errors, send-checks warns for a test IBAN to an external address (do not send), reply-all-guardrail asks above 5 recipients.
 
-Next: [Run and update OpenTodo](opentodo.md).
+Next: [Mail archive](mail-archive.md).
