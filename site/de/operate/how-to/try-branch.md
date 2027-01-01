@@ -67,7 +67,7 @@ Vorher ersetzte ein `just deploy` von main einen unbestätigten Versuch kommenta
 
 ### Zurück per Neustart: `rollback=reboot` { #confirm-reboot }
 
-Nach einem Wechsel des Netz-Stacks kann das Zurückschalten Reste beider Generationen hinterlassen – Adressen, Routen, Links, die der neue Verwalter angelegt hat. Dafür gibt es einen zweiten Rückweg ([#664](https://github.com/admin/nixlab/issues/664)):
+Nach einem Wechsel des Netz-Stacks kann das Zurückschalten Reste beider Generationen hinterlassen – Adressen, Routen, Links, die der neue Verwalter angelegt hat. Dafür gibt es einen zweiten Rückweg (#664):
 
 ```bash
 just try-confirm tummi 10 rollback=reboot
@@ -82,20 +82,20 @@ Läuft die Frist ab (oder lautet die Antwort `n`), startet der Host neu, statt z
 
 Dass der Neustart ohne Mensch durchläuft, prüft das nicht: Die NUCs entsperren per TPM, die VMs haben kein LUKS. Nach `y` gilt dasselbe wie im Standardmodus – Timer aus, Systemprofil und Boot-Eintrag gesetzt, Halt geschrieben. Bestätigt wird nicht mehr, wenn der Host schon herunterfährt.
 
-Für einen Wechsel des Netz-Stacks `rollback=reboot` nehmen, der Standardmodus reicht nicht. Auf tummi geübt (dhcpcd → networkd, [#664](https://github.com/admin/nixlab/issues/664), 2026-11-27): Zweimal hat das Zurückschalten networkd-Reste hinterlassen, zweimal startete der Neustart sauber.
+Für einen Wechsel des Netz-Stacks `rollback=reboot` nehmen, der Standardmodus reicht nicht. Auf tummi geübt (dhcpcd → networkd, #664, 2026-11-27): Zweimal hat das Zurückschalten networkd-Reste hinterlassen, zweimal startete der Neustart sauber.
 
 - Einmal startete systemd `systemd-networkd` direkt nach dem Stoppen durch das Umschalten wieder über seinen Socket, aus einer Unit, die es nicht mehr gab. Dieser networkd läuft ohne `.network`-Datei und mit dem Standard-`networkd.conf`, das auch NetBirds Routen und Regeln verwalten würde.
 - Beide Male blieb der Port ohne Kabel mit einer Link-local-Adresse oben, bis zum nächsten Boot.
 
 Endete so ein Versuch versehentlich im Standardmodus, räumt ein normaler Neustart auf.
 
-Die Antwort ist der Beweis, dass ein Mensch den Host nach der Änderung erreicht hat; deshalb startet `try-confirm` ohne Terminal an stdin gar nicht erst – ein durchgereichtes `y` würde blind bestätigen. Vor der Aktivierung und noch einmal vor dem Bestätigen prüft es, ob der Rollback-Timer scharf ist; läuft die neue Generation ohne ihn, bricht es laut ab und nennt den Befehl für den Weg zurück von Hand ([#368](https://github.com/admin/nixlab/issues/368)). Die Host-Seite ist in VMs getestet, der Neustart-Modus mit echtem Bootloader (systemd-boot und GRUB): `just test-vm try-confirm`.
+Die Antwort ist der Beweis, dass ein Mensch den Host nach der Änderung erreicht hat; deshalb startet `try-confirm` ohne Terminal an stdin gar nicht erst – ein durchgereichtes `y` würde blind bestätigen. Vor der Aktivierung und noch einmal vor dem Bestätigen prüft es, ob der Rollback-Timer scharf ist; läuft die neue Generation ohne ihn, bricht es laut ab und nennt den Befehl für den Weg zurück von Hand (#368). Die Host-Seite ist in VMs getestet, der Neustart-Modus mit echtem Bootloader (systemd-boot und GRUB): `just test-vm try-confirm`.
 
 Das Muster – einspielen, von außen prüfen, nur bei Bestätigung innerhalb einer Frist behalten, sonst zurück – stammt von snowball (BBBSnowball): [`firewall-update.sh`](https://github.com/BBBSnowball/nixcfg/blob/35264a74189686e8ce0231b4752f85225d0c9e00/hosts/sonline0/firewall-update.sh) macht das für iptables-Regeln, `try-confirm` für eine ganze NixOS-Generation.
 
 ### Zweites Netz: der Watchdog { #confirm-watchdog }
 
-Der Timer greift erst zur Frist. Schneidet ein Versuch den Host ganz ab, nimmt ein zweites Netz denselben Weg zurück früher ([#664](https://github.com/admin/nixlab/issues/664), [`try-confirm-watchdog.nix`](https://github.com/tioan/nixos-git-deploy/blob/v0.1.0/modules/try-confirm-watchdog.nix)). Es steckt in jedem NixOS-Host und läuft nur, solange ein Versuch offen ist:
+Der Timer greift erst zur Frist. Schneidet ein Versuch den Host ganz ab, nimmt ein zweites Netz denselben Weg zurück früher (#664, [`try-confirm-watchdog.nix`](https://github.com/tioan/nixos-git-deploy/blob/v0.1.0/modules/try-confirm-watchdog.nix)). Es steckt in jedem NixOS-Host und läuft nur, solange ein Versuch offen ist:
 
 - **Was er beobachtet:** zwei Server im Mesh (grammi, ursalia, aldrin – nie den Host selbst) und die Next Hops der IPv4- und IPv6-Default-Routen (auf den VMs das On-Link-Gateway und `fe80::1`). Beim Scharfstellen werden die Mesh-Namen aufgelöst und jedes Ziel einmal angepingt. Was dann nicht antwortet, fällt weg (auf cuckoosegg und remote-collector, die im Mesh keinen Server erreichen, bleibt das Gateway); antwortet keins, gibt es keinen Watchdog. Danach pingt er nur noch die Adressen, ein kaputtes DNS allein zählt also nicht als abgeschnitten.
 - **Wann er auslöst:** wenn 3 Minuten lang **keins** der Ziele geantwortet hat (alle 10 s eine Runde, 2 s pro Ping). Ein einzelner ausgefallener Peer oder ein kurzer Aussetzer ändert nichts. Ein Versuch mit weniger als 5 Minuten (Schwelle + 2 min) bekommt keinen Watchdog.
@@ -107,7 +107,7 @@ Der Timer greift erst zur Frist. Schneidet ein Versuch den Host ganz ab, nimmt e
 
 ### Snapshot vorher und nachher: `just net-snapshot` { #net-snapshot }
 
-Bei einem Wechsel des Netz-Stacks ([#664](https://github.com/admin/nixlab/issues/664)) den Netzzustand des Hosts vorher festhalten und mit dem Zustand danach vergleichen:
+Bei einem Wechsel des Netz-Stacks (#664) den Netzzustand des Hosts vorher festhalten und mit dem Zustand danach vergleichen:
 
 ```bash
 just net-snapshot tummi before        # vor try-confirm
@@ -135,7 +135,7 @@ Erwartete Unterschiede, die bleiben: Auf den Hosts, die von dhcpcd kommen (tummi
 
 ## Abfragen des Sicherheitsschlüssels { #pin }
 
-Steckt der YubiKey, fragt `ssh` einmal pro Host nach dem Schlüssel und hält danach eine Master-Verbindung eine Stunde offen (`ControlPersist 1h` in `hosts/gusto/ssh.nix`). Seit git-deploy v0.3.5 läuft jeder Deploy darüber ([#1077](https://github.com/admin/nixlab/issues/1077)): Das CLI setzt `NIXOS_REBUILD_SSH_DEFAULT_OPTS` leer, damit nixos-rebuild-ng nicht pro Lauf einen eigenen Master öffnet. Ein `just try` oder `just deploy-push` fragt deshalb einmal für ursalia und einmal für das Ziel, innerhalb der Stunde nicht wieder. `just try-confirm` fragt direkt vor `Keep it?` noch einmal: Es loggt sich über eine eigene Verbindung ein, denn dass der alte Master die Änderung überlebt hat, beweist nicht, dass ein neuer Login noch klappt. Scheitert dieser Login (Schlüssel belegt oder nicht gefunden, Abfrage zu lange offen), bietet es einen neuen Versuch an, solange der Timer Zeit lässt. Eine Abfrage innerhalb von 2 Minuten beantworten – sshd schließt eine Verbindung, die bis dahin nicht angemeldet ist (`LoginGraceTime`), und das Antippen danach endet in „Connection closed“. Ein Master, dessen Verbindung abgerissen ist, merkt das nach spätestens 45 s (`ServerAliveInterval 15`, `ServerAliveCountMax 3`).
+Steckt der YubiKey, fragt `ssh` einmal pro Host nach dem Schlüssel und hält danach eine Master-Verbindung eine Stunde offen (`ControlPersist 1h` in `hosts/gusto/ssh.nix`). Seit git-deploy v0.3.5 läuft jeder Deploy darüber (#1077): Das CLI setzt `NIXOS_REBUILD_SSH_DEFAULT_OPTS` leer, damit nixos-rebuild-ng nicht pro Lauf einen eigenen Master öffnet. Ein `just try` oder `just deploy-push` fragt deshalb einmal für ursalia und einmal für das Ziel, innerhalb der Stunde nicht wieder. `just try-confirm` fragt direkt vor `Keep it?` noch einmal: Es loggt sich über eine eigene Verbindung ein, denn dass der alte Master die Änderung überlebt hat, beweist nicht, dass ein neuer Login noch klappt. Scheitert dieser Login (Schlüssel belegt oder nicht gefunden, Abfrage zu lange offen), bietet es einen neuen Versuch an, solange der Timer Zeit lässt. Eine Abfrage innerhalb von 2 Minuten beantworten – sshd schließt eine Verbindung, die bis dahin nicht angemeldet ist (`LoginGraceTime`), und das Antippen danach endet in „Connection closed“. Ein Master, dessen Verbindung abgerissen ist, merkt das nach spätestens 45 s (`ServerAliveInterval 15`, `ServerAliveCountMax 3`).
 
 ## Wer den Halt beachtet { #honoured }
 

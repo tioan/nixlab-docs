@@ -1,6 +1,6 @@
 # Dispatch mailbox
 
-The dispatch mailbox lets Claude Code on gusto read the state of `kiro-dispatch` and steer it, without you pasting log lines into a chat. This page explains what it is for, which way the connection goes, which verbs exist and how it is secured. The full verb tables and commands are in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md); the background is [#1452](https://github.com/admin/nixlab/issues/1452). For the dispatcher itself see [Agent hand-over flow](agent-flow.md).
+The dispatch mailbox lets Claude Code on gusto read the state of `kiro-dispatch` and steer it, without you pasting log lines into a chat. This page explains what it is for, which way the connection goes, which verbs exist and how it is secured. The full verb tables and commands are in `scripts/kiro-dispatch/README.md`; the background is #1452. For the dispatcher itself see [Agent hand-over flow](agent-flow.md).
 
 ## Direction of the connection { #direction }
 

@@ -18,7 +18,7 @@ Only 22/80/443 are open to the public. `modules/ssh.nix` allows root SSH only on
 
 People's devices thus reach only the web front doors (nginx, Traefik, Caddy with their own rules) and the Samba share – no longer SSH, exporters, Garage's admin API, VictoriaMetrics/-Logs or Traefik's `apps` entrypoint. `homelab_admins` gets no more than `homelab`: admin is a device named in `admin-workstations`, not a login. Ping works between every pair of own peers since 2026-11-15, IPv4 and IPv6; cuckoosegg and gw-remote, which run on hardware or end networks others administer, only ping the servers and learn of no other peer. All of ICMP rather than just ping, because a NetBird rule cannot filter by ICMP type.
 
-The reverse proxy needs none of these policies: NetBird allows its peers to each service target's port by itself (`management/server/types/legacynmap/proxy_policies.go`, 0.81.0). cuckoosegg and gw-remote (only 8437 on grammi, plus ICMP), Home Assistant and the exit nodes keep policies of their own. Between servers only what they use is open since 2026-11 ([nixlab#14](https://github.com/admin/nixlab/issues/14)): 443 for ursalia → zorlock (Ollama), aldrin → ursalia (Immich shared links) and grammi → zummi (Pocket ID for the group sync), and the ingest. Garage S3, the Pocket ID logins and the NetBird management server are reached over their public addresses; deploys come from the admin workstations.
+The reverse proxy needs none of these policies: NetBird allows its peers to each service target's port by itself (`management/server/types/legacynmap/proxy_policies.go`, 0.81.0). cuckoosegg and gw-remote (only 8437 on grammi, plus ICMP), Home Assistant and the exit nodes keep policies of their own. Between servers only what they use is open since 2026-11 (nixlab#14): 443 for ursalia → zorlock (Ollama), aldrin → ursalia (Immich shared links) and grammi → zummi (Pocket ID for the group sync), and the ingest. Garage S3, the Pocket ID logins and the NetBird management server are reached over their public addresses; deploys come from the admin workstations.
 
 To check from a device that is only in `homelab` (MacBook Pro, iPhone): `nc -zv grammi.peer.homelab.example 443` connects, `nc -zv grammi.peer.homelab.example 8090` and `… 8437` time out. From a server, e.g. aldrin: 443 on another server and 8437 on grammi connect, 22 and 8090 time out.
 
@@ -84,7 +84,7 @@ Since then `modules/ssh.nix` sets `PerSourcePenaltyExemptList` on every NixOS ho
 
 ## sshd: user CA for the agent's certificates { #ssh-user-ca }
 
-`modules/ssh-user-ca.nix` (imported by `modules/ssh.nix`, [admin/nixlab#1962](https://github.com/admin/nixlab/issues/1962), spec [#1960](https://github.com/admin/nixlab/issues/1960)) lets the NixOS hosts trust the lab's SSH user CA. The option `lab.ssh.userCA.keyFiles` lists the CA public keys (a second line replaces a CA without a gap). **Empty, it changes nothing**; the real keys (`hosts/gusto/ssh/yubikey/lab-user-ca-s.pub` of the primary YubiKey and `lab-user-ca-r.pub` of the backup) are set for every NixOS host in `profiles/common.nix`, not in the module.
+`modules/ssh-user-ca.nix` (imported by `modules/ssh.nix`, admin/nixlab#1962, spec #1960) lets the NixOS hosts trust the lab's SSH user CA. The option `lab.ssh.userCA.keyFiles` lists the CA public keys (a second line replaces a CA without a gap). **Empty, it changes nothing**; the real keys (`hosts/gusto/ssh/yubikey/lab-user-ca-s.pub` of the primary YubiKey and `lab-user-ca-r.pub` of the backup) are set for every NixOS host in `profiles/common.nix`, not in the module.
 
 With a CA set, sshd gets `TrustedUserCAKeys`, `ExposeAuthInfo` and `AuthorizedPrincipalsFile /etc/ssh/authorized_principals.d/%u`. Only two users have such a file, so a certificate works for nobody else:
 
@@ -97,7 +97,7 @@ Both wrappers write one JSON line per request to the journal (`journalctl -t lab
 
 **Validity limit:** sshd itself does not limit how long a certificate is valid, so both wrappers read the validity from the certificate and refuse (and log `refused-lifetime`) anything valid longer than `lab.ssh.userCA.maxValiditySeconds` (default 3600) or without an end. There is no revocation list; a certificate ends by expiry.
 
-**Dashboard:** `hosts/grammi/dashboards/agents/agent-certificates.json` (Agents / Agent SSH certificates, [admin/nixlab#1965](https://github.com/admin/nixlab/issues/1965)) reads the wrappers' JSON lines (journal tags `lab-agent-read` and `lab-agent-root`) and sshd's login lines from VictoriaLogs: certificate logins, root certificate logins, commands and refusals per host and key ID. No new shipper: the lines come with each host's journal. `tests/agent-certificates-dashboard.nix` runs the panels' queries against sample lines.
+**Dashboard:** `hosts/grammi/dashboards/agents/agent-certificates.json` (Agents / Agent SSH certificates, admin/nixlab#1965) reads the wrappers' JSON lines (journal tags `lab-agent-read` and `lab-agent-root`) and sshd's login lines from VictoriaLogs: certificate logins, root certificate logins, commands and refusals per host and key ID. No new shipper: the lines come with each host's journal. `tests/agent-certificates-dashboard.nix` runs the panels' queries against sample lines.
 
 **Notice on root logins:** every root certificate login sends a push message (alert `AgentRootCertLogin`, phone only, never an issue, not held back by the night or the upgrade window). A root login from an address other than gusto's mesh address (`terraform/netbird/admin-peers.json`) also opens an alert issue (`AgentRootCertLoginUnexpectedSource`). Rules: `hosts/grammi/alerting/agent-certificates.nix`, tested against sample log lines in `tests/agent-certificates-dashboard.nix`. Issued certificates are counted by `lab-cert` on gusto ([30-minute SSH certificates](../how-to/lab-cert.md)) and shown on the dashboard.
 
@@ -311,7 +311,7 @@ The add-on does not renew by itself: an HA automation starts it daily and restar
 
 ## CrowdSec bans: what a banned address still reaches { #crowdsec-ban }
 
-The firewall bouncer drops everything from an address CrowdSec has banned, on every port. For a client of the mesh that used to be more than the host's services: WireGuard went with it, and because NetBird's management, signal and relays live on grammi, a ban there took the client's whole mesh – and with the mesh the way to lift the ban. That happened to a signed-in admin on 2026-12-27 ([#2477](https://github.com/admin/nixlab/issues/2477)). Since then a ban leaves the mesh alone, and nothing else:
+The firewall bouncer drops everything from an address CrowdSec has banned, on every port. For a client of the mesh that used to be more than the host's services: WireGuard went with it, and because NetBird's management, signal and relays live on grammi, a ban there took the client's whole mesh – and with the mesh the way to lift the ban. That happened to a signed-in admin on 2026-12-27 (#2477). Since then a ban leaves the mesh alone, and nothing else:
 
 | From a banned address | grammi | aldrin, sunni, ursalia, zummi |
 | --- | --- | --- |

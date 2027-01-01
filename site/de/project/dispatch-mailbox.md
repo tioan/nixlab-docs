@@ -1,6 +1,6 @@
 # Dispatch-Mailbox
 
-Die Dispatch-Mailbox lässt Claude Code auf gusto den Zustand von `kiro-dispatch` lesen und den Dispatcher steuern, ohne dass du Logzeilen in einen Chat einfügst. Diese Seite erklärt, wofür sie da ist, in welche Richtung die Verbindung geht, welche Verben es gibt und wie sie abgesichert ist. Die vollständigen Verbtabellen und Befehle stehen in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md); der Hintergrund ist [#1452](https://github.com/admin/nixlab/issues/1452). Zum Dispatcher selbst siehe [Übergabe zwischen den Agenten](agent-flow.md).
+Die Dispatch-Mailbox lässt Claude Code auf gusto den Zustand von `kiro-dispatch` lesen und den Dispatcher steuern, ohne dass du Logzeilen in einen Chat einfügst. Diese Seite erklärt, wofür sie da ist, in welche Richtung die Verbindung geht, welche Verben es gibt und wie sie abgesichert ist. Die vollständigen Verbtabellen und Befehle stehen in `scripts/kiro-dispatch/README.md`; der Hintergrund ist #1452. Zum Dispatcher selbst siehe [Übergabe zwischen den Agenten](agent-flow.md).
 
 ## Richtung der Verbindung { #direction }
 

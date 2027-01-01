@@ -58,7 +58,7 @@
 | `just public-addresses` | Rewrite `lib/public-addresses.json` from the hosts' `lab.publicAddress` (CrowdSec allow list, deSEC token pins); then deploy the public VMs and `desec-apply` |
 | `just desec-names` | Rewrite `terraform/desec-tokens/acme-names.json` from the flake (the names each token may write); then `desec-apply` |
 | `just nanokvm-mcp-key` | Store the NanoKVM Go+ MCP API key encrypted for ursalia (then commit, deploy ursalia) |
-| `just nanokvm-cert` | Fetch the NanoKVM Go+'s self-signed certificate as ursalia sees it and pin it after comparing (then commit, deploy ursalia) |
+| `just nanokvm-cert` | Fetch the NanoKVM Go+'s CA (Rigel firmware) as ursalia sees it and pin it after comparing (then commit, deploy ursalia) |
 | `just kvm-bridge setup\|start\|stop\|status\|log` | Claude Code bridge to the NanoKVM Go+ on ursalia: set up once, start, stop, state, log |
 | `just mac-diff [host]` / `mac-switch [host]` | Macs (default gusto, or zorlock over SSH): show what a switch would change (nvd, Homebrew removals/installs), or switch with a summary – see [macOS hosts](../../hosts/explanation/macos-hosts.md) |
 | `just atuin-key-save` / `atuin-key-restore` | gusto's Atuin key into `hosts/gusto/atuin.yaml` (once, after `atuin register`), or back to `~/.local/share/atuin/key` after a reinstall (mode 0600, refuses to overwrite); never printed |
@@ -71,7 +71,7 @@
 | `just docs` | Build this documentation: private PDFs (de/en, local only, gitignored) and the anonymised public version (README, PDFs, site sources, modules) in `public-docs/` (gitignored clone of `nixlab-docs`), committed and pushed there; GitHub builds the site from it |
 | `just docs-serve` | Build the private site with real values locally and serve it at `http://127.0.0.1:8000` |
 
-Recipes that need sops get the workstation's age key from 1Password through `SOPS_AGE_KEY_CMD`. On gusto home-manager sets it and `op` unlocks through the 1Password app (Touch ID); sops, tofu and age come from the devShell (direnv in the checkout). Without that setup:
+Recipes that need sops get the workstation's age key from 1Password through `SOPS_AGE_KEY_CMD`. On gusto home-manager sets it and `op` unlocks through the 1Password app (Touch ID); sops, tofu and age come from the devShell (direnv in the checkout). Where the variable is unset, the tofu recipes and `_dns01proxy-key` fall back to the one `secret-read` call in the `sops_workstation_key_cmd` variable of the `justfile`. Without that setup:
 
 ```bash
 eval $(op signin) && export SOPS_AGE_KEY_CMD='op read "op://<vault>/<item>/password"' && just netbird-plan

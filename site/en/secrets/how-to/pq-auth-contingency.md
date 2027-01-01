@@ -1,6 +1,6 @@
 # Post-quantum authentication: contingency plan
 
-What to do with the lab's **authentication** keys (SSH user and host keys, git signing, deploy keys, NetBird peer auth) if attacks on Ed25519 and P-256 become practical. Nothing here is switched on; it is the plan for the day it is needed ([#857](https://github.com/admin/nixlab/issues/857), step 6).
+What to do with the lab's **authentication** keys (SSH user and host keys, git signing, deploy keys, NetBird peer auth) if attacks on Ed25519 and P-256 become practical. Nothing here is switched on; it is the plan for the day it is needed (#857, step 6).
 
 Key exchange is already post-quantum everywhere for SSH (#858, #861, #862). Authentication is different: a broken signature only enables **live** attacks (impersonating a host or a user while the attacker is on the path), nothing recorded today becomes readable later. That is why the lab keeps its classical keys and the YubiKey for now and only prepares this plan.
 

@@ -113,7 +113,7 @@ Nicht in `apps.json`:
 
 ## Welcher Checkout, welcher Mac
 
-Die Befehle ändern den nixlab-Checkout (oder Worktree), in dem der aktuelle Ordner liegt; überall sonst den aus `DARWIN_APPS_REPO` (`~/Projects/homelab/nixlab`, gesetzt in `home.nix`), oder `--repo <pfad>`; ein Checkout zählt, wenn er `.darwin-apps.json` im Wurzelordner hat. Sie sind das Paket `darwin-apps` aus [admin/nix-darwin-apps](https://github.com/admin/nix-darwin-apps), installiert über `home.nix` – eine Änderung am Werkzeug selbst kommt mit dem nächsten `just mac-switch`; `just apps*` nutzt immer die Version aus der Arbeitskopie.
+Die Befehle ändern den nixlab-Checkout (oder Worktree), in dem der aktuelle Ordner liegt; überall sonst den aus `DARWIN_APPS_REPO` (`~/Projects/homelab/nixlab`, gesetzt in `home.nix`), oder `--repo <pfad>`; ein Checkout zählt, wenn er `.darwin-apps.json` im Wurzelordner hat. Sie sind das Paket `darwin-apps` aus [admin/nix-darwin-apps](https://github.com/tioan/nix-darwin-apps), installiert über `home.nix` – eine Änderung am Werkzeug selbst kommt mit dem nächsten `just mac-switch`; `just apps*` nutzt immer die Version aus der Arbeitskopie.
 
 Der Host ist standardmäßig gusto; `--host zorlock` geht, sofern der Host `darwinApps.file` setzt – zorlock tut das heute nicht. Für einen anderen Mac als den, an dem du sitzt, committet die Runde ohne Switch; danach `just push` und `just mac-switch <host>`.
 

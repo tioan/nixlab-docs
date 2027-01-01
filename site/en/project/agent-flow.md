@@ -1,6 +1,6 @@
 # Agent hand-over flow
 
-Work in the lab passes between Kiro, Claude Code and the user through an issue and three fields of the project "nixlab backlog", not through labels or chat. This page shows that flow as a picture; the binding rules are in `AGENTS.md` ("Division of work between agents"), the dispatcher's details in `scripts/kiro-dispatch/README.md`, Kiro's limits and handover steps in [#617](https://github.com/admin/nixlab/issues/617), the background in [#1337](https://github.com/admin/nixlab/issues/1337).
+Work in the lab passes between Kiro, Claude Code and the user through an issue and three fields of the project "nixlab backlog", not through labels or chat. This page shows that flow as a picture; the binding rules are in `AGENTS.md` ("Division of work between agents"), the dispatcher's details in `scripts/kiro-dispatch/README.md`, Kiro's limits and handover steps in #617, the background in #1337.
 
 ## Overview
 
@@ -58,7 +58,7 @@ The project "nixlab backlog" (number 1) carries the state of every item in three
 
 | Field | Values | Says |
 | --- | --- | --- |
-| Agent | `Kiro`, `Claude`, `Claude worker`, `User` | who acts next. `Claude` is always an interactive Claude Code session, `Claude worker` the headless one ([#1563](https://github.com/admin/nixlab/issues/1563)). |
+| Agent | `Kiro`, `Claude`, `Claude worker`, `User` | who acts next. `Claude` is always an interactive Claude Code session, `Claude worker` the headless one (#1563). |
 | Step | `Ready` → `In progress` → `PR open` → `Deploy pending` → `Check pending`, and `Question` | where the work stands; `Question` while a question waits for an answer |
 | Priority | `High`, `Normal`, `Low` | how urgent; unset counts as `Normal`, `High` is meant to be rare |
 | Status | `Ready`, `In progress`, `Done`, `Waiting` | `Ready` while waiting to start, `In progress` from pick-up to the confirmed check, `Done` after it. `Waiting` only for something outside: upstream or a follow-up date. |
@@ -71,20 +71,20 @@ Claude Code proposes every handover to the user first and creates the issue (tem
 
 `kiro-dispatch` runs on the work Mac every 15 minutes and starts Kiro by itself, headless and in a sandbox:
 
-- It takes items with `Agent = Kiro` and `Step = Ready`, or `Step = PR open` for rework of Kiro's own PR. Order: Priority first, then rework before new work, then the queue in [#1405](https://github.com/admin/nixlab/issues/1405), then the issue number.
-- Three limits (since [#2150](https://github.com/admin/nixlab/issues/2150)). Build lane: at most 12 open Kiro PR slots (one per issue, `PR_SLOT_LIMIT`); when it is full, no new build run starts, and one `High` item may take a thirteenth slot. In progress: at most 2 items `Agent = Kiro` in `In progress` (`IN_PROGRESS_LIMIT`), the running one plus one left behind by a crash. Plan lane: while the build lane is full, the dispatcher starts a plan-only run on the next `Ready` item without a plan. It makes no branch, commit or PR, writes one plan comment marked `<!-- kiro-plan -->` with at most 4 numbered questions (`<!-- kiro-plan: more -->` when more points wait for a later round) and sets `Agent = Claude, Step = Question`; a topic that needs no decision gets a short plan and stays `Kiro / Ready`. No plan run starts while 15 issues with a Kiro plan wait in `Question` (`OPEN_QUESTION_LIMIT`). Items of Claude Code or the user and items with Status `Waiting` do not count. Rework still starts at every limit, since it adds no item.
+- It takes items with `Agent = Kiro` and `Step = Ready`, or `Step = PR open` for rework of Kiro's own PR. Order: Priority first, then rework before new work, then the queue in #1405, then the issue number.
+- Three limits (since #2150). Build lane: at most 12 open Kiro PR slots (one per issue, `PR_SLOT_LIMIT`); when it is full, no new build run starts, and one `High` item may take a thirteenth slot. In progress: at most 2 items `Agent = Kiro` in `In progress` (`IN_PROGRESS_LIMIT`), the running one plus one left behind by a crash. Plan lane: while the build lane is full, the dispatcher starts a plan-only run on the next `Ready` item without a plan. It makes no branch, commit or PR, writes one plan comment marked `<!-- kiro-plan -->` with at most 4 numbered questions (`<!-- kiro-plan: more -->` when more points wait for a later round) and sets `Agent = Claude, Step = Question`; a topic that needs no decision gets a short plan and stays `Kiro / Ready`. No plan run starts while 15 issues with a Kiro plan wait in `Question` (`OPEN_QUESTION_LIMIT`). Items of Claude Code or the user and items with Status `Waiting` do not count. Rework still starts at every limit, since it adds no item.
 - On pick-up it sets `Step` and Status to `In progress`. One run handles one issue, in a worktree of its own. Kiro does every part it can at once; a question blocks only the part it is about.
 - The worker cannot write the project: it names the fields it wants in a result file, and the dispatcher sets them and reads them back (never `Agent = Kiro`, never a Status).
 
-For the length of a run, both dispatchers arm [Clamshell](https://clamshell.dev/) if it is disarmed, so closing the lid does not stop the worker, and disarm it afterwards; a session someone else armed stays. The off switch and the failure cases are in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md).
+For the length of a run, both dispatchers arm [Clamshell](https://clamshell.dev/) if it is disarmed, so closing the lid does not stop the worker, and disarm it afterwards; a session someone else armed stays. The off switch and the failure cases are in `scripts/kiro-dispatch/README.md`.
 
 For debugging and steering the dispatcher from gusto, see [Dispatch mailbox](dispatch-mailbox.md).
 
-The headless Claude worker (`kiro-dispatch --backend claude`, on gusto) works the same way for items with `Agent = Claude worker`, with a limit of 1 item of its own; while the mode in [#1405](https://github.com/admin/nixlab/issues/1405) is `kiro-over-budget` it also takes Kiro's `Ready` items.
+The headless Claude worker (`kiro-dispatch --backend claude`, on gusto) works the same way for items with `Agent = Claude worker`, with a limit of 1 item of its own; while the mode in #1405 is `kiro-over-budget` it also takes Kiro's `Ready` items.
 
 ## Mode { #mode }
 
-When one agent runs short, the other takes over ready work, always with the user choosing each move. The mode is the line `Mode: normal | kiro-over-budget | claude-near-limit (date, …)` at the top of [#1405](https://github.com/admin/nixlab/issues/1405), written only by `/rebalance`; a line older than 2 days counts as `normal`.
+When one agent runs short, the other takes over ready work, always with the user choosing each move. The mode is the line `Mode: normal | kiro-over-budget | claude-near-limit (date, …)` at the top of #1405, written only by `/rebalance`; a line older than 2 days counts as `normal`.
 
 - **`kiro-over-budget`** (Kiro above 100 % of its plan credits): ready Kiro items may go to `Agent = Claude`, and the Claude worker takes Kiro's `Ready` items by itself. Kiro's dispatcher then does rework only. When the user accepts the overage, the line carries `overage accepted` and the mode counts as `normal` until Kiro is back within its plan.
 - **`claude-near-limit`** (Claude at 80 % of its week or more, more than a day to the reset): non-Claude-only items move back to Kiro. If both modes apply, `claude-near-limit` wins.
@@ -115,4 +115,4 @@ After the merge the item is `Agent = Claude, Step = Deploy pending`, or `Agent =
 
 ## Cleanup { #cleanup }
 
-At the end of a run the dispatcher removes, without asking, only what that run made and no longer needs: its worktree once the branch is pushed and the tree is clean, and local branches it made whose PR is merged with exactly that commit. Never removed automatically: uncommitted or unpushed work, anything on lab hosts, anything another run or session may still use, any permanent deletion. Those are listed in Kiro's coordination issue, [#1405](https://github.com/admin/nixlab/issues/1405); Claude Code checks that list at the start of each session and weekly and asks the user.
+At the end of a run the dispatcher removes, without asking, only what that run made and no longer needs: its worktree once the branch is pushed and the tree is clean, and local branches it made whose PR is merged with exactly that commit. Never removed automatically: uncommitted or unpushed work, anything on lab hosts, anything another run or session may still use, any permanent deletion. Those are listed in Kiro's coordination issue, #1405; Claude Code checks that list at the start of each session and weekly and asks the user.

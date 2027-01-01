@@ -33,8 +33,8 @@ Services are named by function, not by product. There are three kinds of reachab
 | `karakeep` | [Karakeep](https://github.com/karakeep-app/karakeep) (bookmarks, smart lists, AI tags) | ursalia | in the mesh directly (app, browser extension, floccus with their API keys); from outside through the reverse proxy: the web UI after SSO (`karakeep_users`), the REST API `/api/v1/` without the proxy's login (API keys); login via Pocket ID only |
 | `readeck` | [Readeck](https://codeberg.org/readeck/readeck) (read-later, OPDS) | ursalia | in the mesh directly; from outside through the reverse proxy: the web UI after SSO (`readeck_users` / `readeck_admins`), the apps' paths (`/api/`, `/opds/`, `/bm/`, `/.well-known/`, share links under `/@b/`) without the proxy's login, Readeck checks its own tokens |
 | `miniflux` | [Miniflux](https://miniflux.app) (feed reader, Google Reader API for Reeder Classic) | ursalia | in the mesh directly; from outside through the reverse proxy: the web UI after SSO (`miniflux_users` / `miniflux_admins`), the client APIs (`/v1/`, `/reader/`, `/accounts/`) without the proxy's login, Miniflux checks its own credentials; login via Pocket ID ([RSS with Miniflux](../how-to/miniflux-rss.md)) |
-| `atuin` | [Atuin](https://github.com/atuinsh/atuin) sync server (shell history) | ursalia | mesh only, no web interface; the clients log in with username and password and encrypt the history themselves ([admin/nixlab#1123](https://github.com/admin/nixlab/issues/1123)) |
-| `languagetool` | [LanguageTool](https://languagetool.org) server (grammar and style checks, German and English) | ursalia | mesh only, no login; `lt.homelab.example` is a shorter second name; for LTeX+ and the browser extension ([how to](../how-to/languagetool.md), [admin/nixlab#1559](https://github.com/admin/nixlab/issues/1559)) |
+| `atuin` | [Atuin](https://github.com/atuinsh/atuin) sync server (shell history) | ursalia | mesh only, no web interface; the clients log in with username and password and encrypt the history themselves (admin/nixlab#1123) |
+| `languagetool` | [LanguageTool](https://languagetool.org) server (grammar and style checks, German and English) | ursalia | mesh only, no login; `lt.homelab.example` is a shorter second name; for LTeX+ and the browser extension ([how to](../how-to/languagetool.md), admin/nixlab#1559) |
 | `fotos` | [Immich](https://github.com/immich-app/immich) (photos and videos) | ursalia | in the mesh directly, browser and app, login via Pocket ID only (groups `immich_users` / `immich_admins`); from outside only shared links, through the reverse proxy without login to [Immich Public Proxy](https://github.com/alangrainger/immich-public-proxy) (Alan Grainger) on aldrin, with WAF and CrowdSec there; visitor uploads into shares that allow them |
 | `dns` | [AdGuard Home](https://github.com/AdguardTeam/AdGuardHome) | ursalia | DNS for the home LAN (53, DoT/DoQ 853, DoH) and people's devices in the mesh (NetBird nameserver group) ([why](../../network/explanation/network.md#adguard)) |
 | `adguard` | AdGuard Home, admin UI | ursalia | through the reverse proxy with SSO (`homelab_admins`), then AdGuard's own login ([why](../../network/explanation/network.md#adguard)) |
@@ -65,7 +65,7 @@ Generated from `inventory.json`, like the host table on [Hosts & roles](../../ho
 | <span id="inv-service-login"></span>`login` | Login | `vps` | core | `auth.example.org` (public) |
 | <span id="inv-service-mail"></span>`mail` | Mail |  |  |  |
 | <span id="inv-service-proxy"></span>`proxy` | Reverse proxy | `vps` | core | `proxy.example.org` (public) |
-| <span id="inv-service-route"></span>`route` | Route into the hackerspace | `club-vm` |  |  |
+| <span id="inv-service-route"></span>`route` | Route into the hack/makespace | `club-vm` |  |  |
 | <span id="inv-service-storage"></span>`storage` | S3 storage | `nas` |  | `s3.example.org` (lan), `s3-console.example.org` (proxy) |
 
 Next: [Modules](modules.md).

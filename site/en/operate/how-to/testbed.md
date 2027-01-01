@@ -2,11 +2,11 @@
 
 The test bed ([admin/nixos-testbed](https://github.com/tioan/nixos-testbed), #1552) runs an app's end-to-end test as NixOS VM tests: two OIDC providers (Pocket ID, Keycloak), two reverse proxies (nginx, Traefik) with TLS from a test CA, two database servers (PostgreSQL, MariaDB), Mailpit, and a headless browser in Chromium, Firefox and WebKit. One test names what the app needs; there is one VM test per combination `<idp>-<proxy>[-<db>]`. Offline, pinned, no secrets, nothing left on the builder but store paths.
 
-In the lab it runs through a wrapper, [`tests/testbed/`](https://github.com/admin/nixlab/blob/main/tests/testbed/default.nix), with the lab's own pieces instead of the test bed's defaults:
+In the lab it runs through a wrapper, `tests/testbed/`, with the lab's own pieces instead of the test bed's defaults:
 
 | Part | In the lab's tests |
 |---|---|
-| Pocket ID | zummi's package (its `nixpkgs-pocketid` pin) |
+| Pocket ID | nixpkgs' 2.x for now; zummi's 3.x once the test bed speaks its admin API |
 | nginx | [`modules/web-baseline.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/web-baseline.nix): security headers, default servers |
 | Traefik | the same security headers (`lab.web.securityHeaders`), as grammi sends them |
 | PostgreSQL | grammi's major version |
@@ -57,6 +57,11 @@ testbed.mkTest {
 ```
 
 The app comes as `module` (a NixOS module that reads `config.testbed.app.context`), `package` (a package and a command line, run by a generic unit) or `image` (an OCI image archive, `dockerTools.pullImage` by digest). To test a change before upstream merges it, build the `package` form from the upstream source at a pinned commit with the patch files. The arguments, the fixtures (users alice, bob, carol, dave, erin; clients `<app>-confidential` and `<app>-public`) and the script helper (`tb.login`, `tb.logout`, `tb.login_url`, `tb.expect_claim`, `tb.mail_last`) are in the test bed's [README](https://github.com/tioan/nixos-testbed#readme).
+
+## Apps in the lab { #apps }
+
+- `opentodo`: OpenTodo's OIDC sign-in, SSO-only on and off (#1653).
+- `intruvia`: Intruvia v0.6.0's native OIDC sign-in, `package` form built from the pinned source tag with PostgreSQL (#1652): `just testbed intruvia [combination ...]`, combinations `<idp>-<proxy>-postgresql`. Not tested: RFC 9207 `iss` in the callback (Strolch 2.9.0 does not read it), and the provider's session after sign-out (Intruvia ends only its own). The browser steps need the click forms of admin/nixos-testbed#5. The `image` form is dropped: the shipped image has the bytecode of the tag and runs on grammi.
 
 ## Try it in a real browser { #interactive }
 

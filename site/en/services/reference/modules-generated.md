@@ -1657,9 +1657,9 @@ Two more sources feed `packages` (admin/nixlab#553):
 - OpenTofu providers: the versions in the given .terraform.lock.hcl files,
   upstream at <owner>/terraform-provider-<name> (tofuLockFiles).
 
-For a package that follows a stable nixpkgs branch on purpose (Pocket ID),
-upstream is ahead most of a release cycle, so `packages` would fire all the
-time. `branches` asks the branch instead: the version line of the package
+For a package that follows a nixpkgs branch and moves with it (Pocket ID),
+the question is not whether upstream is ahead but whether an update was
+held back. `branches` asks the branch instead: the version line of the package
 file at the branch's head (raw.githubusercontent.com, one request) and,
 when it is newer, the date of the last commit to that file (one API
 request):
@@ -1702,7 +1702,7 @@ advisories, and CVEs without a GHSA id.
 | Option | Description |
 | --- | --- |
 | `packages` | Pinned packages whose newer upstream releases are watched, by name. |
-| `branches` | Packages that follow a stable nixpkgs branch on purpose: watched for a newer version on that branch, by name. |
+| `branches` | Packages that follow a nixpkgs branch: watched for a newer version on that branch, by name. |
 | `advisories` | Packages whose published GitHub security advisories are compared with the running version, by name. Filled from `packages` on GitHub and from `branches` with an advisoriesRepo; add the others here: services that are public or behind the proxy but not pinned (they move with the nightly update, but nixpkgs can be behind a fix). |
 | `acknowledgedAdvisories` | Advisories that are known and accepted, by GHSA id. The series stays exported with acknowledged="1" and is left out of the alert PinnedPackageAdvisory, so an old advisory with a range that is wrong or not understood does not fire for good. Every entry needs a reason and the date it was checked: they are the record of the decision. An acknowledgement expires 90 days after that date (or after `recheck`): the advisory then counts as open again until it is checked anew. |
 | `fromContainerPins` | Watch this host's container pins (modules/container-pins.nix) with a GitHub source, by their tag. |

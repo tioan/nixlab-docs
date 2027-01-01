@@ -1,6 +1,6 @@
 # Secrets aus Vaultwarden statt 1Password lesen
 
-So stellst du auf gusto einen einzelnen Aufruf von 1Password auf den Vaultwarden-Pilot um ([#2047](https://github.com/admin/nixlab/issues/2047), [#2048](https://github.com/admin/nixlab/issues/2048)) und was Touch ID dabei tut. 1Password bleibt der Standard; ohne die Variable ändert sich nichts.
+So stellst du auf gusto einen einzelnen Aufruf von 1Password auf den Vaultwarden-Pilot um (#2047, #2048) und was Touch ID dabei tut. 1Password bleibt der Standard; ohne die Variable ändert sich nichts.
 
 ## Der Schalter
 

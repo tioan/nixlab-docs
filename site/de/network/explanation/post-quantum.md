@@ -1,6 +1,6 @@
 # Post-Quanten-Kryptografie
 
-Was das Lab nach dem NSA-Advisory vom 01.12.2026 geändert hat und wie es vorher aussah ([#857](https://github.com/admin/nixlab/issues/857)). Kurz: **Jeder Schlüsseltausch, den das Lab selbst steuert, ist jetzt post-quanten-sicher** (SSH, TLS, sops). Die Ausnahme ist WireGuard im NetBird-Mesh: NetBird 0.85.0 bringt einen post-quanten-sicheren Pre-Shared Key, der bisher auf vier Peers läuft; bis alle Peers ihn haben, bringen die Flüsse im Mesh eigenes TLS mit. Die Authentisierung (Signaturen, Zertifikate) bleibt vorerst klassisch, mit einem schriftlichen Notfallplan.
+Was das Lab nach dem NSA-Advisory vom 01.12.2026 geändert hat und wie es vorher aussah (#857). Kurz: **Jeder Schlüsseltausch, den das Lab selbst steuert, ist jetzt post-quanten-sicher** (SSH, TLS, sops). Die Ausnahme ist WireGuard im NetBird-Mesh: NetBird 0.85.0 bringt einen post-quanten-sicheren Pre-Shared Key, der bisher auf vier Peers läuft; bis alle Peers ihn haben, bringen die Flüsse im Mesh eigenes TLS mit. Die Authentisierung (Signaturen, Zertifikate) bleibt vorerst klassisch, mit einem schriftlichen Notfallplan.
 
 ## Warum
 

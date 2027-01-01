@@ -13,14 +13,14 @@ just restore-test zummi
 just restore-test sunni
 ```
 
-- `isolation` is the rehearsal: the VM boots and has to prove it reaches nothing. No secret is involved. Run it first after changing [`tests/restore/vm.nix`](https://github.com/admin/nixlab/blob/main/tests/restore/vm.nix).
+- `isolation` is the rehearsal: the VM boots and has to prove it reaches nothing. No secret is involved. Run it first after changing `tests/restore/vm.nix`.
 - `just restore-test sunni oidc` goes on after the restore: it rehearses the rollout of sign-in through Pocket ID (`lab.stalwart.oidc`, #1945) over the restored mail, with a throwaway Pocket ID inside the same isolated VM. It shares the mailboxes, switches, and checks that mail, folders, Sieve scripts and app passwords stay and that one sign-in sends as all four addresses.
 - Without a mode it is the restore. 1Password asks for the `admin-pq` key right at the start (`op://<vault>/<item>/password`, other reference via `NIXLAB_ADMIN_AGE_KEY`).
 - About two minutes per host. Repeat after changing a host's backup paths, its databases, or a service's data directory, and otherwise every few months.
 
 ## What happens { #flow }
 
-1. **Build:** `lib.restoreTest.<host>` – the host's own configuration plus [`tests/restore/vm.nix`](https://github.com/admin/nixlab/blob/main/tests/restore/vm.nix) – is built on ursalia as a QEMU VM.
+1. **Build:** `lib.restoreTest.<host>` – the host's own configuration plus `tests/restore/vm.nix` – is built on ursalia as a QEMU VM.
 2. **T0:** the VM starts with an empty disk. Its services come up empty or fail on missing secrets, like after a reinstall.
 3. **While it boots**, on ursalia: the `admin-pq` key decrypts `restic_password` and the S3 key from the repository's `hosts/<host>/backup.yaml` (where the host has one, sunni) or `hosts/<host>/secrets.yaml`; restic restores the newest snapshot. The `admin-pq` key is deleted again right after.
 4. **Isolation:** the VM must reach neither ursalia, the internet nor aldrin's S3, and neither NetBird nor the restic timers may run – checked before any secret goes into the VM. The check proves itself on the VM's own sshd.
@@ -50,6 +50,8 @@ Not measured: renting a replacement machine, installing NixOS on it, pointing DN
 ## Result sunni 2026-12-05 { #result-sunni }
 
 First run for sunni (Stalwart, #853), snapshot from the first backup: build 13 s (207 s the very first time, nixos-26.11 was not in the cache yet), VM up 8 s, backup fetched 2 s (2.9 MiB), secrets 19 s (19/19), users 31 s, data 33 s, **RTO 33 s**: Stalwart answers `/healthz/ready`. Counts restored / live: domains 4/4, accounts 4/4, ACME files 2/2.
+
+Run of 2026-12-23 (snapshot 6.3 GiB, #1418, passed): build 20 s, VM up 13 s, fetched 266 s, secrets 423 s (35/35), users 597 s, data 599 s, **RTO 599 s**. Counts restored / live: domains 4/4, accounts 8/8, ACME files 2/2. The run showed two problems (#2345): the restored tree was in `/run` twice (13 GB of 16 GB), and the two `switch-to-configuration test` steps took long. Since then the data-only snapshots are freed from `/run` while they are sent into the VM, and the test stops before the fetch when the snapshot does not fit into `/run` (1.3 times its size) or the VM's disk.
 
 ## What the test found { #gaps }
 

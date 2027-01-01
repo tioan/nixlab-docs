@@ -1,6 +1,6 @@
 # 30-minute SSH certificates for the agent
 
-`lab-cert` on gusto signs a short-lived SSH certificate with the lab's user CA (a YubiKey key) and hands it to Claude Code's ssh. The hosts' side is [sshd: user CA](../explanation/access.md#ssh-user-ca) ([admin/nixlab#1962](https://github.com/admin/nixlab/issues/1962)); this page is the signing routine ([admin/nixlab#1964](https://github.com/admin/nixlab/issues/1964), spec [#1960](https://github.com/admin/nixlab/issues/1960)). Code: `hosts/gusto/lab-cert.sh`, `hosts/gusto/lab-cert.nix`.
+`lab-cert` on gusto signs a short-lived SSH certificate with the lab's user CA (a YubiKey key) and hands it to Claude Code's ssh. The hosts' side is [sshd: user CA](../explanation/access.md#ssh-user-ca) (admin/nixlab#1962); this page is the signing routine (admin/nixlab#1964, spec #1960). Code: `hosts/gusto/lab-cert.sh`, `hosts/gusto/lab-cert.nix`.
 
 ## Issue a certificate
 
@@ -12,13 +12,13 @@ lab-cert root <host>... --issue <n> --reason <text>
 - `read` signs the principal `agent-read` (login as the user `agent`, forced command with a fixed list of read-only questions).
 - `root` signs one principal `agent-root@<host>` per host. `--issue` and `--reason` are required; the key ID is `claude/<session>/<issue>/<reason>` (the reason is cut to plain characters). The session comes from `CLAUDE_CODE_SESSION_ID`, then `LAB_CERT_SESSION`, else `none`.
 
-Per call: an ephemeral ed25519 key, signed with `-V +30m` and a unique serial (the millisecond), one working directory per issuance. Key and certificate go into a dedicated ssh-agent (`ssh-add -t 1800`, socket `$XDG_STATE_HOME/lab-cert/agent.sock`), then the key files are removed. A notification "Antippen: cert agent-root@zummi: <reason>" ([`yubikey-touch.nix`](https://github.com/admin/nixlab/blob/main/hosts/gusto/yubikey-touch.nix)) appears before the touch.
+Per call: an ephemeral ed25519 key, signed with `-V +30m` and a unique serial (the millisecond), one working directory per issuance. Key and certificate go into a dedicated ssh-agent (`ssh-add -t 1800`, socket `$XDG_STATE_HOME/lab-cert/agent.sock`), then the key files are removed. A notification "Antippen: cert agent-root@zummi: <reason>" (`yubikey-touch.nix`) appears before the touch.
 
 Refused while another `ssh-sk-helper` or `ssh-keygen` holds the YubiKey (a git signature, an ssh login): `lab-cert` retries once after 3 seconds, then stops.
 
 Each issuance appends one JSON line to `$XDG_STATE_HOME/lab-cert/issuances.jsonl`: `v`, `serial`, `keyid`, `kind`, `principals`, `hosts`, `session`, `issue`, `reason`, `issued_at`, `valid_until`.
 
-It then rewrites the counters in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` from that log: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` and `lab_cert_last_issued_timestamp_seconds{kind}`. The usage exporter ([claude-usage](https://github.com/admin/nixlab/tree/main/scripts/claude-usage)) pushes the `lab_cert_*` lines of that file with its own metrics, so there is no new shipper. The dashboard "Agents / Agent SSH certificates" shows them.
+It then rewrites the counters in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` from that log: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` and `lab_cert_last_issued_timestamp_seconds{kind}`. The usage exporter (claude-usage) pushes the `lab_cert_*` lines of that file with its own metrics, so there is no new shipper. The dashboard "Agents / Agent SSH certificates" shows them.
 
 ## Status
 

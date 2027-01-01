@@ -59,6 +59,6 @@ Ein Lauf, in dem ein Konto scheiterte, endet für systemd trotzdem gut (die Metr
 
 ## Prüfen
 
-Leg eine Nachricht in `Wiedervorlage/<heute>`, wenn die Stunde vorbei ist (oder gib ihr von Hand ein Schlagwort von vor einer Minute), und sieh zu, wie sie innerhalb einer Minute ungelesen im Posteingang ankommt. Code, Vertrag und Tests stehen in [admin/jmap-core](https://github.com/admin/jmap-core) (`cmd/jmap-snooze`, MIT); die Tests laufen gegen einen JMAP-Server im Speicher, nicht gegen Stalwart.
+Leg eine Nachricht in `Wiedervorlage/<heute>`, wenn die Stunde vorbei ist (oder gib ihr von Hand ein Schlagwort von vor einer Minute), und sieh zu, wie sie innerhalb einer Minute ungelesen im Posteingang ankommt. Code, Vertrag und Tests stehen in [admin/jmap-core](https://github.com/tioan/jmap-core) (`cmd/jmap-snooze`, MIT); die Tests laufen gegen einen JMAP-Server im Speicher, nicht gegen Stalwart.
 
 Weiter mit: [Webmail-Plugins (Bulwark)](webmail-plugins.md).

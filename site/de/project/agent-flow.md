@@ -1,6 +1,6 @@
 # Übergabe zwischen den Agenten
 
-Arbeit im Lab wandert zwischen Kiro, Claude Code und dem Nutzer über ein Issue und drei Felder des Projekts „nixlab backlog“, nicht über Labels oder Chat. Diese Seite zeigt den Ablauf als Bild; verbindlich sind die Regeln in `AGENTS.md` („Division of work between agents“), die Einzelheiten des Dispatchers stehen in `scripts/kiro-dispatch/README.md`, Kiros Grenzen und Übergabeschritte in [#617](https://github.com/admin/nixlab/issues/617), der Hintergrund in [#1337](https://github.com/admin/nixlab/issues/1337).
+Arbeit im Lab wandert zwischen Kiro, Claude Code und dem Nutzer über ein Issue und drei Felder des Projekts „nixlab backlog“, nicht über Labels oder Chat. Diese Seite zeigt den Ablauf als Bild; verbindlich sind die Regeln in `AGENTS.md` („Division of work between agents“), die Einzelheiten des Dispatchers stehen in `scripts/kiro-dispatch/README.md`, Kiros Grenzen und Übergabeschritte in #617, der Hintergrund in #1337.
 
 ## Überblick
 
@@ -58,7 +58,7 @@ Das Projekt „nixlab backlog“ (Nummer 1) hält den Stand jedes Eintrags in dr
 
 | Feld | Werte | Sagt |
 | --- | --- | --- |
-| Agent | `Kiro`, `Claude`, `Claude worker`, `User` | wer als Nächstes handelt. `Claude` ist immer eine interaktive Sitzung von Claude Code, `Claude worker` die ohne Chat ([#1563](https://github.com/admin/nixlab/issues/1563)). |
+| Agent | `Kiro`, `Claude`, `Claude worker`, `User` | wer als Nächstes handelt. `Claude` ist immer eine interaktive Sitzung von Claude Code, `Claude worker` die ohne Chat (#1563). |
 | Step | `Ready` → `In progress` → `PR open` → `Deploy pending` → `Check pending`, dazu `Question` | wo die Arbeit steht; `Question`, solange eine Frage auf Antwort wartet |
 | Priority | `High`, `Normal`, `Low` | wie eilig; leer gilt als `Normal`, `High` soll selten sein |
 | Status | `Ready`, `In progress`, `Done`, `Waiting` | `Ready` bis zum Start, `In progress` von der Abholung bis zur bestätigten Prüfung, `Done` danach. `Waiting` nur für etwas außerhalb: Upstream oder einen Wiedervorlage-Termin. |
@@ -71,20 +71,20 @@ Claude Code schlägt jede Übergabe erst dem Nutzer vor und legt das Issue (Vorl
 
 `kiro-dispatch` läuft auf dem Arbeits-Mac alle 15 Minuten und startet Kiro von selbst, ohne Chat und in einer Sandbox:
 
-- Es nimmt Einträge mit `Agent = Kiro` und `Step = Ready`, oder `Step = PR open` für die Nacharbeit an Kiros eigenem PR. Reihenfolge: erst Priority, dann Nacharbeit vor neuer Arbeit, dann die Warteschlange in [#1405](https://github.com/admin/nixlab/issues/1405), dann die Issue-Nummer.
-- Drei Grenzen (seit [#2150](https://github.com/admin/nixlab/issues/2150)). Build-Lane: höchstens 12 offene PR-Plätze von Kiro (einer je Issue, `PR_SLOT_LIMIT`); ist sie voll, startet kein neuer Build-Lauf, und ein Eintrag mit `High` darf einen dreizehnten Platz nehmen. In progress: höchstens 2 Einträge `Agent = Kiro` in `In progress` (`IN_PROGRESS_LIMIT`), der laufende und einer, den ein Absturz zurückgelassen hat. Plan-Lane: solange die Build-Lane voll ist, startet der Dispatcher einen reinen Planlauf für den nächsten `Ready`-Eintrag ohne Plan. Er legt keinen Branch, keinen Commit und keinen PR an, schreibt einen Plan-Kommentar mit der Markierung `<!-- kiro-plan -->` und höchstens 4 nummerierten Fragen (`<!-- kiro-plan: more -->`, wenn weitere Punkte auf eine spätere Runde warten) und setzt `Agent = Claude, Step = Question`; ein Thema ohne Entscheidung bekommt einen kurzen Plan und bleibt `Kiro / Ready`. Solange 15 Issues mit einem Kiro-Plan in `Question` warten, startet kein Planlauf (`OPEN_QUESTION_LIMIT`). Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet an jeder Grenze, weil sie keinen Eintrag hinzufügt.
+- Es nimmt Einträge mit `Agent = Kiro` und `Step = Ready`, oder `Step = PR open` für die Nacharbeit an Kiros eigenem PR. Reihenfolge: erst Priority, dann Nacharbeit vor neuer Arbeit, dann die Warteschlange in #1405, dann die Issue-Nummer.
+- Drei Grenzen (seit #2150). Build-Lane: höchstens 12 offene PR-Plätze von Kiro (einer je Issue, `PR_SLOT_LIMIT`); ist sie voll, startet kein neuer Build-Lauf, und ein Eintrag mit `High` darf einen dreizehnten Platz nehmen. In progress: höchstens 2 Einträge `Agent = Kiro` in `In progress` (`IN_PROGRESS_LIMIT`), der laufende und einer, den ein Absturz zurückgelassen hat. Plan-Lane: solange die Build-Lane voll ist, startet der Dispatcher einen reinen Planlauf für den nächsten `Ready`-Eintrag ohne Plan. Er legt keinen Branch, keinen Commit und keinen PR an, schreibt einen Plan-Kommentar mit der Markierung `<!-- kiro-plan -->` und höchstens 4 nummerierten Fragen (`<!-- kiro-plan: more -->`, wenn weitere Punkte auf eine spätere Runde warten) und setzt `Agent = Claude, Step = Question`; ein Thema ohne Entscheidung bekommt einen kurzen Plan und bleibt `Kiro / Ready`. Solange 15 Issues mit einem Kiro-Plan in `Question` warten, startet kein Planlauf (`OPEN_QUESTION_LIMIT`). Einträge von Claude Code oder dem Nutzer und Einträge mit Status `Waiting` zählen nicht. Nacharbeit startet an jeder Grenze, weil sie keinen Eintrag hinzufügt.
 - Beim Abholen setzt es `Step` und Status auf `In progress`. Ein Lauf bearbeitet ein Issue, in einem eigenen Worktree. Kiro erledigt sofort jeden Teil, den es kann; eine Frage hält nur den Teil auf, um den es geht.
 - Der Worker kann das Projekt nicht schreiben: Er nennt die gewünschten Felder in einer Ergebnisdatei, der Dispatcher setzt sie und liest sie zurück (nie `Agent = Kiro`, nie einen Status).
 
-Für die Dauer eines Laufs schalten beide Dispatcher [Clamshell](https://clamshell.dev/) scharf, wenn es aus ist, damit das Zuklappen des Deckels den Worker nicht anhält, und danach wieder ab; eine Sitzung, die jemand anderes scharf geschaltet hat, bleibt. Der Ausschalter und die Fehlerfälle stehen in [`scripts/kiro-dispatch/README.md`](https://github.com/admin/nixlab/blob/main/scripts/kiro-dispatch/README.md).
+Für die Dauer eines Laufs schalten beide Dispatcher [Clamshell](https://clamshell.dev/) scharf, wenn es aus ist, damit das Zuklappen des Deckels den Worker nicht anhält, und danach wieder ab; eine Sitzung, die jemand anderes scharf geschaltet hat, bleibt. Der Ausschalter und die Fehlerfälle stehen in `scripts/kiro-dispatch/README.md`.
 
 Zum Debuggen und Steuern des Dispatchers von gusto aus siehe [Dispatch-Mailbox](dispatch-mailbox.md).
 
-Der Claude-Worker ohne Chat (`kiro-dispatch --backend claude`, auf gusto) arbeitet genauso für Einträge mit `Agent = Claude worker`, mit einer Grenze von 1 eigenen Eintrag; solange der Modus in [#1405](https://github.com/admin/nixlab/issues/1405) `kiro-over-budget` ist, nimmt er auch Kiros `Ready`-Einträge.
+Der Claude-Worker ohne Chat (`kiro-dispatch --backend claude`, auf gusto) arbeitet genauso für Einträge mit `Agent = Claude worker`, mit einer Grenze von 1 eigenen Eintrag; solange der Modus in #1405 `kiro-over-budget` ist, nimmt er auch Kiros `Ready`-Einträge.
 
 ## Modus { #mode }
 
-Wird bei einem Agenten die Kapazität knapp, übernimmt der andere bereite Arbeit, immer mit der Wahl des Nutzers bei jedem Wechsel. Der Modus ist die Zeile `Mode: normal | kiro-over-budget | claude-near-limit (date, …)` am Anfang von [#1405](https://github.com/admin/nixlab/issues/1405), nur von `/rebalance` geschrieben; eine Zeile, die älter als 2 Tage ist, gilt als `normal`.
+Wird bei einem Agenten die Kapazität knapp, übernimmt der andere bereite Arbeit, immer mit der Wahl des Nutzers bei jedem Wechsel. Der Modus ist die Zeile `Mode: normal | kiro-over-budget | claude-near-limit (date, …)` am Anfang von #1405, nur von `/rebalance` geschrieben; eine Zeile, die älter als 2 Tage ist, gilt als `normal`.
 
 - **`kiro-over-budget`** (Kiro über 100 % seiner Plan-Credits): bereite Kiro-Einträge können auf `Agent = Claude` gehen, und der Claude-Worker nimmt Kiros `Ready`-Einträge selbst. Kiros Dispatcher macht dann nur noch Nacharbeit. Nimmt der Nutzer die Überschreitung hin, steht `overage accepted` in der Zeile, und der Modus zählt als `normal`, bis Kiro wieder in seinem Plan liegt.
 - **`claude-near-limit`** (Claude bei 80 % der Woche oder mehr, mehr als ein Tag bis zum Reset): Einträge, die nicht nur Claude kann, gehen zurück an Kiro. Gelten beide Modi, gewinnt `claude-near-limit`.
@@ -115,4 +115,4 @@ Nach dem Merge steht der Eintrag auf `Agent = Claude, Step = Deploy pending`, od
 
 ## Aufräumen { #cleanup }
 
-Am Ende eines Laufs entfernt der Dispatcher ohne Nachfrage nur, was dieser Lauf angelegt hat und nicht mehr braucht: seinen Worktree, sobald der Branch gepusht und der Baum sauber ist, und lokale Branches, die er angelegt hat und deren PR mit genau diesem Commit gemergt ist. Nie automatisch entfernt: nicht committete oder nicht gepushte Arbeit, alles auf Lab-Hosts, alles, was ein anderer Lauf oder eine andere Sitzung noch brauchen kann, und jedes endgültige Löschen. Das steht in Kiros Koordinations-Issue, [#1405](https://github.com/admin/nixlab/issues/1405); Claude Code prüft diese Liste zu Beginn jeder Sitzung und wöchentlich und fragt den Nutzer.
+Am Ende eines Laufs entfernt der Dispatcher ohne Nachfrage nur, was dieser Lauf angelegt hat und nicht mehr braucht: seinen Worktree, sobald der Branch gepusht und der Baum sauber ist, und lokale Branches, die er angelegt hat und deren PR mit genau diesem Commit gemergt ist. Nie automatisch entfernt: nicht committete oder nicht gepushte Arbeit, alles auf Lab-Hosts, alles, was ein anderer Lauf oder eine andere Sitzung noch brauchen kann, und jedes endgültige Löschen. Das steht in Kiros Koordinations-Issue, #1405; Claude Code prüft diese Liste zu Beginn jeder Sitzung und wöchentlich und fragt den Nutzer.

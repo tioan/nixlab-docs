@@ -2,11 +2,11 @@
 
 Der Teststand ([admin/nixos-testbed](https://github.com/tioan/nixos-testbed), #1552) führt den End-to-End-Test einer App als NixOS-VM-Tests aus: zwei OIDC-Provider (Pocket ID, Keycloak), zwei Reverse Proxies (nginx, Traefik) mit TLS aus einer Test-CA, zwei Datenbankserver (PostgreSQL, MariaDB), Mailpit und ein Headless-Browser in Chromium, Firefox und WebKit. Ein Test nennt, was die App braucht; es gibt einen VM-Test pro Kombination `<idp>-<proxy>[-<db>]`. Offline, gepinnt, ohne Geheimnisse, auf dem Builder bleiben nur Store-Pfade.
 
-Im Lab läuft er über einen Wrapper, [`tests/testbed/`](https://github.com/admin/nixlab/blob/main/tests/testbed/default.nix), mit den eigenen Teilen des Labs statt der Vorgaben des Teststands:
+Im Lab läuft er über einen Wrapper, `tests/testbed/`, mit den eigenen Teilen des Labs statt der Vorgaben des Teststands:
 
 | Teil | In den Tests des Labs |
 |---|---|
-| Pocket ID | das Paket von zummi (sein Pin `nixpkgs-pocketid`) |
+| Pocket ID | vorerst das 2.x aus nixpkgs; zummis 3.x, sobald der Teststand dessen Admin-API spricht |
 | nginx | [`modules/web-baseline.nix`](https://github.com/tioan/nixlab-docs/blob/main/modules/web-baseline.nix): Sicherheits-Header, Default-Server |
 | Traefik | dieselben Sicherheits-Header (`lab.web.securityHeaders`), wie grammi sie sendet |
 | PostgreSQL | die Major-Version von grammi |
@@ -57,6 +57,11 @@ testbed.mkTest {
 ```
 
 Die App kommt als `module` (ein NixOS-Modul, das `config.testbed.app.context` liest), `package` (ein Paket und eine Befehlszeile, gestartet von einer generischen Unit) oder `image` (ein OCI-Image-Archiv, `dockerTools.pullImage` per Digest). Um eine Änderung zu testen, bevor Upstream sie mergt, baut man die Form `package` aus dem Upstream-Quelltext an einem gepinnten Commit mit den Patch-Dateien. Die Argumente, die Fixtures (Benutzer alice, bob, carol, dave, erin; Clients `<app>-confidential` und `<app>-public`) und der Skript-Helfer (`tb.login`, `tb.logout`, `tb.login_url`, `tb.expect_claim`, `tb.mail_last`) stehen in der [README](https://github.com/tioan/nixos-testbed#readme) des Teststands.
+
+## Apps im Lab { #apps }
+
+- `opentodo`: OIDC-Anmeldung von OpenTodo, SSO-only an und aus (#1653).
+- `intruvia`: native OIDC-Anmeldung von Intruvia v0.6.0, Form `package`, aus dem gepinnten Quell-Tag gebaut, mit PostgreSQL (#1652): `just testbed intruvia [Kombination ...]`, Kombinationen `<idp>-<proxy>-postgresql`. Nicht getestet: RFC 9207 `iss` im Callback (Strolch 2.9.0 liest es nicht) und die Sitzung des Providers nach dem Abmelden (Intruvia beendet nur die eigene). Die Browser-Schritte brauchen die Klick-Formen aus admin/nixos-testbed#5. Die Form `image` entfällt: Das ausgelieferte Image hat denselben Bytecode wie der Tag und läuft auf grammi.
 
 ## Im echten Browser ausprobieren { #interactive }
 

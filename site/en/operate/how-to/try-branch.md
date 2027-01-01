@@ -67,7 +67,7 @@ Before this, a `just deploy` of main replaced an unconfirmed try without a word,
 
 ### Back by reboot: `rollback=reboot` { #confirm-reboot }
 
-After a change of the network stack, switching back can leave state of both generations behind – addresses, routes, links the new manager created. For that there is a second way back ([#664](https://github.com/admin/nixlab/issues/664)):
+After a change of the network stack, switching back can leave state of both generations behind – addresses, routes, links the new manager created. For that there is a second way back (#664):
 
 ```bash
 just try-confirm tummi 10 rollback=reboot
@@ -82,20 +82,20 @@ When the deadline passes (or the answer is `n`), the host reboots instead of swi
 
 It does not check that the reboot gets through without a person: the NUCs unlock via TPM, the VMs have no LUKS. After `y` it is the same as in the default mode – timer off, system profile and boot entry set, hold written. It does not confirm once the host is already shutting down.
 
-For a change of the network stack, use `rollback=reboot`: the default mode is not enough. Rehearsed on tummi (dhcpcd → networkd, [#664](https://github.com/admin/nixlab/issues/664), 2026-11-27), switching back twice left networkd state behind, and rebooting twice started clean:
+For a change of the network stack, use `rollback=reboot`: the default mode is not enough. Rehearsed on tummi (dhcpcd → networkd, #664, 2026-11-27), switching back twice left networkd state behind, and rebooting twice started clean:
 
 - Once, systemd started `systemd-networkd` again from its socket right after the switch had stopped it, from a unit that no longer existed. That networkd runs without any `.network` file and with the default `networkd.conf`, which would also manage NetBird's routes and rules.
 - Both times the unplugged cable port stayed up with a link-local address until the next boot.
 
 If such a try ended with the default mode by mistake, a plain reboot cleans up.
 
-The answer is what proves a person reached the host after the change, so `try-confirm` refuses to start without a terminal on stdin – a piped `y` would confirm blind. Before the activation and again before confirming, it checks that the rollback timer is armed; if the new generation runs without it, it stops with a loud error and the command to go back by hand ([#368](https://github.com/admin/nixlab/issues/368)). The host side is tested in VMs, the reboot mode with a real boot loader (systemd-boot and GRUB): `just test-vm try-confirm`.
+The answer is what proves a person reached the host after the change, so `try-confirm` refuses to start without a terminal on stdin – a piped `y` would confirm blind. Before the activation and again before confirming, it checks that the rollback timer is armed; if the new generation runs without it, it stops with a loud error and the command to go back by hand (#368). The host side is tested in VMs, the reboot mode with a real boot loader (systemd-boot and GRUB): `just test-vm try-confirm`.
 
 The pattern – apply, check from outside, keep only when confirmed within a deadline, revert otherwise – comes from snowball (BBBSnowball): [`firewall-update.sh`](https://github.com/BBBSnowball/nixcfg/blob/35264a74189686e8ce0231b4752f85225d0c9e00/hosts/sonline0/firewall-update.sh) does it for iptables rules; `try-confirm` does it for a whole NixOS generation.
 
 ### Second net: the watchdog { #confirm-watchdog }
 
-The timer only fires at the deadline. When a try cuts the host off completely, a second net takes the same way back sooner ([#664](https://github.com/admin/nixlab/issues/664), [`try-confirm-watchdog.nix`](https://github.com/tioan/nixos-git-deploy/blob/v0.1.0/modules/try-confirm-watchdog.nix)). It runs on every NixOS host and only while a try is open:
+The timer only fires at the deadline. When a try cuts the host off completely, a second net takes the same way back sooner (#664, [`try-confirm-watchdog.nix`](https://github.com/tioan/nixos-git-deploy/blob/v0.1.0/modules/try-confirm-watchdog.nix)). It runs on every NixOS host and only while a try is open:
 
 - **What it watches:** two servers on the mesh (grammi, ursalia, aldrin – never the host itself) and the next hops of the IPv4 and IPv6 default routes (on the VMs the on-link gateway and `fe80::1`). The mesh names are resolved and every target is pinged once when the try is armed. Targets that do not answer then are left out (on cuckoosegg and remote-collector, which reach no server in the mesh, the gateway stays); if none answers, there is no watchdog. Afterwards it pings the addresses only, so broken DNS alone does not count as cut off.
 - **When it fires:** when **none** of the targets has answered for 3 minutes (one round every 10 s, 2 s per ping). A single peer that is down or a brief outage changes nothing. A try with less than 5 minutes (cut-off + 2 min) gets no watchdog.
@@ -107,7 +107,7 @@ The timer only fires at the deadline. When a try cuts the host off completely, a
 
 ### Snapshot before and after: `just net-snapshot` { #net-snapshot }
 
-For a change of the network stack ([#664](https://github.com/admin/nixlab/issues/664)), keep the host's network state before the change and compare it with the state after:
+For a change of the network stack (#664), keep the host's network state before the change and compare it with the state after:
 
 ```bash
 just net-snapshot tummi before        # before try-confirm
@@ -135,7 +135,7 @@ Expected diffs that remain: on the hosts that come from dhcpcd (tummi, ursalia),
 
 ## Security key prompts { #pin }
 
-With the YubiKey plugged in, `ssh` asks once per host for the key and then keeps a master connection open for an hour (`ControlPersist 1h` in `hosts/gusto/ssh.nix`). Since git-deploy v0.3.5 every deploy rides it ([#1077](https://github.com/admin/nixlab/issues/1077)): the CLI sets `NIXOS_REBUILD_SSH_DEFAULT_OPTS` to empty, which stops nixos-rebuild-ng from opening a master of its own per run. A `just try` or `just deploy-push` therefore asks once for ursalia and once for the target, and no more within the hour. `just try-confirm` asks one more time just before `Keep it?`: it logs in over a connection of its own, because the old master surviving the change does not prove that a new login still works. If that login fails (the key busy or not found, a prompt left too long), it offers to try again while the timer leaves time. Answer a prompt within 2 minutes – sshd closes a connection that has not authenticated by then (`LoginGraceTime`), and the touch after that ends in "Connection closed". A master whose connection died notices within 45 s (`ServerAliveInterval 15`, `ServerAliveCountMax 3`).
+With the YubiKey plugged in, `ssh` asks once per host for the key and then keeps a master connection open for an hour (`ControlPersist 1h` in `hosts/gusto/ssh.nix`). Since git-deploy v0.3.5 every deploy rides it (#1077): the CLI sets `NIXOS_REBUILD_SSH_DEFAULT_OPTS` to empty, which stops nixos-rebuild-ng from opening a master of its own per run. A `just try` or `just deploy-push` therefore asks once for ursalia and once for the target, and no more within the hour. `just try-confirm` asks one more time just before `Keep it?`: it logs in over a connection of its own, because the old master surviving the change does not prove that a new login still works. If that login fails (the key busy or not found, a prompt left too long), it offers to try again while the timer leaves time. Answer a prompt within 2 minutes – sshd closes a connection that has not authenticated by then (`LoginGraceTime`), and the touch after that ends in "Connection closed". A master whose connection died notices within 45 s (`ServerAliveInterval 15`, `ServerAliveCountMax 3`).
 
 ## What honours the hold { #honoured }
 

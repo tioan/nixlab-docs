@@ -1,6 +1,6 @@
 # Wi-Fi and DNS profiles for Apple devices
 
-`just apple-profile` writes a configuration profile (`.mobileconfig`) for one Apple device: its Wi-Fi, or with `--dns` encrypted DNS away from home. You install it by hand; there is no MDM server ([admin/nixlab#2267](https://github.com/admin/nixlab/issues/2267)). Code: `scripts/apple-profile.py`.
+`just apple-profile` writes a configuration profile (`.mobileconfig`) for one Apple device: its Wi-Fi, or with `--dns` encrypted DNS away from home. You install it by hand; there is no MDM server (admin/nixlab#2267). Code: `scripts/apple-profile.py`.
 
 ## Create the Wi-Fi file
 

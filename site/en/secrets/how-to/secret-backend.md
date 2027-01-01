@@ -1,6 +1,6 @@
 # Read secrets from Vaultwarden instead of 1Password
 
-How to switch a single call on gusto from 1Password to the Vaultwarden pilot ([#2047](https://github.com/admin/nixlab/issues/2047), [#2048](https://github.com/admin/nixlab/issues/2048)), and what Touch ID does on the way. 1Password stays the default; nothing changes unless you set the variable.
+How to switch a single call on gusto from 1Password to the Vaultwarden pilot (#2047, #2048), and what Touch ID does on the way. 1Password stays the default; nothing changes unless you set the variable.
 
 ## The switch
 

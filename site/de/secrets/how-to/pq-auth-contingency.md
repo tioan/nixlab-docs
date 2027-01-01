@@ -1,6 +1,6 @@
 # Post-Quanten-Authentisierung: Notfallplan
 
-Was mit den **Anmelde- und Signaturschlüsseln** des Labs passiert (SSH-Nutzer- und Host-Schlüssel, Git-Signaturen, Deploy-Schlüssel, NetBird-Peer-Auth), falls Angriffe auf Ed25519 und P-256 praktisch werden. Nichts davon ist eingeschaltet; es ist der Plan für den Tag, an dem er gebraucht wird ([#857](https://github.com/admin/nixlab/issues/857), Punkt 6).
+Was mit den **Anmelde- und Signaturschlüsseln** des Labs passiert (SSH-Nutzer- und Host-Schlüssel, Git-Signaturen, Deploy-Schlüssel, NetBird-Peer-Auth), falls Angriffe auf Ed25519 und P-256 praktisch werden. Nichts davon ist eingeschaltet; es ist der Plan für den Tag, an dem er gebraucht wird (#857, Punkt 6).
 
 Der Schlüsseltausch ist bei SSH schon überall post-quanten-sicher (#858, #861, #862). Bei der Authentisierung liegt es anders: Eine gebrochene Signatur ermöglicht nur **Live**-Angriffe (sich als Host oder Nutzer ausgeben, während der Angreifer auf dem Weg sitzt); nichts, was heute mitgeschnitten wird, wird später lesbar. Deshalb behält das Lab vorerst seine klassischen Schlüssel und den YubiKey und bereitet nur diesen Plan vor.
 

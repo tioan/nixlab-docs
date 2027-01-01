@@ -59,6 +59,6 @@ A run in which an account failed still ends well for systemd (the metrics must a
 
 ## Check
 
-Put a message into `Wiedervorlage/<today>` where the hour has passed (or give it a keyword of a minute ago by hand), and watch it arrive in the Inbox within a minute, unread. The code, the contract and its tests are in [admin/jmap-core](https://github.com/admin/jmap-core) (`cmd/jmap-snooze`, MIT); the tests run against an in-memory JMAP server, not against Stalwart.
+Put a message into `Wiedervorlage/<today>` where the hour has passed (or give it a keyword of a minute ago by hand), and watch it arrive in the Inbox within a minute, unread. The code, the contract and its tests are in [admin/jmap-core](https://github.com/tioan/jmap-core) (`cmd/jmap-snooze`, MIT); the tests run against an in-memory JMAP server, not against Stalwart.
 
 Next: [Webmail plugins (Bulwark)](webmail-plugins.md).

@@ -1,6 +1,6 @@
 # 30-Minuten-SSH-Zertifikate für den Agenten
 
-`lab-cert` auf gusto signiert ein kurzlebiges SSH-Zertifikat mit der User-CA des Labs (ein YubiKey-Schlüssel) und gibt es dem ssh von Claude Code. Die Seite der Hosts steht unter [sshd: User-CA](../explanation/access.md#ssh-user-ca) ([admin/nixlab#1962](https://github.com/admin/nixlab/issues/1962)); diese Seite beschreibt die Signier-Routine ([admin/nixlab#1964](https://github.com/admin/nixlab/issues/1964), Spezifikation [#1960](https://github.com/admin/nixlab/issues/1960)). Code: `hosts/gusto/lab-cert.sh`, `hosts/gusto/lab-cert.nix`.
+`lab-cert` auf gusto signiert ein kurzlebiges SSH-Zertifikat mit der User-CA des Labs (ein YubiKey-Schlüssel) und gibt es dem ssh von Claude Code. Die Seite der Hosts steht unter [sshd: User-CA](../explanation/access.md#ssh-user-ca) (admin/nixlab#1962); diese Seite beschreibt die Signier-Routine (admin/nixlab#1964, Spezifikation #1960). Code: `hosts/gusto/lab-cert.sh`, `hosts/gusto/lab-cert.nix`.
 
 ## Zertifikat ausstellen
 
@@ -12,13 +12,13 @@ lab-cert root <host>... --issue <n> --reason <text>
 - `read` signiert den Principal `agent-read` (Anmeldung als Benutzer `agent`, Forced Command mit fester Liste lesender Fragen).
 - `root` signiert je Host einen Principal `agent-root@<host>`. `--issue` und `--reason` sind Pflicht; die Key-ID ist `claude/<session>/<issue>/<reason>` (der Grund wird auf einfache Zeichen gekürzt). Die Session kommt aus `CLAUDE_CODE_SESSION_ID`, dann `LAB_CERT_SESSION`, sonst `none`.
 
-Pro Aufruf: ein flüchtiger ed25519-Schlüssel, signiert mit `-V +30m` und einer eindeutigen Seriennummer (die Millisekunde), ein Arbeitsverzeichnis je Ausstellung. Schlüssel und Zertifikat kommen in einen eigenen ssh-agent (`ssh-add -t 1800`, Socket `$XDG_STATE_HOME/lab-cert/agent.sock`), danach werden die Schlüsseldateien gelöscht. Vor dem Antippen erscheint die Benachrichtigung „Antippen: cert agent-root@zummi: <Grund>“ ([`yubikey-touch.nix`](https://github.com/admin/nixlab/blob/main/hosts/gusto/yubikey-touch.nix)).
+Pro Aufruf: ein flüchtiger ed25519-Schlüssel, signiert mit `-V +30m` und einer eindeutigen Seriennummer (die Millisekunde), ein Arbeitsverzeichnis je Ausstellung. Schlüssel und Zertifikat kommen in einen eigenen ssh-agent (`ssh-add -t 1800`, Socket `$XDG_STATE_HOME/lab-cert/agent.sock`), danach werden die Schlüsseldateien gelöscht. Vor dem Antippen erscheint die Benachrichtigung „Antippen: cert agent-root@zummi: <Grund>“ (`yubikey-touch.nix`).
 
 Abgelehnt, solange ein anderer `ssh-sk-helper` oder `ssh-keygen` den YubiKey belegt (eine Git-Signatur, eine ssh-Anmeldung): `lab-cert` versucht es einmal nach 3 Sekunden erneut und bricht dann ab.
 
 Jede Ausstellung hängt eine JSON-Zeile an `$XDG_STATE_HOME/lab-cert/issuances.jsonl`: `v`, `serial`, `keyid`, `kind`, `principals`, `hosts`, `session`, `issue`, `reason`, `issued_at`, `valid_until`.
 
-Danach schreibt es die Zähler in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` aus diesem Log neu: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` und `lab_cert_last_issued_timestamp_seconds{kind}`. Der Usage-Exporter ([claude-usage](https://github.com/admin/nixlab/tree/main/scripts/claude-usage)) schiebt die `lab_cert_*`-Zeilen dieser Datei mit seinen eigenen Metriken mit, es gibt also keinen neuen Shipper. Das Dashboard „Agents / Agent SSH certificates“ zeigt sie an.
+Danach schreibt es die Zähler in `$XDG_STATE_HOME/lab-cert/lab_cert.prom` aus diesem Log neu: `lab_cert_issued_total{kind}`, `lab_cert_root_issued_hosts_total{target}` und `lab_cert_last_issued_timestamp_seconds{kind}`. Der Usage-Exporter (claude-usage) schiebt die `lab_cert_*`-Zeilen dieser Datei mit seinen eigenen Metriken mit, es gibt also keinen neuen Shipper. Das Dashboard „Agents / Agent SSH certificates“ zeigt sie an.
 
 ## Status
 

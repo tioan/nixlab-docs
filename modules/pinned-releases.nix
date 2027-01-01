@@ -33,9 +33,9 @@
 #  - OpenTofu providers: the versions in the given .terraform.lock.hcl files,
 #    upstream at <owner>/terraform-provider-<name> (tofuLockFiles).
 #
-# For a package that follows a stable nixpkgs branch on purpose (Pocket ID),
-# upstream is ahead most of a release cycle, so `packages` would fire all the
-# time. `branches` asks the branch instead: the version line of the package
+# For a package that follows a nixpkgs branch and moves with it (Pocket ID),
+# the question is not whether upstream is ahead but whether an update was
+# held back. `branches` asks the branch instead: the version line of the package
 # file at the branch's head (raw.githubusercontent.com, one request) and,
 # when it is newer, the date of the last commit to that file (one API
 # request):
@@ -166,7 +166,7 @@ in
 
     branches = lib.mkOption {
       default = { };
-      description = "Packages that follow a stable nixpkgs branch on purpose: watched for a newer version on that branch, by name.";
+      description = "Packages that follow a nixpkgs branch: watched for a newer version on that branch, by name.";
       type = lib.types.attrsOf (
         lib.types.submodule {
           options = {

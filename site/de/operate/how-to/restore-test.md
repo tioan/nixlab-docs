@@ -13,14 +13,14 @@ just restore-test zummi
 just restore-test sunni
 ```
 
-- `isolation` ist der Probelauf: Die VM bootet und muss beweisen, dass sie nichts erreicht. Kein Secret ist beteiligt. Zuerst laufen lassen, wenn sich [`tests/restore/vm.nix`](https://github.com/admin/nixlab/blob/main/tests/restore/vm.nix) geändert hat.
+- `isolation` ist der Probelauf: Die VM bootet und muss beweisen, dass sie nichts erreicht. Kein Secret ist beteiligt. Zuerst laufen lassen, wenn sich `tests/restore/vm.nix` geändert hat.
 - `just restore-test sunni oidc` macht nach dem Restore weiter: Es probt die Umstellung auf die Anmeldung über Pocket ID (`lab.stalwart.oidc`, #1945) mit den zurückgeholten Mails und einem Wegwerf-Pocket-ID in derselben isolierten VM. Es gibt die Postfächer frei, schaltet um und prüft, dass Mails, Ordner, Sieve-Skripte und App-Passwörter bleiben und eine Anmeldung als alle vier Adressen senden kann.
 - Ohne Modus ist es der Restore. 1Password fragt gleich am Anfang nach dem `admin-pq`-Key (`op://<vault>/<item>/password`, andere Referenz per `NIXLAB_ADMIN_AGE_KEY`).
 - Etwa zwei Minuten pro Host. Wiederholen, wenn sich Backup-Pfade, Datenbanken oder das Datenverzeichnis eines Dienstes ändern, sonst alle paar Monate.
 
 ## Was passiert { #flow }
 
-1. **Build:** `lib.restoreTest.<host>` – die eigene Konfiguration des Hosts plus [`tests/restore/vm.nix`](https://github.com/admin/nixlab/blob/main/tests/restore/vm.nix) – wird auf ursalia als QEMU-VM gebaut.
+1. **Build:** `lib.restoreTest.<host>` – die eigene Konfiguration des Hosts plus `tests/restore/vm.nix` – wird auf ursalia als QEMU-VM gebaut.
 2. **T0:** Die VM startet mit leerer Disk. Ihre Dienste kommen leer hoch oder scheitern an fehlenden Secrets, wie nach einer Neuinstallation.
 3. **Während sie bootet**, auf ursalia: Der `admin-pq`-Key entschlüsselt `restic_password` und den S3-Key aus `hosts/<host>/backup.yaml` (wo der Host eine hat, sunni) oder `hosts/<host>/secrets.yaml` des Repositorys; restic stellt den neuesten Snapshot wieder her. Der `admin-pq`-Key wird gleich danach gelöscht.
 4. **Isolation:** Die VM darf weder ursalia noch das Internet noch das S3 auf aldrin erreichen, und weder NetBird noch die restic-Timer dürfen laufen – geprüft, bevor irgendein Secret in die VM kommt. Die Prüfung beweist sich selbst am eigenen sshd der VM.
@@ -50,6 +50,8 @@ Nicht gemessen: eine Ersatzmaschine mieten, NixOS darauf installieren, DNS umste
 ## Ergebnis sunni 2026-12-05 { #result-sunni }
 
 Erster Lauf für sunni (Stalwart, #853), Snapshot aus dem ersten Backup: Build 13 s (beim allerersten Mal 207 s, nixos-26.11 war noch nicht im Cache), VM oben 8 s, Backup geholt 2 s (2,9 MiB), Secrets 19 s (19/19), Benutzer 31 s, Daten 33 s, **RTO 33 s**: Stalwart meldet `/healthz/ready`. Anzahlen wiederhergestellt / live: Domains 4/4, Konten 4/4, ACME-Dateien 2/2.
+
+Lauf vom 2026-12-23 (Snapshot 6,3 GiB, #1418, bestanden): Build 20 s, VM oben 13 s, geholt 266 s, Secrets 423 s (35/35), Benutzer 597 s, Daten 599 s, **RTO 599 s**. Anzahlen wiederhergestellt / live: Domains 4/4, Konten 8/8, ACME-Dateien 2/2. Der Lauf zeigte zwei Probleme (#2345): Der wiederhergestellte Baum lag doppelt in `/run` (13 von 16 GB), und die beiden Schritte mit `switch-to-configuration test` dauerten lange. Seitdem werden reine Daten-Snapshots beim Senden in die VM aus `/run` entfernt, und der Test bricht vor dem Holen ab, wenn der Snapshot nicht in `/run` (das 1,3-Fache seiner Größe) oder auf die Platte der VM passt.
 
 ## Was der Test gefunden hat { #gaps }
 

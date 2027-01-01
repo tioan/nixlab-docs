@@ -9,7 +9,7 @@ Without these four, nothing below starts.
 | Prerequisite | What it is for | Where it is kept |
 | --- | --- | --- |
 | Recovery key `admin-pq` | Decrypts every host's secrets (each host file is encrypted for the host key and this key) and `terraform/secrets.yaml`, so also the OpenTofu state passphrase | 1Password and an offline paper copy ([Secrets](../../secrets/explanation/secrets.md)) |
-| GitHub | The repository (configuration, `inventory.json`, committed encrypted OpenTofu state) and the alert issues | github.com/admin/nixlab; a clone on the workstation is enough to start |
+| GitHub | The repository (configuration, `inventory.json`, committed encrypted OpenTofu state) and the alert issues | github.com/example-owner/nixlab; a clone on the workstation is enough to start |
 | deSEC | Public DNS, certificate validation (DNS-01) | Credentials in `dns/creds.sops.json`, encrypted for `admin-pq` |
 | Garage S3 on aldrin | The restic target of every host | Itself brought up first (step 3), see [aldrin lost](#aldrin-lost) |
 
@@ -37,7 +37,7 @@ What survives without Garage: the configuration (GitHub), the secrets (encrypted
 
 What does not: the history of every restic repository. A host that is still running keeps its data, and its next backup can start a new repository once a new Garage exists. A host lost at the same time as aldrin loses its data.
 
-Decided on 2026-12-21: a second copy of the repositories outside aldrin will exist. It is tracked in [nixlab#1745](https://github.com/admin/nixlab/issues/1745) (second backup copy at another provider) and is not in place yet.
+Decided on 2026-12-21: a second copy of the repositories outside aldrin will exist. It is tracked in nixlab#1745 (second backup copy at another provider) and is not in place yet.
 
 ## Rehearsal { #rehearsal }
 

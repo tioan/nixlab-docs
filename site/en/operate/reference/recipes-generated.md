@@ -1110,12 +1110,14 @@ encrypting needs only the public keys). Commit, then deploy ursalia.
 
 ## `just nanokvm-cert`
 
-Fetch the NanoKVM Go+'s self-signed certificate as ursalia's nginx sees it
-and pin it (hosts/ursalia/nanokvm-go.crt, claude-remote.nix). Shows the
-pinned and the offered certificate side by side; only on "y" is the file
-replaced. Compare the fingerprint with the device's web UI or a second
-path first - a certificate taken over the network is only as good as
-that check. Commit, then deploy ursalia.
+Fetch the CA of the NanoKVM Go+ (Rigel firmware) as ursalia's nginx sees it
+and pin it (hosts/ursalia/nanokvm-go.crt, claude-remote.nix). Rigel sends
+its server certificate first and the CA that issued it last; the CA stays
+when the server certificate changes. Shows the pinned and the offered one
+side by side; only on "y" is the file replaced. Compare the SHA-256
+fingerprint first with the web UI (Settings, Paired devices, KVM
+certificate), opened over the mesh - a certificate taken over the network
+is only as good as that check. Commit, then deploy ursalia.
 
 ## `just maintenance-key`
 
@@ -1509,8 +1511,8 @@ master key that keeps login sessions across restarts. Once; rotating a value:
 
 ## `just shortener-insert-key header_file`
 
-short.homelab.example's insert-only API key (CHHOTO_INSERT_API_KEY, hosts/aldrin/shortener.nix,
-nixlab#652): a key that may only add links. Makes a new key; aldrin gets only
+short.homelab.example's insert-only API key (the `create` entry of CHHOTO_GRANULAR_API_KEYS,
+hosts/aldrin/shortener.nix, nixlab#652): a key that may only add links. Makes a new key; aldrin gets only
 its SHA512 hash, in hosts/aldrin/shortener-insert.yaml. The plain key goes nowhere
 but <header_file>, as a curl header line (`curl -H @<header_file>`), mode 0600,
 so it never shows in argv or a log. Running it again rotates the key: commit,
