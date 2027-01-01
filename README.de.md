@@ -9256,7 +9256,7 @@ gruffi ist der Router des Heimnetzes: ein GL.iNet Flint 4 (GL-BE14000), seit dem
 | `openwrt/gruffi/node-exporter.init`, `node-exporter-modem.uc`, `node-exporter-dhcp-leases.uc` | Eigener Dienst für den Node-Exporter, der Modem-Collector und der Lease-Collector (siehe [Metriken](#metriken-1)) |
 | `openwrt/gruffi/ddns-home.sh`, `ddns-home-request.uc`, `ddns-home.hotplug`, `node-exporter-ddns-home.uc` | Der dyndns-Name des Heimanschlusses, sein Anfrageschritt, sein Hotplug-Auslöser und sein Collector (siehe [Metriken](#metriken-1)) |
 | `openwrt/gruffi/uapi.json` | Die auf gruffi installierte uapi-Release (Version, URL, sha256; siehe [uapi und Zertifikat](#uapi-und-zertifikat)) |
-| `openwrt/gruffi/dryrun.sh`, `dryrun-guest.sh` | Probelauf mit echten Clients in einer VM auf ursalia (siehe [Änderungen](#änderungen)) |
+| `openwrt/gruffi/dryrun.sh`, `dryrun-guest.sh` | Probelauf mit echten Clients in einer VM auf ursalia (siehe [Änderungen](#änderungen)). Seine Client-Prüfungen (DHCPv4, Reservierungen, RAs) laufen auch als Flake-Check `openwrt-gruffi` (`tests/openwrt-gruffi.nix`), ohne die Pakete des Images, Geheimnisse, Mesh, Failover und DNS-Gruppen |
 
 ### Ports und Switches
 

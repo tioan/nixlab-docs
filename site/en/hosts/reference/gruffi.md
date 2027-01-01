@@ -31,7 +31,7 @@ gruffi is the home network's router: a GL.iNet Flint 4 (GL-BE14000), running Ope
 | `openwrt/gruffi/node-exporter.init`, `node-exporter-modem.uc`, `node-exporter-dhcp-leases.uc` | The node exporter's own service, the modem collector and the lease collector (see [Metrics](#metrics)) |
 | `openwrt/gruffi/ddns-home.sh`, `ddns-home-request.uc`, `ddns-home.hotplug`, `node-exporter-ddns-home.uc` | The home line's dyndns name, its request step, its hotplug trigger and its collector (see [Metrics](#metrics)) |
 | `openwrt/gruffi/uapi.json` | The uapi release installed on gruffi (version, URL, sha256; see [uapi and certificate](#uapi-and-certificate)) |
-| `openwrt/gruffi/dryrun.sh`, `dryrun-guest.sh` | Dry run with real clients in a VM on ursalia (see [Changes](#changes)) |
+| `openwrt/gruffi/dryrun.sh`, `dryrun-guest.sh` | Dry run with real clients in a VM on ursalia (see [Changes](#changes)). Its client checks (DHCPv4, reservations, RAs) also run as the flake check `openwrt-gruffi` (`tests/openwrt-gruffi.nix`), without the image's packages, secrets, mesh, failover and DNS groups |
 
 ## Ports and switches
 
